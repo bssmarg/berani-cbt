@@ -168,7 +168,7 @@ export default function App() {
           <header className="bg-indigo-950 text-white sticky top-0 z-40 shadow-md">
             <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                 <img src="/logo.png" alt="Logo" className="w-10 h-10 object-contain rounded-xl bg-white p-1" />
+                 <img src="/logo.png" alt="Logo" className="w-10 h-10 object-contain" />
                 <div>
                   <h1 className="font-bold text-base sm:text-lg leading-tight tracking-tight">Ujian Online MTs Subanul Yaum</h1>
                   <p className="text-[11px] text-indigo-300 uppercase tracking-wider font-semibold">

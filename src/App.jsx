@@ -172,7 +172,7 @@ export default function App() {
                   <ShieldCheck className="w-6 h-6 text-white" />
                 </div>
                 <div>
-                  <h1 className="font-bold text-base sm:text-lg leading-tight tracking-tight">UjianGuard CBT</h1>
+                  <h1 className="font-bold text-base sm:text-lg leading-tight tracking-tight">Ujian Online MTs Subanul Yaum</h1>
                   <p className="text-[11px] text-indigo-300 uppercase tracking-wider font-semibold">
                     Portal {currentUser.role}
                   </p>

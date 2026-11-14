@@ -238,8 +238,8 @@ export default function App() {
 
           {/* Footer Copyright */}
           <footer className="bg-white border-t border-slate-200 py-4 px-4 text-center text-xs text-slate-500 mt-auto">
-            © 2026 <span className="font-bold text-slate-700">UjianGuard CBT</span> — Dikembangkan oleh{' '}
-            <span className="font-semibold text-indigo-600">Nama Sekolah / Nama Anda</span>. Hak Cipta Dilindungi.
+            © 2026 <span className="font-bold text-slate-700">UJIAN ONLINE MTs Subanul Yaum</span> — Dikembangkan oleh{' '}
+            <span className="font-semibold text-indigo-600">Fatwa Hadi</span>. Hak Cipta Dilindungi.
           </footer>
           
         </div>

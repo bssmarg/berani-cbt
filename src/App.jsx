@@ -168,7 +168,7 @@ export default function App() {
           <header className="bg-indigo-950 text-white sticky top-0 z-40 shadow-md">
             <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                 <img src="/logo.png" alt="Logo" className="w-10 h-10 object-contain" />
+                <img src="/logo.png" alt="Logo" className="w-10 h-10 object-contain" />
                 <div>
                   <h1 className="font-bold text-base sm:text-lg leading-tight tracking-tight">Ujian Online MTs Subanul Yaum</h1>
                   <p className="text-[11px] text-indigo-300 uppercase tracking-wider font-semibold">
@@ -239,7 +239,6 @@ export default function App() {
             © 2026 <span className="font-bold text-slate-700">UJIAN ONLINE MTs Subanul Yaum</span> — Dikembangkan oleh{' '}
             <span className="font-semibold text-indigo-600">Fatwa Hadi</span>. Hak Cipta Dilindungi.
           </footer>
-          
         </div>
       )}
     </div>
@@ -263,10 +262,8 @@ function LoginPage({ onLogin, loading }) {
     <div className="min-h-screen bg-gradient-to-br from-indigo-950 via-slate-900 to-indigo-900 flex items-center justify-center p-4">
       <div className="w-full max-w-md bg-white rounded-3xl shadow-2xl overflow-hidden">
         <div className="bg-indigo-600 p-6 sm:p-8 text-center text-white">
-          <div className="w-16 h-16 bg-white/15 backdrop-blur rounded-2xl flex items-center justify-center mx-auto mb-4">
-            <Shield className="w-9 h-9 text-white" />
-          </div>
-          <h1 className="text-2xl font-extrabold tracking-tight">UjianGuard CBT</h1>
+          <img src="/logo.png" alt="Logo" className="w-20 h-20 object-contain mx-auto mb-4" />
+          <h1 className="text-2xl font-extrabold tracking-tight">Ujian Online MTs Subanul Yaum</h1>
           <p className="text-indigo-100 text-sm mt-1">Sistem Ujian Online Berbasis Pengawasan Aktif</p>
         </div>
 
@@ -803,12 +800,13 @@ function AdminDashboard({ users, exams, submissions, refreshData, showToast }) {
 }
 
 // ============================================================================
-// 3. DASHBOARD GURU (Buat Soal / Upload Excel, Koreksi Esai, Monitor Pelanggaran, Rekap & PDF/Excel)
+// 3. DASHBOARD GURU (Buat Soal / Upload Excel, Rapor Siswa, Koreksi Esai, PDF Tabel Resmi)
 // ============================================================================
 function TeacherDashboard({ currentUser, users, exams, submissions, refreshData, showToast }) {
   const [tab, setTab] = useState('exams'); // exams | create | results | violations
   const [selectedExamId, setSelectedExamId] = useState('');
-  const [gradingSub, setGradingSub] = useState(null); // Modal Koreksi Esai & Detail Siswa
+  const [gradingSub, setGradingSub] = useState(null); // Modal Koreksi Esai
+  const [reportSub, setReportSub] = useState(null); // Modal Rapor Capaian Siswa
   const [essayScoresInput, setEssayScoresInput] = useState({});
 
   // State Pembuatan Paket Ujian Baru
@@ -1021,13 +1019,201 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
     XLSX.writeFile(wb, `Nilai_${activeExamObj.title.replace(/\s+/g, '_')}.xlsx`);
   };
 
+  // Export Rekap Daftar Nilai PDF Resmi (Dokumen Tabel Bersih, Bukan Screenshot Halaman Web)
+  const exportResultsPDF = () => {
+    if (!activeExamObj) return;
+    const printWindow = window.open('', '_blank', 'width=900,height=700');
+    if (!printWindow) {
+      showToast('Pop-up diblokir browser. Izinkan pop-up untuk mencetak PDF.', 'error');
+      return;
+    }
+
+    const rowsHtml = examSubmissions
+      .map((sub, idx) => {
+        const stu = users.find((u) => u.id === sub.student_id);
+        const nilai = sub.total_score ?? 0;
+        const statusUjian = sub.status === 'terminated' ? 'Dihentikan Paksa' : 'Selesai';
+        const predikat = nilai >= 75 ? 'Tuntas' : 'Belum Tuntas';
+        return `
+          <tr>
+            <td style="text-align:center;">${idx + 1}</td>
+            <td style="text-align:center;">${stu?.username || '-'}</td>
+            <td>${stu?.name || 'Siswa'}</td>
+            <td style="text-align:center;">${stu?.class_name || '-'}</td>
+            <td style="text-align:center;">${statusUjian}</td>
+            <td style="text-align:center; font-weight:bold;">${nilai}</td>
+            <td style="text-align:center;">${predikat}</td>
+          </tr>
+        `;
+      })
+      .join('');
+
+    printWindow.document.write(`
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <title>Daftar Nilai - ${activeExamObj.title}</title>
+        <style>
+          body { font-family: Arial, sans-serif; padding: 28px; color: #0f172a; }
+          .kop { text-align: center; border-bottom: 3px double #0f172a; padding-bottom: 12px; margin-bottom: 18px; }
+          .kop h1 { margin: 0 0 4px 0; font-size: 16px; text-transform: uppercase; letter-spacing: 0.5px; }
+          .kop h2 { margin: 0 0 4px 0; font-size: 15px; text-transform: uppercase; }
+          .kop p { margin: 0; font-size: 12px; color: #475569; }
+          .meta { display: flex; justify-content: space-between; margin-bottom: 14px; font-size: 12px; line-height: 1.7; }
+          table { width: 100%; border-collapse: collapse; font-size: 12px; }
+          th, td { border: 1px solid #475569; padding: 7px 9px; }
+          th { background-color: #f1f5f9; font-weight: bold; text-align: center; }
+          .ttd { margin-top: 36px; display: flex; justify-content: flex-end; font-size: 12px; }
+          .ttd-box { width: 230px; text-align: center; }
+          @media print { @page { margin: 15mm; } }
+        </style>
+      </head>
+      <body>
+        <div class="kop">
+          <h1>MTs Subanul Yaum</h1>
+          <h2>Laporan Rekapitulasi Hasil Ujian Online</h2>
+          <p>${activeExamObj.title} • Mata Pelajaran: ${activeExamObj.subject}</p>
+        </div>
+        <div class="meta">
+          <div>
+            <strong>Target Kelas:</strong> ${activeExamObj.target_class}<br/>
+            <strong>Guru Pengampu:</strong> ${currentUser.name}
+          </div>
+          <div style="text-align:right;">
+            <strong>Tanggal Cetak:</strong> ${new Date().toLocaleDateString('id-ID', { dateStyle: 'long' })}<br/>
+            <strong>Total Peserta:</strong> ${examSubmissions.length} Siswa
+          </div>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th style="width: 35px;">No</th>
+              <th style="width: 100px;">NISN / User</th>
+              <th>Nama Lengkap Siswa</th>
+              <th style="width: 85px;">Kelas</th>
+              <th style="width: 110px;">Status</th>
+              <th style="width: 65px;">Nilai</th>
+              <th style="width: 95px;">Keterangan</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rowsHtml || '<tr><td colspan="7" style="text-align:center;">Belum ada data siswa yang mengumpulkan ujian.</td></tr>'}
+          </tbody>
+        </table>
+        <div class="ttd">
+          <div class="ttd-box">
+            <p>Mengetahui,<br/>Guru Mata Pelajaran</p>
+            <br/><br/><br/>
+            <p><strong><u>${currentUser.name}</u></strong></p>
+          </div>
+        </div>
+        <script>
+          window.onload = function() {
+            window.print();
+            window.onafterprint = function() { window.close(); };
+          };
+        </script>
+      </body>
+      </html>
+    `);
+    printWindow.document.close();
+  };
+
+  // Cetak Rapor Individual Satu Siswa dari Modal Rapor
+  const printSingleStudentReport = (sub) => {
+    if (!activeExamObj || !sub) return;
+    const stu = users.find((u) => u.id === sub.student_id);
+    const maxPoints = activeExamObj.questions.reduce((acc, q) => acc + (Number(q.points) || 0), 0);
+    const printWindow = window.open('', '_blank', 'width=800,height=700');
+    if (!printWindow) {
+      showToast('Pop-up diblokir browser. Izinkan pop-up untuk mencetak rapor.', 'error');
+      return;
+    }
+
+    const detailRows = activeExamObj.questions
+      .map((q, idx) => {
+        const ans = sub.answers?.[q.id] || '-';
+        const isCorrect = q.type === 'PG' && ans === q.correctAnswer;
+        const statusText =
+          q.type === 'PG'
+            ? isCorrect
+              ? `Benar (+${q.points})`
+              : `Salah (Kunci: ${q.correctAnswer})`
+            : `Skor Esai: ${sub.answers?.[`score_${q.id}`] ?? 0} / ${q.points}`;
+        return `
+          <tr>
+            <td style="text-align:center;">${idx + 1}</td>
+            <td>${q.question}</td>
+            <td style="text-align:center;">${q.type}</td>
+            <td>${q.type === 'PG' ? `${ans}${q.options?.[ans] ? `. ${q.options[ans]}` : ''}` : ans}</td>
+            <td style="text-align:center;">${statusText}</td>
+          </tr>
+        `;
+      })
+      .join('');
+
+    printWindow.document.write(`
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <title>Rapor Ujian - ${stu?.name || 'Siswa'}</title>
+        <style>
+          body { font-family: Arial, sans-serif; padding: 26px; color: #0f172a; }
+          .kop { text-align: center; border-bottom: 2px solid #0f172a; padding-bottom: 10px; margin-bottom: 16px; }
+          .kop h1 { margin: 0; font-size: 16px; text-transform: uppercase; }
+          .kop p { margin: 4px 0 0 0; font-size: 12px; color: #475569; }
+          .box { border: 1px solid #94a3b8; border-radius: 8px; padding: 12px 16px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center; }
+          table { width: 100%; border-collapse: collapse; font-size: 11px; }
+          th, td { border: 1px solid #64748b; padding: 6px 8px; }
+          th { background-color: #f1f5f9; }
+          @media print { @page { margin: 14mm; } }
+        </style>
+      </head>
+      <body>
+        <div class="kop">
+          <h1>Rapor Capaian Hasil Ujian Siswa • MTs Subanul Yaum</h1>
+          <p>${activeExamObj.title} (${activeExamObj.subject})</p>
+        </div>
+        <div class="box">
+          <div style="font-size:12px; line-height:1.6;">
+            <strong>Nama Siswa:</strong> ${stu?.name || '-'}<br/>
+            <strong>NISN / Username:</strong> ${stu?.username || '-'} • <strong>Kelas:</strong> ${stu?.class_name || '-'}<br/>
+            <strong>Status Ujian:</strong> ${sub.status === 'terminated' ? 'Dihentikan Paksa' : 'Selesai Normal'} (${sub.violations?.length || 0} Pelanggaran)
+          </div>
+          <div style="text-align:right;">
+            <span style="font-size:11px; color:#475569;">NILAI AKHIR</span><br/>
+            <strong style="font-size:28px; color:#3730a3;">${sub.total_score}</strong>
+            <div style="font-size:11px; color:#475569;">Poin: ${(sub.pg_score || 0) + (sub.essay_score || 0)} / ${maxPoints}</div>
+          </div>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th style="width:30px;">No</th>
+              <th>Pertanyaan</th>
+              <th style="width:45px;">Tipe</th>
+              <th>Jawaban Siswa</th>
+              <th style="width:120px;">Capaian</th>
+            </tr>
+          </thead>
+          <tbody>${detailRows}</tbody>
+        </table>
+        <script>
+          window.onload = function() { window.print(); window.onafterprint = function() { window.close(); }; };
+        </script>
+      </body>
+      </html>
+    `);
+    printWindow.document.close();
+  };
+
   return (
     <div className="space-y-6">
       {/* Navigasi Tab Guru */}
       <div className="flex overflow-x-auto gap-2 pb-1">
         <TabButton active={tab === 'exams'} onClick={() => setTab('exams')} icon={<BookOpen className="w-4 h-4" />} label={`Paket Soal Saya (${myExams.length})`} />
         <TabButton active={tab === 'create'} onClick={() => setTab('create')} icon={<Plus className="w-4 h-4" />} label="Buat / Upload Soal" />
-        <TabButton active={tab === 'results'} onClick={() => setTab('results')} icon={<Award className="w-4 h-4" />} label="Nilai & Koreksi Esai" />
+        <TabButton active={tab === 'results'} onClick={() => setTab('results')} icon={<Award className="w-4 h-4" />} label="Nilai & Rapor Siswa" />
         <TabButton active={tab === 'violations'} onClick={() => setTab('violations')} icon={<ShieldAlert className="w-4 h-4" />} label="Log Pelanggaran" />
       </div>
 
@@ -1063,7 +1249,7 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
                     }}
                     className="text-xs font-bold text-indigo-600 hover:text-indigo-800"
                   >
-                    Lihat Nilai & Koreksi →
+                    Lihat Nilai & Rapor →
                   </button>
                 </div>
               </div>
@@ -1285,7 +1471,7 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
         </form>
       )}
 
-      {/* TAB 3: REKAP NILAI & KOREKSI ESAI */}
+      {/* TAB 3: REKAP NILAI, RAPOR SISWA & KOREKSI ESAI */}
       {tab === 'results' && (
         <div className="space-y-4">
           <div className="bg-white p-4 rounded-2xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1310,11 +1496,11 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
                 <span>Download Excel</span>
               </button>
               <button
-                onClick={() => window.print()}
+                onClick={exportResultsPDF}
                 className="px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold rounded-xl flex items-center gap-1.5"
               >
                 <Printer className="w-4 h-4" />
-                <span>Cetak / PDF</span>
+                <span>Download PDF</span>
               </button>
             </div>
           </div>
@@ -1328,7 +1514,7 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
                     <th className="px-4 py-3">Status Ujian</th>
                     <th className="px-4 py-3">Koreksi Esai</th>
                     <th className="px-4 py-3">Nilai Akhir</th>
-                    <th className="px-4 py-3 text-right">Detail & Nilai Esai</th>
+                    <th className="px-4 py-3 text-right">Rapor & Koreksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -1370,13 +1556,24 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
                           )}
                         </td>
                         <td className="px-4 py-3.5 text-right">
-                          <button
-                            onClick={() => openGradingModal(sub)}
-                            className="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-600 text-indigo-700 hover:text-white text-xs font-bold rounded-xl transition inline-flex items-center gap-1.5"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                            <span>Detail / Nilai Esai</span>
-                          </button>
+                          <div className="inline-flex items-center justify-end gap-2">
+                            <button
+                              onClick={() => setReportSub(sub)}
+                              className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white text-xs font-bold rounded-xl transition inline-flex items-center gap-1.5"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              <span>Rapor</span>
+                            </button>
+                            {hasEssay && (
+                              <button
+                                onClick={() => openGradingModal(sub)}
+                                className="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-600 text-indigo-700 hover:text-white text-xs font-bold rounded-xl transition inline-flex items-center gap-1.5"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                                <span>Nilai Esai</span>
+                              </button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );
@@ -1434,6 +1631,163 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
           </div>
         </div>
       )}
+
+      {/* MODAL RAPOR CAPAIAN UJIAN PER SISWA */}
+      {reportSub && activeExamObj && (() => {
+        const stu = users.find((u) => u.id === reportSub.student_id);
+        const pgQuestions = activeExamObj.questions.filter((q) => q.type === 'PG');
+        const essayQuestions = activeExamObj.questions.filter((q) => q.type === 'ESAI');
+        const correctPGCount = pgQuestions.filter((q) => reportSub.answers?.[q.id] === q.correctAnswer).length;
+        const wrongPGCount = pgQuestions.length - correctPGCount;
+        const isPassed = (reportSub.total_score ?? 0) >= 75;
+
+        return (
+          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-6">
+            <div className="bg-white w-full max-w-2xl max-h-[90vh] rounded-3xl shadow-2xl flex flex-col overflow-hidden">
+              {/* Header Modal Rapor */}
+              <div className="p-5 bg-indigo-950 text-white flex items-center justify-between">
+                <div>
+                  <span className="text-[11px] uppercase tracking-wider font-bold text-indigo-300">
+                    Rapor Capaian Hasil Ujian
+                  </span>
+                  <h3 className="font-bold text-lg">{stu?.name || 'Siswa'}</h3>
+                  <p className="text-xs text-indigo-200">
+                    {stu?.username} • Kelas {stu?.class_name || '-'} • {activeExamObj.title}
+                  </p>
+                </div>
+                <button
+                  onClick={() => setReportSub(null)}
+                  className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20"
+                >
+                  <XCircle className="w-5 h-5" />
+                </button>
+              </div>
+
+              {/* Body Modal Rapor */}
+              <div className="p-5 overflow-y-auto space-y-4 flex-1">
+                {/* Kartu Skor Utama */}
+                <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 flex items-center justify-between">
+                  <div>
+                    <p className="text-xs font-bold text-slate-500 uppercase">Status Capaian</p>
+                    <span
+                      className={`inline-block mt-1 px-3 py-1 rounded-full text-xs font-extrabold ${
+                        isPassed ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'
+                      }`}
+                    >
+                      {isPassed ? '✓ TUNTAS (MEMENUHI KKM)' : '✗ BELUM TUNTAS / REMEDIAL'}
+                    </span>
+                    <p className="text-xs text-slate-500 mt-2">
+                      Dikumpulkan: {reportSub.submitted_at ? new Date(reportSub.submitted_at).toLocaleString('id-ID') : '-'}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-xs font-bold text-slate-500 uppercase">Nilai Akhir</span>
+                    <p className="text-4xl font-extrabold text-indigo-700">{reportSub.total_score ?? 0}</p>
+                  </div>
+                </div>
+
+                {/* Statistik Ringkas */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
+                  <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-100">
+                    <p className="text-[11px] font-semibold text-emerald-700">PG Benar</p>
+                    <p className="text-lg font-extrabold text-emerald-800">
+                      {correctPGCount} / {pgQuestions.length}
+                    </p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-100">
+                    <p className="text-[11px] font-semibold text-rose-700">PG Salah</p>
+                    <p className="text-lg font-extrabold text-rose-800">{wrongPGCount}</p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-100">
+                    <p className="text-[11px] font-semibold text-indigo-700">Poin PG / Esai</p>
+                    <p className="text-sm font-extrabold text-indigo-800 mt-1">
+                      {reportSub.pg_score || 0} / {reportSub.essay_score || 0}
+                    </p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-100">
+                    <p className="text-[11px] font-semibold text-amber-700">Pelanggaran</p>
+                    <p className="text-lg font-extrabold text-amber-800">{reportSub.violations?.length || 0}x</p>
+                  </div>
+                </div>
+
+                {/* Rincian Analisis Butir Soal */}
+                <div className="space-y-2">
+                  <h4 className="text-xs font-bold uppercase text-slate-500">Analisis Jawaban Per Butir Soal</h4>
+                  <div className="border border-slate-200 rounded-2xl divide-y divide-slate-100 overflow-hidden">
+                    {activeExamObj.questions.map((q, idx) => {
+                      const ans = reportSub.answers?.[q.id];
+                      const isCorrect = q.type === 'PG' && ans === q.correctAnswer;
+                      return (
+                        <div key={q.id} className="p-3 text-xs flex items-start justify-between gap-3 bg-white">
+                          <div className="space-y-1">
+                            <p className="font-semibold text-slate-800">
+                              <span className="text-indigo-600 font-bold mr-1">#{idx + 1}</span> {q.question}
+                            </p>
+                            <p className="text-slate-500">
+                              Jawaban Siswa:{' '}
+                              <b className="text-slate-700">
+                                {q.type === 'PG'
+                                  ? ans
+                                    ? `${ans}. ${q.options?.[ans] || ''}`
+                                    : '(Kosong)'
+                                  : ans || '(Kosong)'}
+                              </b>
+                            </p>
+                          </div>
+                          {q.type === 'PG' ? (
+                            <span
+                              className={`px-2.5 py-1 rounded-lg font-bold shrink-0 ${
+                                isCorrect ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'
+                              }`}
+                            >
+                              {isCorrect ? 'Benar' : `Salah (${q.correctAnswer})`}
+                            </span>
+                          ) : (
+                            <span className="px-2.5 py-1 rounded-lg font-bold shrink-0 bg-purple-100 text-purple-700">
+                              Skor: {reportSub.answers?.[`score_${q.id}`] ?? 0}/{q.points}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* Footer Modal Rapor */}
+              <div className="p-4 border-t border-slate-200 bg-slate-50 flex flex-wrap justify-between gap-2">
+                <button
+                  onClick={() => printSingleStudentReport(reportSub)}
+                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                >
+                  <Printer className="w-4 h-4" />
+                  <span>Cetak Rapor Siswa (PDF)</span>
+                </button>
+                <div className="flex gap-2">
+                  {essayQuestions.length > 0 && (
+                    <button
+                      onClick={() => {
+                        const target = reportSub;
+                        setReportSub(null);
+                        openGradingModal(target);
+                      }}
+                      className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold"
+                    >
+                      Koreksi Esai
+                    </button>
+                  )}
+                  <button
+                    onClick={() => setReportSub(null)}
+                    className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-600 hover:bg-slate-100"
+                  >
+                    Tutup
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* MODAL DETAIL PER SISWA & INPUT NILAI ESAI */}
       {gradingSub && activeExamObj && (

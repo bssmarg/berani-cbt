@@ -26,7 +26,7 @@ const generateToken = () => {
   return token;
 };
 
-// Helper: Kompresi Gambar Otomatis (Untuk Soal, TTD Kepala Sekolah, & Pas Foto Siswa)
+// Helper: Kompresi Gambar Otomatis (Untuk Soal, TTD Kepala Sekolah, & Foto Profil/Pas Foto)
 const compressQuestionImage = (file, maxWidth = 800, format = 'image/jpeg') => {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -87,21 +87,30 @@ export default function App() {
     if (!supabaseUrl || !supabaseAnonKey || !currentUser) return;
     setLoading(true);
     try {
-      // Admin memuat photo_url untuk kartu peserta; Guru & Siswa hanya memuat kolom ringan
+      // Admin memuat photo_url seluruh user; Guru & Siswa hanya memuat kolom ringan (kecuali foto dirinya sendiri)
       const userColumns =
         currentUser.role === 'admin'
           ? 'id, username, password, name, role, class_name, photo_url, created_at'
           : 'id, username, name, role, class_name, created_at';
 
-      const [usersRes, examsRes, subsRes] = await Promise.all([
+      const [usersRes, examsRes, subsRes, meRes] = await Promise.all([
         supabase.from('users').select(userColumns).order('created_at', { ascending: false }),
         supabase.from('exams').select('*').order('created_at', { ascending: false }),
         supabase.from('submissions').select('*').order('submitted_at', { ascending: false }),
+        supabase
+          .from('users')
+          .select('id, username, name, role, class_name, photo_url')
+          .eq('id', currentUser.id)
+          .single(),
       ]);
 
       if (usersRes.data) setUsers(usersRes.data);
       if (examsRes.data) setExams(examsRes.data);
       if (subsRes.data) setSubmissions(subsRes.data);
+      if (meRes.data) {
+        setCurrentUser(meRes.data);
+        sessionStorage.setItem('ujianguard_user', JSON.stringify(meRes.data));
+      }
     } catch (err) {
       console.error('Gagal mengambil data:', err);
       showToast('Gagal terhubung ke server Supabase.', 'error');
@@ -111,10 +120,10 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (currentUser) {
+    if (currentUser?.id) {
       fetchAllData();
     }
-  }, [currentUser]);
+  }, [currentUser?.id]);
 
   const handleLogin = async (username, password) => {
     if (!supabaseUrl || !supabaseAnonKey) {
@@ -125,7 +134,7 @@ export default function App() {
     try {
       const { data, error } = await supabase
         .from('users')
-        .select('id, username, name, role, class_name')
+        .select('id, username, name, role, class_name, photo_url')
         .eq('username', username.trim())
         .eq('password', password.trim())
         .single();
@@ -205,7 +214,7 @@ export default function App() {
         <LoginPage onLogin={handleLogin} loading={loading} />
       ) : (
         <div className="min-h-screen flex flex-col">
-          {/* Top Navbar */}
+          {/* Top Navbar + Avatar Foto Profil di Sebelah Kanan */}
           <header className="bg-indigo-950 text-white sticky top-0 z-40 shadow-md">
             <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
@@ -218,7 +227,7 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 sm:gap-4">
+              <div className="flex items-center gap-2.5 sm:gap-3.5">
                 <button
                   onClick={fetchAllData}
                   title="Segarkan Data"
@@ -226,12 +235,33 @@ export default function App() {
                 >
                   <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
                 </button>
-                <div className="hidden sm:block text-right">
-                  <p className="text-sm font-semibold leading-none">{currentUser.name}</p>
-                  <p className="text-xs text-indigo-300 mt-1">
-                    {currentUser.role === 'siswa' ? `Kelas: ${currentUser.class_name || '-'}` : `@${currentUser.username}`}
-                  </p>
+
+                {/* Profil Pengguna (Nama + Avatar Foto Profil) */}
+                <div className="flex items-center gap-2.5">
+                  <div className="hidden sm:block text-right">
+                    <p className="text-sm font-semibold leading-none">{currentUser.name}</p>
+                    <p className="text-xs text-indigo-300 mt-1">
+                      {currentUser.role === 'siswa' ? `Kelas: ${currentUser.class_name || '-'}` : `@${currentUser.username}`}
+                    </p>
+                  </div>
+
+                  {currentUser.photo_url ? (
+                    <img
+                      src={currentUser.photo_url}
+                      alt={currentUser.name}
+                      title={`${currentUser.name} (${currentUser.role.toUpperCase()})`}
+                      className="w-9 h-9 sm:w-10 sm:h-10 rounded-full object-cover border-2 border-indigo-400 shadow-sm shrink-0 bg-indigo-900"
+                    />
+                  ) : (
+                    <div
+                      title={`${currentUser.name} (${currentUser.role.toUpperCase()})`}
+                      className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-indigo-700 border-2 border-indigo-400/70 flex items-center justify-center font-extrabold text-sm text-white shrink-0 uppercase"
+                    >
+                      {currentUser.name?.charAt(0) || 'U'}
+                    </div>
+                  )}
                 </div>
+
                 <button
                   onClick={handleLogout}
                   className="flex items-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-medium px-3 py-2 rounded-xl transition"
@@ -356,14 +386,14 @@ function LoginPage({ onLogin, loading }) {
 }
 
 // ============================================================================
-// 2. DASHBOARD ADMIN (Kelola Akun + Pas Foto Siswa, Kartu Peserta, Token, Retake)
+// 2. DASHBOARD ADMIN (Kelola Akun + Foto Profil Semua Role, Kartu Peserta, Token, Retake)
 // ============================================================================
 function AdminDashboard({ users, exams, submissions, refreshData, showToast }) {
   const [tab, setTab] = useState('users'); // users | cards | exams | retakes
   const [searchTerm, setSearchTerm] = useState('');
   const [roleFilter, setRoleFilter] = useState('all'); // all | guru | admin | siswa | CLASS:<nama_kelas>
 
-  // Form Tambah Akun Manual (+ Pas Foto Siswa Opsional)
+  // Form Tambah Akun Manual (+ Foto Profil Opsional untuk Semua Peran)
   const [newUser, setNewUser] = useState({
     name: '',
     username: '',
@@ -392,32 +422,32 @@ function AdminDashboard({ users, exams, submissions, refreshData, showToast }) {
   // Daftar kelas unik dari seluruh siswa
   const uniqueClasses = [...new Set(students.map((s) => s.class_name).filter(Boolean))].sort();
 
-  // Upload Pas Foto pada Form Tambah Akun Siswa Baru (Kompresi mikro 240px ~15KB)
-  const handleNewStudentPhotoUpload = async (file) => {
+  // Upload Foto Profil / Pas Foto pada Form Tambah Akun Baru (Kompresi mikro 240px ~15KB)
+  const handleNewUserPhotoUpload = async (file) => {
     if (!file) return;
     try {
       const compressedPhoto = await compressQuestionImage(file, 240, 'image/jpeg');
       setNewUser((prev) => ({ ...prev, photo_url: compressedPhoto }));
-      showToast('Pas foto siswa siap disimpan.');
+      showToast('Foto profil siap disimpan.');
     } catch (err) {
-      showToast('Gagal memproses pas foto.', 'error');
+      showToast('Gagal memproses gambar foto.', 'error');
     }
   };
 
-  // Upload / Ganti Pas Foto Langsung dari Baris Daftar Siswa
-  const handleQuickStudentPhotoUpdate = async (studentId, studentName, file) => {
+  // Upload / Ganti Foto Profil Langsung dari Baris Daftar Akun (Untuk Siswa, Guru, maupun Admin)
+  const handleQuickUserPhotoUpdate = async (userId, userName, file) => {
     if (!file) return;
     try {
       const compressedPhoto = await compressQuestionImage(file, 240, 'image/jpeg');
       const { error } = await supabase
         .from('users')
         .update({ photo_url: compressedPhoto })
-        .eq('id', studentId);
+        .eq('id', userId);
 
       if (error) {
         showToast(`Gagal memperbarui foto: ${error.message}`, 'error');
       } else {
-        showToast(`Pas foto ${studentName} berhasil diperbarui!`);
+        showToast(`Foto profil ${userName} berhasil diperbarui!`);
         refreshData();
       }
     } catch (err) {
@@ -435,7 +465,7 @@ function AdminDashboard({ users, exams, submissions, refreshData, showToast }) {
       password: newUser.password.trim(),
       role: newUser.role,
       class_name: newUser.role === 'siswa' ? newUser.class_name.trim().toUpperCase() : null,
-      photo_url: newUser.role === 'siswa' ? newUser.photo_url : null,
+      photo_url: newUser.photo_url || null,
     };
 
     const { error } = await supabase.from('users').insert([payload]);
@@ -574,7 +604,7 @@ function AdminDashboard({ users, exams, submissions, refreshData, showToast }) {
       Kelas: u.class_name || '-',
       NISN_Username: u.username,
       Password_Aplikasi: u.password,
-      Status_Foto: u.role === 'siswa' ? (u.photo_url ? 'Sudah Ada' : 'Belum Ada') : '-',
+      Status_Foto: u.photo_url ? 'Sudah Ada' : 'Belum Ada',
     }));
 
     let categoryLabel = 'Semua_Akun';
@@ -954,7 +984,7 @@ function AdminDashboard({ users, exams, submissions, refreshData, showToast }) {
               </div>
             </div>
 
-            {/* Form Tambah 1 Akun (Guru / Siswa / Admin + Pas Foto Siswa) */}
+            {/* Form Tambah 1 Akun (Guru / Siswa / Admin + Foto Profil) */}
             <form onSubmit={handleCreateUser} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
               <div className="flex items-center gap-2 text-indigo-700 font-bold">
                 <UserPlus className="w-5 h-5" />
@@ -1012,55 +1042,57 @@ function AdminDashboard({ users, exams, submissions, refreshData, showToast }) {
               </div>
 
               {newUser.role === 'siswa' && (
-                <>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">Kelas (Harus sama dengan target ujian)</label>
-                    <input
-                      type="text"
-                      required
-                      value={newUser.class_name}
-                      onChange={(e) => setNewUser({ ...newUser, class_name: e.target.value })}
-                      placeholder="Contoh: VII-A"
-                      className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm uppercase"
-                    />
-                  </div>
-
-                  {/* Upload Pas Foto Siswa 3x4 (Opsional) */}
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-semibold text-slate-600">
-                      Pas Foto Siswa 3×4 (Opsional — Otomatis Masuk Kartu)
-                    </label>
-                    <div className="flex items-center gap-3">
-                      <label className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-xs font-bold text-slate-700 cursor-pointer inline-flex items-center gap-1.5 transition">
-                        <Camera className="w-4 h-4 text-indigo-600" />
-                        <span>{newUser.photo_url ? 'Ganti Pas Foto' : 'Pilih Pas Foto'}</span>
-                        <input
-                          type="file"
-                          accept="image/*"
-                          onChange={(e) => handleNewStudentPhotoUpload(e.target.files[0])}
-                          className="hidden"
-                        />
-                      </label>
-                      {newUser.photo_url && (
-                        <div className="flex items-center gap-2">
-                          <img
-                            src={newUser.photo_url}
-                            alt="Preview Pas Foto"
-                            className="w-9 h-12 object-cover rounded border border-slate-300"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setNewUser({ ...newUser, photo_url: null })}
-                            className="text-xs font-bold text-rose-600 hover:underline"
-                          >
-                            Hapus
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Kelas (Harus sama dengan target ujian)</label>
+                  <input
+                    type="text"
+                    required
+                    value={newUser.class_name}
+                    onChange={(e) => setNewUser({ ...newUser, class_name: e.target.value })}
+                    placeholder="Contoh: VII-A"
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm uppercase"
+                  />
+                </div>
               )}
+
+              {/* Upload Foto Profil / Pas Foto (Untuk Siswa, Guru, & Admin) */}
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-slate-600">
+                  {newUser.role === 'siswa'
+                    ? 'Pas Foto Siswa 3×4 (Opsional — Tampil di Kartu & Top Bar)'
+                    : 'Foto Profil Akun (Opsional — Tampil di Top Bar)'}
+                </label>
+                <div className="flex items-center gap-3">
+                  <label className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-xs font-bold text-slate-700 cursor-pointer inline-flex items-center gap-1.5 transition">
+                    <Camera className="w-4 h-4 text-indigo-600" />
+                    <span>{newUser.photo_url ? 'Ganti Foto' : 'Pilih Foto'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => handleNewUserPhotoUpload(e.target.files[0])}
+                      className="hidden"
+                    />
+                  </label>
+                  {newUser.photo_url && (
+                    <div className="flex items-center gap-2">
+                      <img
+                        src={newUser.photo_url}
+                        alt="Preview Foto"
+                        className={`w-10 h-10 object-cover border border-slate-300 ${
+                          newUser.role === 'siswa' ? 'rounded' : 'rounded-full'
+                        }`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setNewUser({ ...newUser, photo_url: null })}
+                        className="text-xs font-bold text-rose-600 hover:underline"
+                      >
+                        Hapus
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
 
               <button
                 type="submit"
@@ -1137,18 +1169,22 @@ function AdminDashboard({ users, exams, submissions, refreshData, showToast }) {
                     <tr key={u.id} className="hover:bg-slate-50">
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2.5">
-                          {u.role === 'siswa' && (
-                            u.photo_url ? (
-                              <img
-                                src={u.photo_url}
-                                alt={u.name}
-                                className="w-7 h-9 object-cover rounded border border-slate-300 shrink-0"
-                              />
-                            ) : (
-                              <div className="w-7 h-9 rounded border border-dashed border-slate-300 bg-slate-50 flex items-center justify-center text-[8px] font-bold text-slate-400 shrink-0">
-                                3×4
-                              </div>
-                            )
+                          {u.photo_url ? (
+                            <img
+                              src={u.photo_url}
+                              alt={u.name}
+                              className={`object-cover border border-slate-300 shrink-0 ${
+                                u.role === 'siswa' ? 'w-7 h-9 rounded' : 'w-8 h-8 rounded-full'
+                              }`}
+                            />
+                          ) : (
+                            <div
+                              className={`border border-dashed border-slate-300 bg-slate-50 flex items-center justify-center text-[9px] font-bold text-slate-400 shrink-0 uppercase ${
+                                u.role === 'siswa' ? 'w-7 h-9 rounded' : 'w-8 h-8 rounded-full'
+                              }`}
+                            >
+                              {u.role === 'siswa' ? '3×4' : u.name?.charAt(0)}
+                            </div>
                           )}
                           <span className="font-medium text-slate-800">{u.name}</span>
                         </div>
@@ -1173,21 +1209,19 @@ function AdminDashboard({ users, exams, submissions, refreshData, showToast }) {
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div className="inline-flex items-center justify-end gap-1">
-                          {u.role === 'siswa' && (
-                            <label
-                              title={u.photo_url ? 'Ganti Pas Foto Siswa' : 'Upload Pas Foto Siswa'}
-                              className="px-2 py-1 text-[11px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-lg cursor-pointer inline-flex items-center gap-1 transition"
-                            >
-                              <Camera className="w-3.5 h-3.5" />
-                              <span>{u.photo_url ? 'Ganti' : '+ Foto'}</span>
-                              <input
-                                type="file"
-                                accept="image/*"
-                                onChange={(e) => handleQuickStudentPhotoUpdate(u.id, u.name, e.target.files[0])}
-                                className="hidden"
-                              />
-                            </label>
-                          )}
+                          <label
+                            title={u.photo_url ? 'Ganti Foto Profil' : 'Upload Foto Profil'}
+                            className="px-2 py-1 text-[11px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-lg cursor-pointer inline-flex items-center gap-1 transition"
+                          >
+                            <Camera className="w-3.5 h-3.5" />
+                            <span>{u.photo_url ? 'Ganti' : '+ Foto'}</span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              onChange={(e) => handleQuickUserPhotoUpdate(u.id, u.name, e.target.files[0])}
+                              className="hidden"
+                            />
+                          </label>
                           {u.username !== 'admin' && (
                             <button
                               onClick={() => handleDeleteUser(u.id, u.name)}

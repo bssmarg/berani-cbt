@@ -3662,7 +3662,7 @@ function StudentDashboard({ currentUser, exams, submissions, onStartExam, showTo
 }
 
 // ============================================================================
-// KOMPONEN KHUSUS: SOAL MENJODOHKAN TARIK GARIS (SCROLL HP NORMAL & ANTI-MACET)
+// KOMPONEN KHUSUS: SOAL MENJODOHKAN TARIK GARIS (KIRI = SOAL, KANAN = JAWABAN)
 // ============================================================================
 function LineMatchingCanvas({ question, leftAnswerPool, valueObj = {}, onChange }) {
   const containerRef = useRef(null);
@@ -3670,11 +3670,12 @@ function LineMatchingCanvas({ question, leftAnswerPool, valueObj = {}, onChange 
   const rightDotRefs = useRef([]);
 
   const [lines, setLines] = useState([]);
-  const [draggingRightIdx, setDraggingRightIdx] = useState(null);
+  const [draggingLeftIdx, setDraggingLeftIdx] = useState(null);
   const [pointerPos, setPointerPos] = useState(null);
-  const [selectedRightIdx, setSelectedRightIdx] = useState(null);
+  const [selectedLeftIdx, setSelectedLeftIdx] = useState(null);
 
   const pairs = question.pairs || [];
+  const rightAnswerPool = leftAnswerPool; // Opsi jawaban yang sudah diacak berada di kolom KANAN
   const LINE_COLORS = ['#0d9488', '#4f46e5', '#d97706', '#db2777', '#059669', '#7c3aed', '#2563eb', '#e11d48'];
 
   const recalculateLines = useCallback(() => {
@@ -3683,11 +3684,11 @@ function LineMatchingCanvas({ question, leftAnswerPool, valueObj = {}, onChange 
     const cRect = container.getBoundingClientRect();
     const newLines = [];
 
-    pairs.forEach((_, rightIdx) => {
-      const chosenLeftText = valueObj[rightIdx];
-      if (!chosenLeftText) return;
-      const leftIdx = leftAnswerPool.findIndex((txt) => txt === chosenLeftText);
-      if (leftIdx === -1) return;
+    pairs.forEach((_, leftIdx) => {
+      const chosenRightText = valueObj[leftIdx];
+      if (!chosenRightText) return;
+      const rightIdx = rightAnswerPool.findIndex((txt) => txt === chosenRightText);
+      if (rightIdx === -1) return;
 
       const leftEl = leftDotRefs.current[leftIdx];
       const rightEl = rightDotRefs.current[rightIdx];
@@ -3695,19 +3696,19 @@ function LineMatchingCanvas({ question, leftAnswerPool, valueObj = {}, onChange 
         const lRect = leftEl.getBoundingClientRect();
         const rRect = rightEl.getBoundingClientRect();
         newLines.push({
-          rightIdx,
           leftIdx,
-          x1: rRect.left + rRect.width / 2 - cRect.left,
-          y1: rRect.top + rRect.height / 2 - cRect.top,
-          x2: lRect.left + lRect.width / 2 - cRect.left,
-          y2: lRect.top + lRect.height / 2 - cRect.top,
-          color: LINE_COLORS[rightIdx % LINE_COLORS.length],
+          rightIdx,
+          x1: lRect.left + lRect.width / 2 - cRect.left,
+          y1: lRect.top + lRect.height / 2 - cRect.top,
+          x2: rRect.left + rRect.width / 2 - cRect.left,
+          y2: rRect.top + rRect.height / 2 - cRect.top,
+          color: LINE_COLORS[leftIdx % LINE_COLORS.length],
         });
       }
     });
 
     setLines(newLines);
-  }, [pairs, valueObj, leftAnswerPool]);
+  }, [pairs, valueObj, rightAnswerPool]);
 
   useEffect(() => {
     recalculateLines();
@@ -3717,7 +3718,7 @@ function LineMatchingCanvas({ question, leftAnswerPool, valueObj = {}, onChange 
 
   // Listener global hanya aktif SAAT pengguna menyentuh titik simpul untuk menarik garis
   useEffect(() => {
-    if (draggingRightIdx === null) return;
+    if (draggingLeftIdx === null) return;
 
     const handleGlobalMove = (e) => {
       if (!containerRef.current) return;
@@ -3730,16 +3731,16 @@ function LineMatchingCanvas({ question, leftAnswerPool, valueObj = {}, onChange 
 
     const handleGlobalUp = (e) => {
       const hitEl = document.elementFromPoint(e.clientX, e.clientY);
-      const leftCard = hitEl?.closest('[data-left-idx]');
-      if (leftCard) {
-        const leftIdx = Number(leftCard.getAttribute('data-left-idx'));
-        const chosenText = leftAnswerPool[leftIdx];
+      const rightCard = hitEl?.closest('[data-right-idx]');
+      if (rightCard) {
+        const rightIdx = Number(rightCard.getAttribute('data-right-idx'));
+        const chosenText = rightAnswerPool[rightIdx];
         if (chosenText) {
-          onChange({ ...valueObj, [draggingRightIdx]: chosenText });
-          setSelectedRightIdx(null);
+          onChange({ ...valueObj, [draggingLeftIdx]: chosenText });
+          setSelectedLeftIdx(null);
         }
       }
-      setDraggingRightIdx(null);
+      setDraggingLeftIdx(null);
       setPointerPos(null);
     };
 
@@ -3752,47 +3753,47 @@ function LineMatchingCanvas({ question, leftAnswerPool, valueObj = {}, onChange 
       window.removeEventListener('pointerup', handleGlobalUp);
       window.removeEventListener('pointercancel', handleGlobalUp);
     };
-  }, [draggingRightIdx, leftAnswerPool, onChange, valueObj]);
+  }, [draggingLeftIdx, rightAnswerPool, onChange, valueObj]);
 
-  // Drag dimulai HANYA dari titik simpul (touch-none pada titik simpul saja -> area teks tetap bisa di-scroll di HP!)
-  const startDragFromDot = (e, rightIdx) => {
+  // Drag dimulai HANYA dari titik simpul di sisi kanan kotak Pernyataan (Kiri)
+  const startDragFromLeftDot = (e, leftIdx) => {
     e.stopPropagation();
     const container = containerRef.current;
     if (!container) return;
     const cRect = container.getBoundingClientRect();
-    setDraggingRightIdx(rightIdx);
-    setSelectedRightIdx(rightIdx);
+    setDraggingLeftIdx(leftIdx);
+    setSelectedLeftIdx(leftIdx);
     setPointerPos({
       x: e.clientX - cRect.left,
       y: e.clientY - cRect.top,
     });
   };
 
-  // Mode Tap-to-Connect (Ketuk Pernyataan Kanan lalu Ketuk Jawaban Kiri)
-  const handleRightItemClick = (rightIdx) => {
-    setSelectedRightIdx((prev) => (prev === rightIdx ? null : rightIdx));
-  };
-
+  // Mode Tap-to-Connect (Ketuk Pernyataan Kiri lalu Ketuk Jawaban Kanan)
   const handleLeftItemClick = (leftIdx) => {
-    if (selectedRightIdx === null) return;
-    const chosenText = leftAnswerPool[leftIdx];
-    onChange({ ...valueObj, [selectedRightIdx]: chosenText });
-    setSelectedRightIdx(null);
+    setSelectedLeftIdx((prev) => (prev === leftIdx ? null : leftIdx));
   };
 
-  const removeConnection = (rightIdx) => {
+  const handleRightItemClick = (rightIdx) => {
+    if (selectedLeftIdx === null) return;
+    const chosenText = rightAnswerPool[rightIdx];
+    onChange({ ...valueObj, [selectedLeftIdx]: chosenText });
+    setSelectedLeftIdx(null);
+  };
+
+  const removeConnection = (leftIdx) => {
     const updated = { ...valueObj };
-    delete updated[rightIdx];
+    delete updated[leftIdx];
     onChange(updated);
   };
 
   let activeDragStart = null;
-  if (draggingRightIdx !== null && containerRef.current && rightDotRefs.current[draggingRightIdx]) {
+  if (draggingLeftIdx !== null && containerRef.current && leftDotRefs.current[draggingLeftIdx]) {
     const cRect = containerRef.current.getBoundingClientRect();
-    const rRect = rightDotRefs.current[draggingRightIdx].getBoundingClientRect();
+    const lRect = leftDotRefs.current[draggingLeftIdx].getBoundingClientRect();
     activeDragStart = {
-      x: rRect.left + rRect.width / 2 - cRect.left,
-      y: rRect.top + rRect.height / 2 - cRect.top,
+      x: lRect.left + lRect.width / 2 - cRect.left,
+      y: lRect.top + lRect.height / 2 - cRect.top,
     };
   }
 
@@ -3800,7 +3801,7 @@ function LineMatchingCanvas({ question, leftAnswerPool, valueObj = {}, onChange 
     <div className="space-y-3 pt-2">
       <div className="flex flex-wrap items-center justify-between gap-2 bg-teal-50/80 border border-teal-200 px-3.5 py-2.5 rounded-xl text-xs text-teal-900">
         <span>
-          💡 <b>Cara Menjawab:</b> Seret <b>titik bulat</b> dari Pernyataan (Kanan) ke Jawaban (Kiri), atau cukup <b>ketuk kotak Pernyataan lalu ketuk kotak Jawaban</b>. Layar tetap bisa di-scroll seperti biasa.
+          💡 <b>Cara Menjawab:</b> Seret <b>titik bulat</b> dari Pernyataan (Kiri) ke Jawaban (Kanan), atau cukup <b>ketuk kotak Pernyataan lalu ketuk kotak Jawaban</b>.
         </span>
         {Object.keys(valueObj).length > 0 && (
           <button
@@ -3814,17 +3815,16 @@ function LineMatchingCanvas({ question, leftAnswerPool, valueObj = {}, onChange 
         )}
       </div>
 
-      {/* Tidak memakai touch-none di container utama agar scroll jari HP berjalan lancar */}
       <div
         ref={containerRef}
-        className="relative grid grid-cols-2 gap-10 sm:gap-24 py-2"
+        className="relative grid grid-cols-2 gap-10 sm:gap-24 py-2 px-1"
       >
         {/* LAYER GARIS SVG PENGHUBUNG */}
         <svg className="absolute inset-0 w-full h-full pointer-events-none z-10 overflow-visible">
           {lines.map((ln) => (
             <g
-              key={ln.rightIdx}
-              onClick={() => removeConnection(ln.rightIdx)}
+              key={ln.leftIdx}
+              onClick={() => removeConnection(ln.leftIdx)}
               className="pointer-events-auto cursor-pointer group"
             >
               <line x1={ln.x1} y1={ln.y1} x2={ln.x2} y2={ln.y2} stroke="transparent" strokeWidth="18" />
@@ -3855,60 +3855,22 @@ function LineMatchingCanvas({ question, leftAnswerPool, valueObj = {}, onChange 
           )}
         </svg>
 
-        {/* KOLOM KIRI: BERJEJER JAWABAN */}
-        <div className="space-y-3 z-20">
-          <div className="text-center text-[11px] font-extrabold uppercase tracking-wider text-indigo-700 bg-indigo-50 py-1.5 rounded-lg border border-indigo-100">
-            Pilihan Jawaban
-          </div>
-          {leftAnswerPool.map((ansText, lIdx) => {
-            const matchedLine = lines.find((l) => l.leftIdx === lIdx);
-            const isTargetHint = selectedRightIdx !== null || draggingRightIdx !== null;
-
-            return (
-              <div
-                key={lIdx}
-                data-left-idx={lIdx}
-                onClick={() => handleLeftItemClick(lIdx)}
-                style={matchedLine ? { borderColor: matchedLine.color } : undefined}
-                className={`relative p-3 sm:p-3.5 pr-6 rounded-2xl border-2 bg-white shadow-sm transition cursor-pointer flex items-center justify-between min-h-[56px] ${
-                  matchedLine
-                    ? 'bg-slate-50/90'
-                    : isTargetHint
-                    ? 'border-dashed border-indigo-400 hover:bg-indigo-50/60'
-                    : 'border-slate-200 hover:border-slate-300'
-                }`}
-              >
-                <span className="text-xs sm:text-sm font-semibold text-slate-800 leading-snug">{ansText}</span>
-
-                {/* Titik Simpul di sisi Kanan Kotak Jawaban */}
-                <span
-                  ref={(el) => (leftDotRefs.current[lIdx] = el)}
-                  style={matchedLine ? { backgroundColor: matchedLine.color, borderColor: matchedLine.color } : undefined}
-                  className={`w-4 h-4 rounded-full border-2 shrink-0 -mr-4 bg-white transition ${
-                    matchedLine ? 'scale-110' : 'border-indigo-500'
-                  }`}
-                />
-              </div>
-            );
-          })}
-        </div>
-
-        {/* KOLOM KANAN: BERJEJER PERNYATAAN / SOAL */}
+        {/* KOLOM KIRI: PERNYATAAN / SOAL */}
         <div className="space-y-3 z-20">
           <div className="text-center text-[11px] font-extrabold uppercase tracking-wider text-teal-700 bg-teal-50 py-1.5 rounded-lg border border-teal-100">
             Pernyataan / Soal
           </div>
-          {pairs.map((pair, rIdx) => {
-            const isConnected = Boolean(valueObj[rIdx]);
-            const isSelected = selectedRightIdx === rIdx || draggingRightIdx === rIdx;
-            const color = LINE_COLORS[rIdx % LINE_COLORS.length];
+          {pairs.map((pair, lIdx) => {
+            const isConnected = Boolean(valueObj[lIdx]);
+            const isSelected = selectedLeftIdx === lIdx || draggingLeftIdx === lIdx;
+            const color = LINE_COLORS[lIdx % LINE_COLORS.length];
 
             return (
               <div
-                key={rIdx}
-                onClick={() => handleRightItemClick(rIdx)}
+                key={lIdx}
+                onClick={() => handleLeftItemClick(lIdx)}
                 style={isConnected ? { borderColor: color } : undefined}
-                className={`relative p-3 sm:p-3.5 pl-6 rounded-2xl border-2 bg-white shadow-sm transition cursor-pointer flex items-center gap-2 min-h-[56px] ${
+                className={`relative p-3 sm:p-3.5 pr-5 rounded-2xl border-2 bg-white shadow-sm transition cursor-pointer flex items-center min-h-[56px] ${
                   isSelected
                     ? 'border-teal-600 bg-teal-50 ring-2 ring-teal-200'
                     : isConnected
@@ -3916,21 +3878,60 @@ function LineMatchingCanvas({ question, leftAnswerPool, valueObj = {}, onChange 
                     : 'border-slate-200 hover:border-teal-400'
                 }`}
               >
-                {/* Zona Sentuh Titik Simpul 44x44px (touch-none hanya di titik ini agar drag garis akurat & teks tetap bisa di-scroll!) */}
+                <span className="text-xs sm:text-sm font-semibold text-slate-800 leading-snug">{pair.left}</span>
+
+                {/* Zona Sentuh Titik Simpul Presisi di Tepi Kanan Kotak Pernyataan */}
                 <div
-                  onPointerDown={(e) => startDragFromDot(e, rIdx)}
-                  className="-ml-11 w-11 h-11 flex items-center justify-center shrink-0 touch-none cursor-grab active:cursor-grabbing"
+                  onPointerDown={(e) => startDragFromLeftDot(e, lIdx)}
+                  className="absolute -right-[22px] top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center touch-none cursor-grab active:cursor-grabbing z-30"
                   title="Tarik garis dari titik ini"
                 >
                   <span
-                    ref={(el) => (rightDotRefs.current[rIdx] = el)}
+                    ref={(el) => (leftDotRefs.current[lIdx] = el)}
                     style={isConnected ? { backgroundColor: color, borderColor: color } : undefined}
-                    className={`w-4 h-4 rounded-full border-2 bg-white transition ${
+                    className={`w-4 h-4 rounded-full border-2 bg-white shadow-sm transition ${
                       isSelected ? 'border-teal-600 bg-teal-600 scale-125' : !isConnected ? 'border-teal-600' : ''
                     }`}
                   />
                 </div>
-                <span className="text-xs sm:text-sm font-semibold text-slate-800 leading-snug">{pair.left}</span>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* KOLOM KANAN: PILIHAN JAWABAN */}
+        <div className="space-y-3 z-20">
+          <div className="text-center text-[11px] font-extrabold uppercase tracking-wider text-indigo-700 bg-indigo-50 py-1.5 rounded-lg border border-indigo-100">
+            Pilihan Jawaban
+          </div>
+          {rightAnswerPool.map((ansText, rIdx) => {
+            const matchedLine = lines.find((l) => l.rightIdx === rIdx);
+            const isTargetHint = selectedLeftIdx !== null || draggingLeftIdx !== null;
+
+            return (
+              <div
+                key={rIdx}
+                data-right-idx={rIdx}
+                onClick={() => handleRightItemClick(rIdx)}
+                style={matchedLine ? { borderColor: matchedLine.color } : undefined}
+                className={`relative p-3 sm:p-3.5 pl-5 rounded-2xl border-2 bg-white shadow-sm transition cursor-pointer flex items-center min-h-[56px] ${
+                  matchedLine
+                    ? 'bg-slate-50/90'
+                    : isTargetHint
+                    ? 'border-dashed border-indigo-400 hover:bg-indigo-50/60'
+                    : 'border-slate-200 hover:border-slate-300'
+                }`}
+              >
+                {/* Titik Simpul Presisi di Tepi Kiri Kotak Jawaban */}
+                <span
+                  ref={(el) => (rightDotRefs.current[rIdx] = el)}
+                  style={matchedLine ? { backgroundColor: matchedLine.color, borderColor: matchedLine.color } : undefined}
+                  className={`absolute -left-[9px] top-1/2 -translate-y-1/2 w-4 h-4 rounded-full border-2 bg-white shadow-sm transition z-30 ${
+                    matchedLine ? 'scale-110' : 'border-indigo-500'
+                  }`}
+                />
+
+                <span className="text-xs sm:text-sm font-semibold text-slate-800 leading-snug">{ansText}</span>
               </div>
             );
           })}

@@ -2,9 +2,9 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import * as XLSX from 'xlsx';
 import {
-  Shield, ShieldAlert, ShieldCheck, LogOut, UserPlus, Upload, Download,
+  ShieldAlert, LogOut, UserPlus, Upload, Download,
   FileSpreadsheet, Key, Clock, CheckCircle2, XCircle, AlertTriangle,
-  Eye, FileText, Trash2, Plus, Play, Award, RefreshCw, Users, BookOpen,
+  Eye, Trash2, Plus, Play, Award, RefreshCw, Users, BookOpen,
   Maximize, CheckSquare, Edit3, Printer, Search, Lock, Image as ImageIcon,
   CreditCard, Camera, RotateCcw
 } from 'lucide-react';
@@ -60,7 +60,7 @@ const compressQuestionImage = (file, maxWidth = 800, format = 'image/jpeg') => {
   });
 };
 
-// Helper: Hitung Poin Otomatis untuk 1 Butir Soal (PG, BS Tabel/Tunggal, MENJODOHKAN)
+// Helper: Hitung Poin Otomatis untuk 1 Butir Soal (PG, BS Tunggal/Tabel, MENJODOHKAN)
 const calculateAutoQuestionScore = (q, studentAnswer) => {
   const pts = Number(q.points) || 10;
 
@@ -69,7 +69,6 @@ const calculateAutoQuestionScore = (q, studentAnswer) => {
   }
 
   if (q.type === 'BS') {
-    // Mendukung format tabel multi-pernyataan maupun format lama tunggal
     if (Array.isArray(q.statements) && q.statements.length > 0) {
       if (!studentAnswer || typeof studentAnswer !== 'object') return 0;
       let correctCount = 0;
@@ -1671,7 +1670,7 @@ function AdminDashboard({ users, exams, submissions, refreshData, showToast }) {
 }
 
 // ============================================================================
-// 3. DASHBOARD GURU (PG, Tabel Benar/Salah, Menjodohkan Tarik Garis, Esai)
+// 3. DASHBOARD GURU (PG, Tabel Benar/Salah Multi-Nomor, Menjodohkan Garis, Esai)
 // ============================================================================
 function TeacherDashboard({ currentUser, users, exams, submissions, refreshData, showToast }) {
   const [tab, setTab] = useState('exams'); // exams | create | results | violations
@@ -1696,7 +1695,7 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
   const activeExamObj = myExams.find((e) => e.id === activeFilterExamId);
   const examSubmissions = submissions.filter((s) => s.exam_id === activeFilterExamId);
 
-  // Unduh Template Excel 3-Sheet (PG_ESAI, TABEL_BENAR_SALAH, MENJODOHKAN — semua opsional)
+  // Unduh Template Excel 3-Sheet (PG_ESAI, BENAR_SALAH, MENJODOHKAN — semua opsional)
   const downloadQuestionTemplate = () => {
     const sheet1PgEsai = [
       {
@@ -1721,27 +1720,31 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
       },
     ];
 
-    const sheet2TableBS = [
+    const sheet2BS = [
       {
-        nomor_soal: 1,
-        instruksi_soal: 'Tentukan apakah pernyataan-pernyataan tentang tata surya berikut Benar atau Salah!',
         pernyataan: 'Matahari terbit dari arah timur dan terbenam di arah barat.',
         kunci: 'BENAR',
-        bobot_total: 20,
+        bobot: 10,
       },
       {
-        nomor_soal: 1,
-        instruksi_soal: 'Tentukan apakah pernyataan-pernyataan tentang tata surya berikut Benar atau Salah!',
         pernyataan: 'Planet Merkurius adalah planet terbesar di tata surya.',
         kunci: 'SALAH',
-        bobot_total: 20,
+        bobot: 10,
       },
       {
-        nomor_soal: 1,
-        instruksi_soal: 'Tentukan apakah pernyataan-pernyataan tentang tata surya berikut Benar atau Salah!',
         pernyataan: 'Bumi mengelilingi Matahari selama kurang lebih 365 hari.',
         kunci: 'BENAR',
-        bobot_total: 20,
+        bobot: 10,
+      },
+      {
+        pernyataan: 'Air mendidih pada suhu 100 derajat Celcius di tekanan normal.',
+        kunci: 'BENAR',
+        bobot: 10,
+      },
+      {
+        pernyataan: 'Bulan memancarkan cahaya sendiri seperti bintang.',
+        kunci: 'SALAH',
+        bobot: 10,
       },
     ];
 
@@ -1771,12 +1774,12 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
 
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sheet1PgEsai), 'PG_ESAI');
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sheet2TableBS), 'TABEL_BENAR_SALAH');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sheet2BS), 'BENAR_SALAH');
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sheet3Matching), 'MENJODOHKAN');
     XLSX.writeFile(wb, 'Template_Soal_AKM_Lengkap.xlsx');
   };
 
-  // Upload Excel Multi-Sheet (Mendukung PG, ESAI, TABEL_BENAR_SALAH, dan MENJODOHKAN)
+  // Upload Excel Multi-Sheet (Mendukung PG, ESAI, BENAR_SALAH per nomor, dan MENJODOHKAN)
   const handleExcelQuestionsUpload = (e) => {
     const file = e.target.files[0];
     if (!file) return;
@@ -1812,9 +1815,9 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
                 parsedAll.push({
                   id: `q_${Date.now()}_1_${idx}`,
                   type: 'BS',
-                  question: 'Tentukan Benar atau Salah untuk pernyataan berikut:',
+                  question: String(r.pertanyaan).trim(),
                   image: null,
-                  statements: [{ text: String(r.pertanyaan).trim(), answer: normalizedBS }],
+                  correctAnswer: normalizedBS,
                   points: Number(r.bobot) || 10,
                 });
               } else {
@@ -1836,38 +1839,26 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
             });
         }
 
-        // 2. Parse Sheet 'TABEL_BENAR_SALAH'
+        // 2. Parse Sheet 'BENAR_SALAH' (Setiap baris menjadi 1 nomor soal BS yang otomatis digabung 1 tabel saat berurutan!)
         const bsSheetName = wb.SheetNames.find((name) =>
           name.toUpperCase().includes('BENAR') || name.toUpperCase().includes('BS')
         );
         if (bsSheetName) {
           const rowsBS = XLSX.utils.sheet_to_json(wb.Sheets[bsSheetName]);
-          const bsGroups = {};
           rowsBS
             .filter((r) => r.pernyataan)
             .forEach((r, idx) => {
-              const gKey = String(r.nomor_soal || `bs_${idx}`).trim();
-              if (!bsGroups[gKey]) {
-                bsGroups[gKey] = {
-                  id: `q_${Date.now()}_bs_${gKey}_${idx}`,
-                  type: 'BS',
-                  question: String(r.instruksi_soal || 'Tentukan Benar atau Salah untuk setiap pernyataan dalam tabel berikut!').trim(),
-                  image: null,
-                  statements: [],
-                  points: Number(r.bobot_total || r.bobot) || 20,
-                };
-              }
               const rawKey = String(r.kunci || 'BENAR').trim().toUpperCase();
               const normalizedBS = rawKey.startsWith('S') || rawKey === 'FALSE' ? 'SALAH' : 'BENAR';
-              bsGroups[gKey].statements.push({
-                text: String(r.pernyataan).trim(),
-                answer: normalizedBS,
+              parsedAll.push({
+                id: `q_${Date.now()}_bs_${idx}`,
+                type: 'BS',
+                question: String(r.pernyataan).trim(),
+                image: null,
+                correctAnswer: normalizedBS,
+                points: Number(r.bobot || r.bobot_total) || 10,
               });
             });
-
-          Object.values(bsGroups).forEach((g) => {
-            if (g.statements.length > 0) parsedAll.push(g);
-          });
         }
 
         // 3. Parse Sheet 'MENJODOHKAN'
@@ -1916,20 +1907,16 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
     reader.readAsBinaryString(file);
   };
 
-  // Tambah Soal Manual (Mendukung PG, BS Tabel, MENJODOHKAN Tarik Garis, ESAI)
+  // Tambah Soal Manual (Mendukung PG, BS per nomor yang digabung tabel, MENJODOHKAN, ESAI)
   const createDefaultQuestionObject = (type) => {
     if (type === 'BS') {
       return {
         id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         type: 'BS',
-        question: 'Tentukan Benar atau Salah pada setiap pernyataan di dalam tabel berikut!',
+        question: '',
         image: null,
-        statements: [
-          { text: '', answer: 'BENAR' },
-          { text: '', answer: 'SALAH' },
-          { text: '', answer: 'BENAR' },
-        ],
-        points: 20,
+        correctAnswer: 'BENAR',
+        points: 10,
       };
     }
     if (type === 'MENJODOHKAN') {
@@ -1970,6 +1957,13 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
 
   const addManualQuestion = (type) => {
     setQuestions([...questions, createDefaultQuestionObject(type)]);
+  };
+
+  // Tambah 5 nomor soal Benar/Salah sekaligus dalam 1 klik
+  const addFiveBSQuestions = () => {
+    const batch = Array.from({ length: 5 }, () => createDefaultQuestionObject('BS'));
+    setQuestions((prev) => [...prev, ...batch]);
+    showToast('5 nomor soal Benar/Salah ditambahkan (otomatis tergabung dalam 1 tabel saat dikerjakan siswa).');
   };
 
   const handleNewQuestionImageUpload = async (index, file) => {
@@ -2037,17 +2031,6 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
 
   const openEditExamModal = (examObj) => {
     const cloned = JSON.parse(JSON.stringify(examObj));
-    // Normalisasi otomatis jika ada soal BS lama berbentuk tunggal agar bisa diedit di tabel
-    cloned.questions = (cloned.questions || []).map((q) => {
-      if (q.type === 'BS' && (!Array.isArray(q.statements) || q.statements.length === 0)) {
-        return {
-          ...q,
-          question: 'Tentukan Benar atau Salah pada pernyataan dalam tabel berikut!',
-          statements: [{ text: q.question || '', answer: q.correctAnswer || 'BENAR' }],
-        };
-      }
-      return q;
-    });
     setEditingExam(cloned);
   };
 
@@ -2280,10 +2263,10 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
       if (Array.isArray(q.statements) && q.statements.length > 0) {
         if (!ans || typeof ans !== 'object') return '(Belum dicentang)';
         return q.statements
-          .map((st, i) => `(${i + 1}) ${st.text.slice(0, 28)}...: ${ans[i] || '?'} ${ans[i] === st.answer ? '✓' : '✗'}`)
+          .map((st, i) => `(${i + 1}) ${st.text}: ${ans[i] || '?'} ${ans[i] === st.answer ? '✓' : '✗'}`)
           .join(' | ');
       }
-      return ans || '(Kosong)';
+      return ans ? `${ans} ${ans === q.correctAnswer ? '✓' : `(Kunci: ${q.correctAnswer})`}` : '(Kosong)';
     }
     if (q.type === 'MENJODOHKAN') {
       const pairs = q.pairs || [];
@@ -2309,7 +2292,7 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
       .map((q, idx) => {
         const ans = sub.answers?.[q.id];
         let statusText = '';
-        if (q.type === 'PG') {
+        if (q.type === 'PG' || (q.type === 'BS' && !Array.isArray(q.statements))) {
           const isCorrect = ans === q.correctAnswer;
           statusText = isCorrect ? `Benar (+${q.points})` : `Salah (Kunci: ${q.correctAnswer})`;
         } else if (q.type === 'BS' || q.type === 'MENJODOHKAN') {
@@ -2402,7 +2385,7 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
           onChange={(e) => updateQuestion((item) => (item.question = e.target.value))}
           placeholder={
             q.type === 'BS'
-              ? 'Tulis instruksi soal tabel Benar/Salah (Contoh: Berilah tanda centang pada kolom Benar atau Salah untuk setiap pernyataan berikut!)...'
+              ? 'Tulis teks pernyataan untuk nomor soal ini (akan digabung otomatis dalam 1 tabel bersama soal BS berurutan lainnya)...'
               : q.type === 'MENJODOHKAN'
               ? 'Tulis instruksi soal menjodohkan (Contoh: Tarik garis untuk menghubungkan pernyataan di kanan dengan jawaban di kiri)...'
               : 'Tulis teks pertanyaan di sini...'
@@ -2444,112 +2427,78 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
           </div>
         )}
 
-        {/* TABEL BENAR / SALAH (MULTI-PERNYATAAN DALAM TABEL) */}
-        {q.type === 'BS' && (
+        {/* BENAR / SALAH PER NOMOR (OTOMATIS DIGABUNG DALAM 1 TABEL SAAT BERURUTAN) */}
+        {q.type === 'BS' && !Array.isArray(q.statements) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-white px-3.5 py-2.5 rounded-xl border border-sky-200">
+            <span className="text-xs font-bold text-sky-900">Kunci Jawaban Nomor #{index + 1}:</span>
+            <div className="flex items-center gap-2">
+              {['BENAR', 'SALAH'].map((val) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => updateQuestion((item) => (item.correctAnswer = val))}
+                  className={`px-4 py-1.5 rounded-lg text-xs font-extrabold transition ${
+                    q.correctAnswer === val
+                      ? val === 'BENAR'
+                        ? 'bg-emerald-600 text-white shadow-sm'
+                        : 'bg-rose-600 text-white shadow-sm'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {val === 'BENAR' ? '✓ BENAR' : '✗ SALAH'}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Kompatibilitas mundur jika ada soal BS lama berbentuk array statements */}
+        {q.type === 'BS' && Array.isArray(q.statements) && (
           <div className="bg-white rounded-xl border border-sky-200 overflow-hidden">
             <div className="px-3 py-2 bg-sky-50 border-b border-sky-200 flex items-center justify-between">
-              <span className="text-xs font-bold text-sky-900">
-                Tabel Pernyataan (Siswa akan mencentang kolom Benar / Salah)
-              </span>
+              <span className="text-xs font-bold text-sky-900">Sub-Pernyataan Tabel BS</span>
               <button
                 type="button"
                 onClick={() =>
                   updateQuestion((item) => {
-                    const currentSts = Array.isArray(item.statements) ? item.statements : [];
-                    item.statements = [...currentSts, { text: '', answer: 'BENAR' }];
+                    item.statements = [...item.statements, { text: '', answer: 'BENAR' }];
                   })
                 }
                 className="px-2.5 py-1 bg-sky-600 hover:bg-sky-700 text-white rounded-lg text-xs font-bold"
               >
-                + Baris Pernyataan
+                + Baris
               </button>
             </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
-                  <tr>
-                    <th className="px-3 py-2 w-10 text-center">No</th>
-                    <th className="px-3 py-2">Teks Pernyataan</th>
-                    <th className="px-3 py-2 w-20 text-center">Benar</th>
-                    <th className="px-3 py-2 w-20 text-center">Salah</th>
-                    <th className="px-2 py-2 w-10"></th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {(q.statements || []).map((st, sIdx) => (
-                    <tr key={sIdx}>
-                      <td className="px-3 py-2 text-center font-bold text-slate-500">{sIdx + 1}</td>
-                      <td className="px-2 py-2">
-                        <input
-                          type="text"
-                          required
-                          value={st.text}
-                          onChange={(e) =>
-                            updateQuestion((item) => {
-                              item.statements[sIdx].text = e.target.value;
-                            })
-                          }
-                          placeholder={`Tulis pernyataan ke-${sIdx + 1}...`}
-                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
-                        />
-                      </td>
-                      <td className="px-2 py-2 text-center">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateQuestion((item) => {
-                              item.statements[sIdx].answer = 'BENAR';
-                            })
-                          }
-                          className={`w-7 h-7 rounded-lg font-extrabold text-xs transition ${
-                            st.answer === 'BENAR'
-                              ? 'bg-emerald-600 text-white shadow-sm'
-                              : 'bg-slate-100 text-slate-400 hover:bg-slate-200'
-                          }`}
-                          title="Kunci: Benar"
-                        >
-                          ✓
-                        </button>
-                      </td>
-                      <td className="px-2 py-2 text-center">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateQuestion((item) => {
-                              item.statements[sIdx].answer = 'SALAH';
-                            })
-                          }
-                          className={`w-7 h-7 rounded-lg font-extrabold text-xs transition ${
-                            st.answer === 'SALAH'
-                              ? 'bg-rose-600 text-white shadow-sm'
-                              : 'bg-slate-100 text-slate-400 hover:bg-slate-200'
-                          }`}
-                          title="Kunci: Salah"
-                        >
-                          ✓
-                        </button>
-                      </td>
-                      <td className="px-2 py-2 text-center">
-                        {(q.statements || []).length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              updateQuestion((item) => {
-                                item.statements = item.statements.filter((_, i) => i !== sIdx);
-                              })
-                            }
-                            className="p-1 text-rose-500 hover:bg-rose-50 rounded"
-                            title="Hapus Baris"
-                          >
-                            <XCircle className="w-4 h-4" />
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className="divide-y divide-slate-100">
+              {q.statements.map((st, sIdx) => (
+                <div key={sIdx} className="p-2 flex items-center gap-2">
+                  <span className="text-xs font-bold text-slate-400 w-5">{sIdx + 1}.</span>
+                  <input
+                    type="text"
+                    required
+                    value={st.text}
+                    onChange={(e) =>
+                      updateQuestion((item) => {
+                        item.statements[sIdx].text = e.target.value;
+                      })
+                    }
+                    className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateQuestion((item) => {
+                        item.statements[sIdx].answer = st.answer === 'BENAR' ? 'SALAH' : 'BENAR';
+                      })
+                    }
+                    className={`px-2.5 py-1 rounded-lg text-xs font-bold text-white ${
+                      st.answer === 'BENAR' ? 'bg-emerald-600' : 'bg-rose-600'
+                    }`}
+                  >
+                    {st.answer}
+                  </button>
+                </div>
+              ))}
             </div>
           </div>
         )}
@@ -2624,7 +2573,7 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
   };
 
   const getQuestionTypeBadge = (type) => {
-    if (type === 'BS') return { label: 'Tabel Benar / Salah', cls: 'bg-sky-100 text-sky-700' };
+    if (type === 'BS') return { label: 'Benar / Salah (Tabel)', cls: 'bg-sky-100 text-sky-700' };
     if (type === 'MENJODOHKAN') return { label: 'Menjodohkan Tarik Garis', cls: 'bg-teal-100 text-teal-700' };
     if (type === 'ESAI') return { label: 'Esai / Uraian', cls: 'bg-purple-100 text-purple-700' };
     return { label: 'Pilihan Ganda', cls: 'bg-indigo-100 text-indigo-700' };
@@ -2716,7 +2665,7 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
         </div>
       )}
 
-      {/* TAB 2: BUAT & UPLOAD EXCEL SOAL (4 VARIASI SOAL OPSIONAL) */}
+      {/* TAB 2: BUAT & UPLOAD EXCEL SOAL */}
       {tab === 'create' && (
         <form onSubmit={handleSaveExam} className="space-y-6">
           <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
@@ -2787,7 +2736,7 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
               <div>
                 <h2 className="font-bold text-slate-800 text-base">2. Daftar Butir Soal ({questions.length} Soal)</h2>
                 <p className="text-xs text-slate-500">
-                  Guru bebas memilih variasi soal (PG, Tabel Benar/Salah, Menjodohkan Tarik Garis, atau Esai).
+                  Soal <b>Benar/Salah</b> yang dibuat berurutan otomatis digabungkan menjadi <b>1 Tabel</b> di layar siswa.
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -2816,7 +2765,14 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
                   onClick={() => addManualQuestion('BS')}
                   className="px-3 py-2 rounded-xl bg-sky-50 text-sky-700 text-xs font-bold hover:bg-sky-100"
                 >
-                  + Tabel Benar/Salah
+                  + 1 Benar/Salah
+                </button>
+                <button
+                  type="button"
+                  onClick={addFiveBSQuestions}
+                  className="px-3 py-2 rounded-xl bg-sky-600 text-white text-xs font-bold hover:bg-sky-700"
+                >
+                  + 5 Benar/Salah (1 Tabel)
                 </button>
                 <button
                   type="button"
@@ -3073,7 +3029,7 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
         </div>
       )}
 
-      {/* MODAL DETAIL & EDIT SOAL (MENDUKUNG SEMUA 4 TIPE SOAL) */}
+      {/* MODAL DETAIL & EDIT SOAL */}
       {editingExam && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-6">
           <form
@@ -3160,7 +3116,7 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
                     onClick={() => addQuestionInEditModal('BS')}
                     className="px-2.5 py-1.5 rounded-xl bg-sky-50 text-sky-700 text-xs font-bold hover:bg-sky-100"
                   >
-                    + Tabel Benar/Salah
+                    + Benar/Salah
                   </button>
                   <button
                     type="button"
@@ -3374,7 +3330,7 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
                             <span className="px-2.5 py-1 rounded-lg font-bold shrink-0 bg-purple-100 text-purple-700">
                               Skor: {reportSub.answers?.[`score_${q.id}`] ?? 0}/{q.points}
                             </span>
-                          ) : q.type === 'MENJODOHKAN' || q.type === 'BS' ? (
+                          ) : q.type === 'MENJODOHKAN' ? (
                             <span
                               className={`px-2.5 py-1 rounded-lg font-bold shrink-0 ${
                                 isFullCorrect ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'
@@ -3706,7 +3662,7 @@ function StudentDashboard({ currentUser, exams, submissions, onStartExam, showTo
 }
 
 // ============================================================================
-// KOMPONEN KHUSUS: SOAL MENJODOHKAN TARIK GARIS INTERAKTIF (KANAN -> KIRI)
+// KOMPONEN KHUSUS: SOAL MENJODOHKAN TARIK GARIS (SCROLL HP NORMAL & ANTI-MACET)
 // ============================================================================
 function LineMatchingCanvas({ question, leftAnswerPool, valueObj = {}, onChange }) {
   const containerRef = useRef(null);
@@ -3721,7 +3677,6 @@ function LineMatchingCanvas({ question, leftAnswerPool, valueObj = {}, onChange 
   const pairs = question.pairs || [];
   const LINE_COLORS = ['#0d9488', '#4f46e5', '#d97706', '#db2777', '#059669', '#7c3aed', '#2563eb', '#e11d48'];
 
-  // Hitung ulang koordinat garis SVG saat jawaban berubah atau layar berubah ukuran
   const recalculateLines = useCallback(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -3760,7 +3715,47 @@ function LineMatchingCanvas({ question, leftAnswerPool, valueObj = {}, onChange 
     return () => window.removeEventListener('resize', recalculateLines);
   }, [recalculateLines]);
 
-  const startDragFromRight = (e, rightIdx) => {
+  // Listener global hanya aktif SAAT pengguna menyentuh titik simpul untuk menarik garis
+  useEffect(() => {
+    if (draggingRightIdx === null) return;
+
+    const handleGlobalMove = (e) => {
+      if (!containerRef.current) return;
+      const cRect = containerRef.current.getBoundingClientRect();
+      setPointerPos({
+        x: e.clientX - cRect.left,
+        y: e.clientY - cRect.top,
+      });
+    };
+
+    const handleGlobalUp = (e) => {
+      const hitEl = document.elementFromPoint(e.clientX, e.clientY);
+      const leftCard = hitEl?.closest('[data-left-idx]');
+      if (leftCard) {
+        const leftIdx = Number(leftCard.getAttribute('data-left-idx'));
+        const chosenText = leftAnswerPool[leftIdx];
+        if (chosenText) {
+          onChange({ ...valueObj, [draggingRightIdx]: chosenText });
+          setSelectedRightIdx(null);
+        }
+      }
+      setDraggingRightIdx(null);
+      setPointerPos(null);
+    };
+
+    window.addEventListener('pointermove', handleGlobalMove);
+    window.addEventListener('pointerup', handleGlobalUp);
+    window.addEventListener('pointercancel', handleGlobalUp);
+
+    return () => {
+      window.removeEventListener('pointermove', handleGlobalMove);
+      window.removeEventListener('pointerup', handleGlobalUp);
+      window.removeEventListener('pointercancel', handleGlobalUp);
+    };
+  }, [draggingRightIdx, leftAnswerPool, onChange, valueObj]);
+
+  // Drag dimulai HANYA dari titik simpul (touch-none pada titik simpul saja -> area teks tetap bisa di-scroll di HP!)
+  const startDragFromDot = (e, rightIdx) => {
     e.stopPropagation();
     const container = containerRef.current;
     if (!container) return;
@@ -3773,33 +3768,7 @@ function LineMatchingCanvas({ question, leftAnswerPool, valueObj = {}, onChange 
     });
   };
 
-  const handlePointerMove = (e) => {
-    if (draggingRightIdx === null || !containerRef.current) return;
-    const cRect = containerRef.current.getBoundingClientRect();
-    setPointerPos({
-      x: e.clientX - cRect.left,
-      y: e.clientY - cRect.top,
-    });
-  };
-
-  const handlePointerUp = (e) => {
-    if (draggingRightIdx === null) return;
-    // Cek apakah jari/kursor dilepas tepat di atas salah satu kotak Jawaban di sisi Kiri
-    const hitEl = document.elementFromPoint(e.clientX, e.clientY);
-    const leftCard = hitEl?.closest('[data-left-idx]');
-    if (leftCard) {
-      const leftIdx = Number(leftCard.getAttribute('data-left-idx'));
-      const chosenText = leftAnswerPool[leftIdx];
-      if (chosenText) {
-        onChange({ ...valueObj, [draggingRightIdx]: chosenText });
-        setSelectedRightIdx(null);
-      }
-    }
-    setDraggingRightIdx(null);
-    setPointerPos(null);
-  };
-
-  // Mode cadangan: Ketuk Pernyataan Kanan lalu Ketuk Jawaban Kiri
+  // Mode Tap-to-Connect (Ketuk Pernyataan Kanan lalu Ketuk Jawaban Kiri)
   const handleRightItemClick = (rightIdx) => {
     setSelectedRightIdx((prev) => (prev === rightIdx ? null : rightIdx));
   };
@@ -3817,7 +3786,6 @@ function LineMatchingCanvas({ question, leftAnswerPool, valueObj = {}, onChange 
     onChange(updated);
   };
 
-  // Koordinat awal garis bayangan saat sedang ditarik
   let activeDragStart = null;
   if (draggingRightIdx !== null && containerRef.current && rightDotRefs.current[draggingRightIdx]) {
     const cRect = containerRef.current.getBoundingClientRect();
@@ -3832,7 +3800,7 @@ function LineMatchingCanvas({ question, leftAnswerPool, valueObj = {}, onChange 
     <div className="space-y-3 pt-2">
       <div className="flex flex-wrap items-center justify-between gap-2 bg-teal-50/80 border border-teal-200 px-3.5 py-2.5 rounded-xl text-xs text-teal-900">
         <span>
-          💡 <b>Cara Menjawab:</b> Tarik garis dari <b>Pernyataan (Kanan)</b> ke <b>Jawaban (Kiri)</b>, atau ketuk Pernyataan lalu ketuk Jawaban. Klik garis untuk menghapus.
+          💡 <b>Cara Menjawab:</b> Seret <b>titik bulat</b> dari Pernyataan (Kanan) ke Jawaban (Kiri), atau cukup <b>ketuk kotak Pernyataan lalu ketuk kotak Jawaban</b>. Layar tetap bisa di-scroll seperti biasa.
         </span>
         {Object.keys(valueObj).length > 0 && (
           <button
@@ -3846,15 +3814,10 @@ function LineMatchingCanvas({ question, leftAnswerPool, valueObj = {}, onChange 
         )}
       </div>
 
+      {/* Tidak memakai touch-none di container utama agar scroll jari HP berjalan lancar */}
       <div
         ref={containerRef}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={() => {
-          setDraggingRightIdx(null);
-          setPointerPos(null);
-        }}
-        className="relative grid grid-cols-2 gap-12 sm:gap-24 py-2 select-none touch-none"
+        className="relative grid grid-cols-2 gap-10 sm:gap-24 py-2"
       >
         {/* LAYER GARIS SVG PENGHUBUNG */}
         <svg className="absolute inset-0 w-full h-full pointer-events-none z-10 overflow-visible">
@@ -3864,8 +3827,7 @@ function LineMatchingCanvas({ question, leftAnswerPool, valueObj = {}, onChange 
               onClick={() => removeConnection(ln.rightIdx)}
               className="pointer-events-auto cursor-pointer group"
             >
-              {/* Area klik transparan tebal agar mudah diklik untuk hapus garis */}
-              <line x1={ln.x1} y1={ln.y1} x2={ln.x2} y2={ln.y2} stroke="transparent" strokeWidth="16" />
+              <line x1={ln.x1} y1={ln.y1} x2={ln.x2} y2={ln.y2} stroke="transparent" strokeWidth="18" />
               <line
                 x1={ln.x1}
                 y1={ln.y1}
@@ -3879,7 +3841,6 @@ function LineMatchingCanvas({ question, leftAnswerPool, valueObj = {}, onChange 
             </g>
           ))}
 
-          {/* Garis bayangan putus-putus saat sedang ditarik */}
           {activeDragStart && pointerPos && (
             <line
               x1={activeDragStart.x}
@@ -3945,10 +3906,9 @@ function LineMatchingCanvas({ question, leftAnswerPool, valueObj = {}, onChange 
             return (
               <div
                 key={rIdx}
-                onPointerDown={(e) => startDragFromRight(e, rIdx)}
                 onClick={() => handleRightItemClick(rIdx)}
                 style={isConnected ? { borderColor: color } : undefined}
-                className={`relative p-3 sm:p-3.5 pl-6 rounded-2xl border-2 bg-white shadow-sm transition cursor-grab active:cursor-grabbing flex items-center gap-2 min-h-[56px] ${
+                className={`relative p-3 sm:p-3.5 pl-6 rounded-2xl border-2 bg-white shadow-sm transition cursor-pointer flex items-center gap-2 min-h-[56px] ${
                   isSelected
                     ? 'border-teal-600 bg-teal-50 ring-2 ring-teal-200'
                     : isConnected
@@ -3956,14 +3916,20 @@ function LineMatchingCanvas({ question, leftAnswerPool, valueObj = {}, onChange 
                     : 'border-slate-200 hover:border-teal-400'
                 }`}
               >
-                {/* Titik Simpul di sisi Kiri Kotak Pernyataan */}
-                <span
-                  ref={(el) => (rightDotRefs.current[rIdx] = el)}
-                  style={isConnected ? { backgroundColor: color, borderColor: color } : undefined}
-                  className={`w-4 h-4 rounded-full border-2 shrink-0 -ml-8 bg-white transition ${
-                    isSelected ? 'border-teal-600 bg-teal-600 scale-125' : !isConnected ? 'border-teal-600' : ''
-                  }`}
-                />
+                {/* Zona Sentuh Titik Simpul 44x44px (touch-none hanya di titik ini agar drag garis akurat & teks tetap bisa di-scroll!) */}
+                <div
+                  onPointerDown={(e) => startDragFromDot(e, rIdx)}
+                  className="-ml-11 w-11 h-11 flex items-center justify-center shrink-0 touch-none cursor-grab active:cursor-grabbing"
+                  title="Tarik garis dari titik ini"
+                >
+                  <span
+                    ref={(el) => (rightDotRefs.current[rIdx] = el)}
+                    style={isConnected ? { backgroundColor: color, borderColor: color } : undefined}
+                    className={`w-4 h-4 rounded-full border-2 bg-white transition ${
+                      isSelected ? 'border-teal-600 bg-teal-600 scale-125' : !isConnected ? 'border-teal-600' : ''
+                    }`}
+                  />
+                </div>
                 <span className="text-xs sm:text-sm font-semibold text-slate-800 leading-snug">{pair.left}</span>
               </div>
             );
@@ -3975,7 +3941,7 @@ function LineMatchingCanvas({ question, leftAnswerPool, valueObj = {}, onChange 
 }
 
 // ============================================================================
-// 5. RUANG UJIAN ANTI-NYONTEK FULLSCREEN (PG, TABEL BS, MENJODOHKAN GARIS, ESAI)
+// 5. RUANG UJIAN ANTI-NYONTEK FULLSCREEN (PG, TABEL BS MULTI-NOMOR, MENJODOHKAN, ESAI)
 // ============================================================================
 function StudentExamRoom({ exam, student, onFinish, showToast }) {
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -4254,6 +4220,28 @@ function StudentExamRoom({ exam, student, onFinish, showToast }) {
   const currentQuestion = exam.questions[currentIndex];
   const answeredCount = exam.questions.filter((q) => isQuestionAnswered(q)).length;
 
+  // Deteksi blok soal Benar/Salah (BS) yang berurutan agar digabungkan dalam 1 Tabel Utuh (misal 5 nomor sekaligus!)
+  let bsGroupStart = currentIndex;
+  let bsGroupEnd = currentIndex;
+  if (currentQuestion.type === 'BS' && !Array.isArray(currentQuestion.statements)) {
+    while (
+      bsGroupStart > 0 &&
+      exam.questions[bsGroupStart - 1].type === 'BS' &&
+      !Array.isArray(exam.questions[bsGroupStart - 1].statements)
+    ) {
+      bsGroupStart -= 1;
+    }
+    while (
+      bsGroupEnd < exam.questions.length - 1 &&
+      exam.questions[bsGroupEnd + 1].type === 'BS' &&
+      !Array.isArray(exam.questions[bsGroupEnd + 1].statements)
+    ) {
+      bsGroupEnd += 1;
+    }
+  }
+  const isGroupedBSTable =
+    currentQuestion.type === 'BS' && !Array.isArray(currentQuestion.statements);
+
   return (
     <div className="min-h-screen bg-slate-100 flex flex-col select-none">
       <header className="bg-slate-900 text-white px-4 py-3 sticky top-0 z-30 shadow-md">
@@ -4292,7 +4280,9 @@ function StudentExamRoom({ exam, student, onFinish, showToast }) {
         <div className="bg-white p-3 rounded-2xl border border-slate-200 flex gap-2 overflow-x-auto">
           {exam.questions.map((q, idx) => {
             const answered = isQuestionAnswered(q);
-            const isCurrent = idx === currentIndex;
+            const isCurrent = isGroupedBSTable
+              ? idx >= bsGroupStart && idx <= bsGroupEnd
+              : idx === currentIndex;
             return (
               <button
                 key={q.id}
@@ -4314,7 +4304,9 @@ function StudentExamRoom({ exam, student, onFinish, showToast }) {
         <div className="bg-white p-5 sm:p-7 rounded-3xl border border-slate-200 shadow-sm space-y-5">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <span className="px-3 py-1 bg-indigo-50 text-indigo-700 text-xs font-bold rounded-full">
-              Soal {currentIndex + 1} dari {exam.questions.length}
+              {isGroupedBSTable && bsGroupStart !== bsGroupEnd
+                ? `Soal Nomor ${bsGroupStart + 1} – ${bsGroupEnd + 1} dari ${exam.questions.length}`
+                : `Soal ${currentIndex + 1} dari ${exam.questions.length}`}
             </span>
             <span className="text-xs font-semibold text-slate-400">
               {currentQuestion.type === 'PG'
@@ -4327,85 +4319,161 @@ function StudentExamRoom({ exam, student, onFinish, showToast }) {
             </span>
           </div>
 
-          {currentQuestion.image && (
-            <div className="bg-slate-50 p-3 rounded-2xl border border-slate-200 flex justify-center">
-              <img
-                src={currentQuestion.image}
-                alt={`Gambar Soal ${currentIndex + 1}`}
-                className="max-h-72 w-auto rounded-xl object-contain"
-              />
-            </div>
-          )}
-
-          <p className="text-base sm:text-lg font-medium text-slate-800 leading-relaxed whitespace-pre-line">
-            {currentQuestion.question}
-          </p>
-
           {/* 1. TAMPILAN PILIHAN GANDA */}
           {currentQuestion.type === 'PG' && (
-            <div className="space-y-2.5 pt-2">
-              {['A', 'B', 'C', 'D'].map((opt) => {
-                const selected = answers[currentQuestion.id] === opt;
-                return (
-                  <button
-                    key={opt}
-                    type="button"
-                    onClick={() => setAnswers({ ...answers, [currentQuestion.id]: opt })}
-                    className={`w-full text-left p-3.5 sm:p-4 rounded-2xl border-2 transition flex items-start gap-3 ${
-                      selected
-                        ? 'border-indigo-600 bg-indigo-50/70 text-indigo-950'
-                        : 'border-slate-200 hover:border-slate-300 bg-white text-slate-700'
-                    }`}
-                  >
-                    <span
-                      className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs shrink-0 ${
-                        selected ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600'
+            <>
+              {currentQuestion.image && (
+                <div className="bg-slate-50 p-3 rounded-2xl border border-slate-200 flex justify-center">
+                  <img
+                    src={currentQuestion.image}
+                    alt={`Gambar Soal ${currentIndex + 1}`}
+                    className="max-h-72 w-auto rounded-xl object-contain"
+                  />
+                </div>
+              )}
+              <p className="text-base sm:text-lg font-medium text-slate-800 leading-relaxed whitespace-pre-line">
+                {currentQuestion.question}
+              </p>
+              <div className="space-y-2.5 pt-2">
+                {['A', 'B', 'C', 'D'].map((opt) => {
+                  const selected = answers[currentQuestion.id] === opt;
+                  return (
+                    <button
+                      key={opt}
+                      type="button"
+                      onClick={() => setAnswers({ ...answers, [currentQuestion.id]: opt })}
+                      className={`w-full text-left p-3.5 sm:p-4 rounded-2xl border-2 transition flex items-start gap-3 ${
+                        selected
+                          ? 'border-indigo-600 bg-indigo-50/70 text-indigo-950'
+                          : 'border-slate-200 hover:border-slate-300 bg-white text-slate-700'
                       }`}
                     >
-                      {opt}
-                    </span>
-                    <span className="text-sm sm:text-base pt-0.5">{currentQuestion.options?.[opt]}</span>
-                  </button>
-                );
-              })}
+                      <span
+                        className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs shrink-0 ${
+                          selected ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {opt}
+                      </span>
+                      <span className="text-sm sm:text-base pt-0.5">{currentQuestion.options?.[opt]}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
+
+          {/* 2A. TAMPILAN TABEL BENAR / SALAH MULTI-NOMOR (MISAL 5 NOMOR DIGABUNG 1 TABEL) */}
+          {isGroupedBSTable && (
+            <div className="space-y-3">
+              <p className="text-sm sm:text-base font-semibold text-slate-700">
+                Berilah tanda centang (✓) pada kolom <b>Benar</b> atau <b>Salah</b> untuk setiap nomor pernyataan berikut!
+              </p>
+
+              <div className="overflow-hidden rounded-2xl border-2 border-slate-200">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="bg-slate-100 text-slate-700 text-xs sm:text-sm uppercase border-b-2 border-slate-200">
+                      <th className="py-3 px-2.5 w-14 text-center border-r border-slate-200">No. Soal</th>
+                      <th className="py-3 px-4 border-r border-slate-200">Pernyataan</th>
+                      <th className="py-3 px-2.5 w-20 sm:w-24 text-center border-r border-slate-200 text-emerald-700">
+                        Benar
+                      </th>
+                      <th className="py-3 px-2.5 w-20 sm:w-24 text-center text-rose-700">Salah</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 text-sm sm:text-base">
+                    {exam.questions.slice(bsGroupStart, bsGroupEnd + 1).map((bsQ, offset) => {
+                      const realIdx = bsGroupStart + offset;
+                      const picked = answers[bsQ.id];
+                      const isRowFocused = realIdx === currentIndex;
+
+                      return (
+                        <tr
+                          key={bsQ.id}
+                          onClick={() => setCurrentIndex(realIdx)}
+                          className={`transition ${isRowFocused ? 'bg-indigo-50/40' : 'hover:bg-slate-50/80'}`}
+                        >
+                          <td className="py-3.5 px-2.5 text-center font-extrabold text-indigo-700 border-r border-slate-200">
+                            {realIdx + 1}
+                          </td>
+                          <td className="py-3.5 px-4 font-medium text-slate-800 border-r border-slate-200 leading-snug space-y-2">
+                            {bsQ.image && (
+                              <img
+                                src={bsQ.image}
+                                alt={`Gambar Soal ${realIdx + 1}`}
+                                className="max-h-40 rounded-lg border border-slate-200 object-contain"
+                              />
+                            )}
+                            <div>{bsQ.question}</div>
+                          </td>
+                          <td className="py-3 px-2 text-center border-r border-slate-200">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setAnswers({ ...answers, [bsQ.id]: 'BENAR' });
+                              }}
+                              className={`w-9 h-9 rounded-xl border-2 mx-auto flex items-center justify-center font-extrabold text-base transition ${
+                                picked === 'BENAR'
+                                  ? 'border-emerald-600 bg-emerald-600 text-white shadow-sm scale-105'
+                                  : 'border-slate-300 bg-white text-transparent hover:border-emerald-400'
+                              }`}
+                              aria-label={`Nomor ${realIdx + 1} Benar`}
+                            >
+                              ✓
+                            </button>
+                          </td>
+                          <td className="py-3 px-2 text-center">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setAnswers({ ...answers, [bsQ.id]: 'SALAH' });
+                              }}
+                              className={`w-9 h-9 rounded-xl border-2 mx-auto flex items-center justify-center font-extrabold text-base transition ${
+                                picked === 'SALAH'
+                                  ? 'border-rose-600 bg-rose-600 text-white shadow-sm scale-105'
+                                  : 'border-slate-300 bg-white text-transparent hover:border-rose-400'
+                              }`}
+                              aria-label={`Nomor ${realIdx + 1} Salah`}
+                            >
+                              ✓
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
 
-          {/* 2. TAMPILAN TABEL BENAR / SALAH (CEKLIS KOLOM) */}
-          {currentQuestion.type === 'BS' && (() => {
-            const statements =
-              Array.isArray(currentQuestion.statements) && currentQuestion.statements.length > 0
-                ? currentQuestion.statements
-                : [{ text: currentQuestion.question, answer: currentQuestion.correctAnswer || 'BENAR' }];
+          {/* 2B. KOMPATIBILITAS MUNDUR UNTUK SOAL BS LAMA BERBENTUK ARRAY STATEMENTS */}
+          {currentQuestion.type === 'BS' && Array.isArray(currentQuestion.statements) && (() => {
             const currentTableAns =
               typeof answers[currentQuestion.id] === 'object' && answers[currentQuestion.id] !== null
                 ? answers[currentQuestion.id]
                 : {};
-
             return (
-              <div className="pt-2 overflow-hidden rounded-2xl border-2 border-slate-200">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="bg-slate-100 text-slate-700 text-xs sm:text-sm uppercase border-b-2 border-slate-200">
-                      <th className="py-3 px-3 w-12 text-center border-r border-slate-200">No</th>
-                      <th className="py-3 px-4 border-r border-slate-200">Pernyataan</th>
-                      <th className="py-3 px-3 w-20 sm:w-24 text-center border-r border-slate-200 text-emerald-700">
-                        Benar
-                      </th>
-                      <th className="py-3 px-3 w-20 sm:w-24 text-center text-rose-700">Salah</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200 text-sm sm:text-base">
-                    {statements.map((st, sIdx) => {
-                      const picked = currentTableAns[sIdx];
-                      return (
-                        <tr key={sIdx} className="hover:bg-slate-50/80 transition">
-                          <td className="py-3.5 px-3 text-center font-bold text-slate-500 border-r border-slate-200">
-                            {sIdx + 1}
-                          </td>
-                          <td className="py-3.5 px-4 font-medium text-slate-800 border-r border-slate-200 leading-snug">
-                            {st.text}
-                          </td>
+              <>
+                <p className="text-base sm:text-lg font-medium text-slate-800">{currentQuestion.question}</p>
+                <div className="pt-2 overflow-hidden rounded-2xl border-2 border-slate-200">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-slate-100 text-slate-700 text-xs uppercase border-b-2 border-slate-200">
+                        <th className="py-3 px-3 w-12 text-center border-r border-slate-200">No</th>
+                        <th className="py-3 px-4 border-r border-slate-200">Pernyataan</th>
+                        <th className="py-3 px-3 w-20 text-center border-r border-slate-200 text-emerald-700">Benar</th>
+                        <th className="py-3 px-3 w-20 text-center text-rose-700">Salah</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200 text-sm">
+                      {currentQuestion.statements.map((st, sIdx) => (
+                        <tr key={sIdx}>
+                          <td className="py-3 px-3 text-center font-bold text-slate-500 border-r border-slate-200">{sIdx + 1}</td>
+                          <td className="py-3 px-4 font-medium text-slate-800 border-r border-slate-200">{st.text}</td>
                           <td className="py-3 px-2 text-center border-r border-slate-200">
                             <button
                               type="button"
@@ -4415,12 +4483,11 @@ function StudentExamRoom({ exam, student, onFinish, showToast }) {
                                   [currentQuestion.id]: { ...currentTableAns, [sIdx]: 'BENAR' },
                                 })
                               }
-                              className={`w-9 h-9 rounded-xl border-2 mx-auto flex items-center justify-center font-extrabold text-base transition ${
-                                picked === 'BENAR'
-                                  ? 'border-emerald-600 bg-emerald-600 text-white shadow-sm scale-105'
-                                  : 'border-slate-300 bg-white text-transparent hover:border-emerald-400'
+                              className={`w-9 h-9 rounded-xl border-2 mx-auto flex items-center justify-center font-extrabold ${
+                                currentTableAns[sIdx] === 'BENAR'
+                                  ? 'border-emerald-600 bg-emerald-600 text-white'
+                                  : 'border-slate-300 bg-white text-transparent'
                               }`}
-                              aria-label="Pilih Benar"
                             >
                               ✓
                             </button>
@@ -4434,52 +4501,79 @@ function StudentExamRoom({ exam, student, onFinish, showToast }) {
                                   [currentQuestion.id]: { ...currentTableAns, [sIdx]: 'SALAH' },
                                 })
                               }
-                              className={`w-9 h-9 rounded-xl border-2 mx-auto flex items-center justify-center font-extrabold text-base transition ${
-                                picked === 'SALAH'
-                                  ? 'border-rose-600 bg-rose-600 text-white shadow-sm scale-105'
-                                  : 'border-slate-300 bg-white text-transparent hover:border-rose-400'
+                              className={`w-9 h-9 rounded-xl border-2 mx-auto flex items-center justify-center font-extrabold ${
+                                currentTableAns[sIdx] === 'SALAH'
+                                  ? 'border-rose-600 bg-rose-600 text-white'
+                                  : 'border-slate-300 bg-white text-transparent'
                               }`}
-                              aria-label="Pilih Salah"
                             >
                               ✓
                             </button>
                           </td>
                         </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             );
           })()}
 
           {/* 3. TAMPILAN MENJODOHKAN TARIK GARIS (KANAN = PERNYATAAN, KIRI = JAWABAN) */}
           {currentQuestion.type === 'MENJODOHKAN' && (
-            <LineMatchingCanvas
-              question={currentQuestion}
-              leftAnswerPool={
-                shuffledMatchingOptions[currentQuestion.id] ||
-                (currentQuestion.pairs || []).map((p) => p.right)
-              }
-              valueObj={answers[currentQuestion.id] || {}}
-              onChange={(updatedMap) => setAnswers({ ...answers, [currentQuestion.id]: updatedMap })}
-            />
+            <>
+              {currentQuestion.image && (
+                <div className="bg-slate-50 p-3 rounded-2xl border border-slate-200 flex justify-center">
+                  <img
+                    src={currentQuestion.image}
+                    alt={`Gambar Soal ${currentIndex + 1}`}
+                    className="max-h-72 w-auto rounded-xl object-contain"
+                  />
+                </div>
+              )}
+              <p className="text-base sm:text-lg font-medium text-slate-800 leading-relaxed whitespace-pre-line">
+                {currentQuestion.question}
+              </p>
+              <LineMatchingCanvas
+                question={currentQuestion}
+                leftAnswerPool={
+                  shuffledMatchingOptions[currentQuestion.id] ||
+                  (currentQuestion.pairs || []).map((p) => p.right)
+                }
+                valueObj={answers[currentQuestion.id] || {}}
+                onChange={(updatedMap) => setAnswers({ ...answers, [currentQuestion.id]: updatedMap })}
+              />
+            </>
           )}
 
           {/* 4. TAMPILAN ESAI */}
           {currentQuestion.type === 'ESAI' && (
-            <div className="space-y-2">
-              <label className="block text-xs font-bold text-slate-500">
-                Ketik jawaban esai Anda di bawah ini (Paste dinonaktifkan):
-              </label>
-              <textarea
-                rows="6"
-                value={answers[currentQuestion.id] || ''}
-                onChange={(e) => setAnswers({ ...answers, [currentQuestion.id]: e.target.value })}
-                placeholder="Tulis jawaban Anda secara mandiri..."
-                className="w-full p-4 rounded-2xl border-2 border-slate-200 focus:border-indigo-600 outline-none text-sm sm:text-base"
-              />
-            </div>
+            <>
+              {currentQuestion.image && (
+                <div className="bg-slate-50 p-3 rounded-2xl border border-slate-200 flex justify-center">
+                  <img
+                    src={currentQuestion.image}
+                    alt={`Gambar Soal ${currentIndex + 1}`}
+                    className="max-h-72 w-auto rounded-xl object-contain"
+                  />
+                </div>
+              )}
+              <p className="text-base sm:text-lg font-medium text-slate-800 leading-relaxed whitespace-pre-line">
+                {currentQuestion.question}
+              </p>
+              <div className="space-y-2">
+                <label className="block text-xs font-bold text-slate-500">
+                  Ketik jawaban esai Anda di bawah ini (Paste dinonaktifkan):
+                </label>
+                <textarea
+                  rows="6"
+                  value={answers[currentQuestion.id] || ''}
+                  onChange={(e) => setAnswers({ ...answers, [currentQuestion.id]: e.target.value })}
+                  placeholder="Tulis jawaban Anda secara mandiri..."
+                  className="w-full p-4 rounded-2xl border-2 border-slate-200 focus:border-indigo-600 outline-none text-sm sm:text-base"
+                />
+              </div>
+            </>
           )}
         </div>
       </main>
@@ -4487,16 +4581,20 @@ function StudentExamRoom({ exam, student, onFinish, showToast }) {
       <footer className="bg-white border-t border-slate-200 p-3 sm:p-4 sticky bottom-0 z-20">
         <div className="max-w-4xl mx-auto flex items-center justify-between gap-3">
           <button
-            disabled={currentIndex === 0}
-            onClick={() => setCurrentIndex((i) => i - 1)}
+            disabled={(isGroupedBSTable ? bsGroupStart : currentIndex) === 0}
+            onClick={() =>
+              setCurrentIndex((i) => (isGroupedBSTable ? Math.max(0, bsGroupStart - 1) : i - 1))
+            }
             className="px-4 py-2.5 rounded-xl border border-slate-300 disabled:opacity-40 text-xs sm:text-sm font-bold text-slate-700"
           >
             ← Sebelumnya
           </button>
 
-          {currentIndex < exam.questions.length - 1 ? (
+          {(isGroupedBSTable ? bsGroupEnd : currentIndex) < exam.questions.length - 1 ? (
             <button
-              onClick={() => setCurrentIndex((i) => i + 1)}
+              onClick={() =>
+                setCurrentIndex((i) => (isGroupedBSTable ? bsGroupEnd + 1 : i + 1))
+              }
               className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold"
             >
               Selanjutnya →

@@ -5,7 +5,7 @@ import {
   Shield, ShieldAlert, ShieldCheck, LogOut, UserPlus, Upload, Download,
   FileSpreadsheet, Key, Clock, CheckCircle2, XCircle, AlertTriangle,
   Eye, FileText, Trash2, Plus, Play, Award, RefreshCw, Users, BookOpen,
-  Maximize, CheckSquare, Edit3, Printer, Search, Lock
+  Maximize, CheckSquare, Edit3, Printer, Search, Lock, Image as ImageIcon
 } from 'lucide-react';
 
 // ============================================================================
@@ -23,6 +23,39 @@ const generateToken = () => {
     token += chars.charAt(Math.floor(Math.random() * chars.length));
   }
   return token;
+};
+
+// Helper: Kompresi Gambar Soal Otomatis (Ringan untuk 500 Siswa Bersamaan)
+const compressQuestionImage = (file) => {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        const MAX_WIDTH = 800;
+        let width = img.width;
+        let height = img.height;
+
+        if (width > MAX_WIDTH) {
+          height = Math.round((height * MAX_WIDTH) / width);
+          width = MAX_WIDTH;
+        }
+
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, width, height);
+
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.75);
+        resolve(dataUrl);
+      };
+      img.onerror = reject;
+      img.src = event.target.result;
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
 };
 
 export default function App() {
@@ -800,13 +833,15 @@ function AdminDashboard({ users, exams, submissions, refreshData, showToast }) {
 }
 
 // ============================================================================
-// 3. DASHBOARD GURU (Buat Soal / Upload Excel, Rapor Siswa, Koreksi Esai, PDF Tabel Resmi)
+// 3. DASHBOARD GURU (Buat/Edit Soal + Gambar, Hapus Paket, Rapor, Koreksi Esai, PDF)
 // ============================================================================
 function TeacherDashboard({ currentUser, users, exams, submissions, refreshData, showToast }) {
   const [tab, setTab] = useState('exams'); // exams | create | results | violations
   const [selectedExamId, setSelectedExamId] = useState('');
   const [gradingSub, setGradingSub] = useState(null); // Modal Koreksi Esai
   const [reportSub, setReportSub] = useState(null); // Modal Rapor Capaian Siswa
+  const [editingExam, setEditingExam] = useState(null); // Modal Detail & Edit Soal
+  const [savingEdit, setSavingEdit] = useState(false);
   const [essayScoresInput, setEssayScoresInput] = useState({});
 
   // State Pembuatan Paket Ujian Baru
@@ -873,6 +908,7 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
               id: `q_${Date.now()}_${idx}`,
               type,
               question: String(r.pertanyaan).trim(),
+              image: null,
               options:
                 type === 'PG'
                   ? {
@@ -901,7 +937,7 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
     reader.readAsBinaryString(file);
   };
 
-  // Tambah 1 Soal Manual
+  // Tambah 1 Soal Manual (Form Buat Baru)
   const addManualQuestion = (type) => {
     setQuestions([
       ...questions,
@@ -909,6 +945,7 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
         id: `q_${Date.now()}`,
         type,
         question: '',
+        image: null,
         options: type === 'PG' ? { A: '', B: '', C: '', D: '' } : null,
         correctAnswer: type === 'PG' ? 'A' : '',
         points: type === 'PG' ? 10 : 20,
@@ -916,7 +953,21 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
     ]);
   };
 
-  // Simpan Paket Ujian ke Supabase
+  // Upload Gambar pada Soal Baru
+  const handleNewQuestionImageUpload = async (index, file) => {
+    if (!file) return;
+    try {
+      const compressedBase64 = await compressQuestionImage(file);
+      const updated = [...questions];
+      updated[index].image = compressedBase64;
+      setQuestions(updated);
+      showToast('Gambar berhasil dilampirkan ke soal.');
+    } catch (err) {
+      showToast('Gagal memproses gambar.', 'error');
+    }
+  };
+
+  // Simpan Paket Ujian Baru ke Supabase
   const handleSaveExam = async (e) => {
     e.preventDefault();
     if (questions.length === 0) {
@@ -942,6 +993,97 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
       setExamForm({ title: '', subject: '', target_class: '', duration_minutes: 60, token: generateToken() });
       setQuestions([]);
       setTab('exams');
+      refreshData();
+    }
+  };
+
+  // Hapus Paket Ujian Beserta Submissions Terkait
+  const handleDeleteExam = async (examId, examTitle) => {
+    if (
+      !window.confirm(
+        `Yakin ingin menghapus paket ujian "${examTitle}"?\nSemua data nilai siswa pada ujian ini juga akan terhapus permanen.`
+      )
+    ) {
+      return;
+    }
+
+    await supabase.from('submissions').delete().eq('exam_id', examId);
+    const { error } = await supabase.from('exams').delete().eq('id', examId);
+
+    if (error) {
+      showToast(`Gagal menghapus paket ujian: ${error.message}`, 'error');
+    } else {
+      showToast('Paket ujian berhasil dihapus.');
+      if (selectedExamId === examId) setSelectedExamId('');
+      refreshData();
+    }
+  };
+
+  // Buka Modal Detail & Edit Soal
+  const openEditExamModal = (examObj) => {
+    setEditingExam(JSON.parse(JSON.stringify(examObj)));
+  };
+
+  // Upload Gambar pada Modal Edit Soal
+  const handleEditQuestionImageUpload = async (index, file) => {
+    if (!file || !editingExam) return;
+    try {
+      const compressedBase64 = await compressQuestionImage(file);
+      const updatedQuestions = [...editingExam.questions];
+      updatedQuestions[index].image = compressedBase64;
+      setEditingExam({ ...editingExam, questions: updatedQuestions });
+      showToast('Gambar berhasil diperbarui.');
+    } catch (err) {
+      showToast('Gagal memproses gambar.', 'error');
+    }
+  };
+
+  // Tambah Butir Soal Baru di Dalam Modal Edit
+  const addQuestionInEditModal = (type) => {
+    if (!editingExam) return;
+    const newQ = {
+      id: `q_${Date.now()}`,
+      type,
+      question: '',
+      image: null,
+      options: type === 'PG' ? { A: '', B: '', C: '', D: '' } : null,
+      correctAnswer: type === 'PG' ? 'A' : '',
+      points: type === 'PG' ? 10 : 20,
+    };
+    setEditingExam({
+      ...editingExam,
+      questions: [...editingExam.questions, newQ],
+    });
+  };
+
+  // Simpan Perubahan Hasil Edit Paket & Butir Soal ke Supabase
+  const handleUpdateExam = async (e) => {
+    e.preventDefault();
+    if (!editingExam) return;
+    if (!editingExam.questions || editingExam.questions.length === 0) {
+      showToast('Paket ujian minimal harus memiliki 1 soal.', 'error');
+      return;
+    }
+
+    setSavingEdit(true);
+    const { error } = await supabase
+      .from('exams')
+      .update({
+        title: editingExam.title.trim(),
+        subject: editingExam.subject.trim(),
+        target_class: editingExam.target_class.trim().toUpperCase(),
+        duration_minutes: Number(editingExam.duration_minutes) || 60,
+        questions: editingExam.questions,
+      })
+      .eq('id', editingExam.id);
+
+    setSavingEdit(false);
+
+    if (error) {
+      showToast(`Gagal memperbarui soal: ${error.message}`, 'error');
+    } else {
+      showToast('Perubahan paket & butir soal berhasil disimpan!');
+      setEditingExam(null);
       refreshData();
     }
   };
@@ -1019,7 +1161,7 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
     XLSX.writeFile(wb, `Nilai_${activeExamObj.title.replace(/\s+/g, '_')}.xlsx`);
   };
 
-  // Export Rekap Daftar Nilai PDF Resmi (Dokumen Tabel Bersih, Bukan Screenshot Halaman Web)
+  // Export Rekap Daftar Nilai PDF Resmi (Dokumen Tabel Bersih)
   const exportResultsPDF = () => {
     if (!activeExamObj) return;
     const printWindow = window.open('', '_blank', 'width=900,height=700');
@@ -1222,11 +1364,19 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {myExams.map((ex) => {
             const countSubs = submissions.filter((s) => s.exam_id === ex.id).length;
+            const imageCount = ex.questions?.filter((q) => Boolean(q.image)).length || 0;
             return (
               <div key={ex.id} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between gap-4">
                 <div>
                   <div className="flex items-start justify-between gap-2">
-                    <span className="px-2.5 py-1 bg-indigo-50 text-indigo-700 text-xs font-bold rounded-lg">{ex.target_class}</span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="px-2.5 py-1 bg-indigo-50 text-indigo-700 text-xs font-bold rounded-lg">{ex.target_class}</span>
+                      {imageCount > 0 && (
+                        <span className="px-2 py-1 bg-emerald-50 text-emerald-700 text-[11px] font-bold rounded-lg inline-flex items-center gap-1">
+                          <ImageIcon className="w-3 h-3" /> {imageCount} Gambar
+                        </span>
+                      )}
+                    </div>
                     <div className="text-right">
                       <span className="text-[10px] uppercase font-bold text-slate-400 block">Token Ujian</span>
                       <span className="px-2.5 py-1 bg-amber-100 text-amber-900 font-mono font-extrabold rounded-lg text-sm tracking-widest">
@@ -1240,17 +1390,34 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
                   </p>
                 </div>
 
-                <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
+                <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-slate-600">{countSubs} Siswa Mengerjakan</span>
-                  <button
-                    onClick={() => {
-                      setSelectedExamId(ex.id);
-                      setTab('results');
-                    }}
-                    className="text-xs font-bold text-indigo-600 hover:text-indigo-800"
-                  >
-                    Lihat Nilai & Rapor →
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={() => openEditExamModal(ex)}
+                      title="Detail & Edit Butir Soal"
+                      className="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      <span>Detail / Edit Soal</span>
+                    </button>
+                    <button
+                      onClick={() => {
+                        setSelectedExamId(ex.id);
+                        setTab('results');
+                      }}
+                      className="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-lg text-xs font-bold transition"
+                    >
+                      Nilai →
+                    </button>
+                    <button
+                      onClick={() => handleDeleteExam(ex.id, ex.title)}
+                      title="Hapus Paket Ujian"
+                      className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg transition"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               </div>
             );
@@ -1269,7 +1436,7 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
         </div>
       )}
 
-      {/* TAB 2: BUAT & UPLOAD EXCEL SOAL */}
+      {/* TAB 2: BUAT & UPLOAD EXCEL SOAL (+ UPLOAD GAMBAR PER SOAL) */}
       {tab === 'create' && (
         <form onSubmit={handleSaveExam} className="space-y-6">
           <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
@@ -1340,7 +1507,7 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h2 className="font-bold text-slate-800 text-base">2. Daftar Butir Soal ({questions.length} Soal)</h2>
-                <p className="text-xs text-slate-500">Gunakan template Excel untuk upload cepat soal PG & Esai sekaligus.</p>
+                <p className="text-xs text-slate-500">Gunakan template Excel untuk upload cepat soal, lalu sisipkan gambar pada soal yang memerlukan gambar.</p>
               </div>
               <div className="flex flex-wrap gap-2">
                 <button
@@ -1376,7 +1543,7 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
             <div className="space-y-4">
               {questions.map((q, index) => (
                 <div key={q.id} className="p-4 rounded-xl border border-slate-200 bg-slate-50/60 space-y-3">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span
                       className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
                         q.type === 'PG' ? 'bg-indigo-100 text-indigo-700' : 'bg-purple-100 text-purple-700'
@@ -1385,7 +1552,17 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
                       Soal #{index + 1} • {q.type === 'PG' ? 'Pilihan Ganda' : 'Esai / Uraian'}
                     </span>
                     <div className="flex items-center gap-2">
-                      <label className="text-xs text-slate-500">Bobot Poin:</label>
+                      <label className="px-2.5 py-1 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg text-xs font-semibold text-slate-700 cursor-pointer inline-flex items-center gap-1.5">
+                        <ImageIcon className="w-3.5 h-3.5 text-indigo-600" />
+                        <span>{q.image ? 'Ganti Gambar' : '+ Gambar'}</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={(e) => handleNewQuestionImageUpload(index, e.target.files[0])}
+                          className="hidden"
+                        />
+                      </label>
+                      <label className="text-xs text-slate-500">Bobot:</label>
                       <input
                         type="number"
                         value={q.points}
@@ -1405,6 +1582,25 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
                       </button>
                     </div>
                   </div>
+
+                  {/* Preview Gambar Jika Ada */}
+                  {q.image && (
+                    <div className="relative inline-block bg-white p-2 rounded-xl border border-slate-200">
+                      <img src={q.image} alt={`Lampiran Soal ${index + 1}`} className="max-h-44 rounded-lg object-contain" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const updated = [...questions];
+                          updated[index].image = null;
+                          setQuestions(updated);
+                        }}
+                        className="absolute -top-2 -right-2 bg-rose-600 text-white rounded-full p-1 shadow hover:bg-rose-700"
+                        title="Hapus Gambar"
+                      >
+                        <XCircle className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
 
                   <textarea
                     rows="2"
@@ -1632,6 +1828,252 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
         </div>
       )}
 
+      {/* MODAL DETAIL & EDIT SOAL + UPLOAD GAMBAR SOAL */}
+      {editingExam && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-6">
+          <form
+            onSubmit={handleUpdateExam}
+            className="bg-white w-full max-w-3xl max-h-[92vh] rounded-3xl shadow-2xl flex flex-col overflow-hidden"
+          >
+            {/* Header Modal Edit */}
+            <div className="p-5 bg-indigo-950 text-white flex items-center justify-between">
+              <div>
+                <span className="text-[11px] uppercase tracking-wider font-bold text-indigo-300">
+                  Detail & Editor Paket Soal • Token: {editingExam.token}
+                </span>
+                <h3 className="font-bold text-lg">{editingExam.title}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingExam(null)}
+                className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20"
+              >
+                <XCircle className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Body Modal Edit */}
+            <div className="p-5 overflow-y-auto space-y-5 flex-1">
+              {/* Pengaturan Umum Paket */}
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 bg-slate-50 p-4 rounded-2xl border border-slate-200">
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Judul Ujian</label>
+                  <input
+                    type="text"
+                    required
+                    value={editingExam.title}
+                    onChange={(e) => setEditingExam({ ...editingExam, title: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Mata Pelajaran</label>
+                  <input
+                    type="text"
+                    required
+                    value={editingExam.subject}
+                    onChange={(e) => setEditingExam({ ...editingExam, subject: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">Kelas</label>
+                    <input
+                      type="text"
+                      required
+                      value={editingExam.target_class}
+                      onChange={(e) => setEditingExam({ ...editingExam, target_class: e.target.value })}
+                      className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs font-semibold uppercase bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">Menit</label>
+                    <input
+                      type="number"
+                      min="5"
+                      required
+                      value={editingExam.duration_minutes}
+                      onChange={(e) => setEditingExam({ ...editingExam, duration_minutes: e.target.value })}
+                      className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Header Daftar Butir Soal */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="font-bold text-sm text-slate-800">
+                  Daftar Butir Soal ({editingExam.questions?.length || 0} Soal)
+                </h4>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => addQuestionInEditModal('PG')}
+                    className="px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 text-xs font-bold hover:bg-indigo-100"
+                  >
+                    + Tambah PG
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => addQuestionInEditModal('ESAI')}
+                    className="px-3 py-1.5 rounded-xl bg-purple-50 text-purple-700 text-xs font-bold hover:bg-purple-100"
+                  >
+                    + Tambah Esai
+                  </button>
+                </div>
+              </div>
+
+              {/* Editor Masing-Masing Soal */}
+              <div className="space-y-4">
+                {editingExam.questions.map((q, idx) => (
+                  <div key={q.id || idx} className="p-4 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
+                          q.type === 'PG' ? 'bg-indigo-100 text-indigo-700' : 'bg-purple-100 text-purple-700'
+                        }`}
+                      >
+                        Soal #{idx + 1} • {q.type}
+                      </span>
+
+                      <div className="flex items-center gap-2">
+                        {/* Tombol Upload / Ganti Gambar Soal */}
+                        <label className="px-2.5 py-1 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg text-xs font-semibold text-slate-700 cursor-pointer inline-flex items-center gap-1.5">
+                          <ImageIcon className="w-3.5 h-3.5 text-indigo-600" />
+                          <span>{q.image ? 'Ganti Gambar' : '+ Upload Gambar'}</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={(e) => handleEditQuestionImageUpload(idx, e.target.files[0])}
+                            className="hidden"
+                          />
+                        </label>
+
+                        <label className="text-xs text-slate-500">Bobot:</label>
+                        <input
+                          type="number"
+                          value={q.points}
+                          onChange={(e) => {
+                            const updated = [...editingExam.questions];
+                            updated[idx].points = Number(e.target.value);
+                            setEditingExam({ ...editingExam, questions: updated });
+                          }}
+                          className="w-14 px-2 py-1 rounded-lg border border-slate-300 text-xs font-bold bg-white"
+                        />
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const filtered = editingExam.questions.filter((_, i) => i !== idx);
+                            setEditingExam({ ...editingExam, questions: filtered });
+                          }}
+                          className="p-1 text-rose-600 hover:bg-rose-50 rounded-lg"
+                          title="Hapus Soal Ini"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Preview Gambar Soal */}
+                    {q.image && (
+                      <div className="relative inline-block bg-white p-2 rounded-xl border border-slate-200">
+                        <img
+                          src={q.image}
+                          alt={`Gambar Soal ${idx + 1}`}
+                          className="max-h-48 rounded-lg object-contain"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const updated = [...editingExam.questions];
+                            updated[idx].image = null;
+                            setEditingExam({ ...editingExam, questions: updated });
+                          }}
+                          className="absolute -top-2 -right-2 bg-rose-600 text-white rounded-full p-1 shadow hover:bg-rose-700"
+                          title="Hapus Gambar"
+                        >
+                          <XCircle className="w-4 h-4" />
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Edit Teks Pertanyaan */}
+                    <textarea
+                      rows="2"
+                      required
+                      value={q.question}
+                      onChange={(e) => {
+                        const updated = [...editingExam.questions];
+                        updated[idx].question = e.target.value;
+                        setEditingExam({ ...editingExam, questions: updated });
+                      }}
+                      className="w-full p-3 rounded-xl border border-slate-300 text-sm bg-white"
+                    />
+
+                    {/* Edit Pilihan Jawaban PG */}
+                    {q.type === 'PG' && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {['A', 'B', 'C', 'D'].map((opt) => (
+                          <div key={opt} className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const updated = [...editingExam.questions];
+                                updated[idx].correctAnswer = opt;
+                                setEditingExam({ ...editingExam, questions: updated });
+                              }}
+                              className={`w-8 h-8 rounded-lg font-bold text-xs shrink-0 ${
+                                q.correctAnswer === opt
+                                  ? 'bg-emerald-600 text-white'
+                                  : 'bg-white border border-slate-300 text-slate-600'
+                              }`}
+                              title="Klik untuk jadikan Kunci Jawaban"
+                            >
+                              {opt}
+                            </button>
+                            <input
+                              type="text"
+                              required
+                              value={q.options?.[opt] || ''}
+                              onChange={(e) => {
+                                const updated = [...editingExam.questions];
+                                updated[idx].options = { ...updated[idx].options, [opt]: e.target.value };
+                                setEditingExam({ ...editingExam, questions: updated });
+                              }}
+                              className="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Footer Modal Edit */}
+            <div className="p-4 border-t border-slate-200 bg-slate-50 flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setEditingExam(null)}
+                className="px-4 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm font-semibold text-slate-600"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={savingEdit}
+                className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 text-white text-xs sm:text-sm font-bold"
+              >
+                {savingEdit ? 'Menyimpan...' : 'Simpan Perubahan Soal'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {/* MODAL RAPOR CAPAIAN UJIAN PER SISWA */}
       {reportSub && activeExamObj && (() => {
         const stu = users.find((u) => u.id === reportSub.student_id);
@@ -1644,7 +2086,6 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
         return (
           <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-6">
             <div className="bg-white w-full max-w-2xl max-h-[90vh] rounded-3xl shadow-2xl flex flex-col overflow-hidden">
-              {/* Header Modal Rapor */}
               <div className="p-5 bg-indigo-950 text-white flex items-center justify-between">
                 <div>
                   <span className="text-[11px] uppercase tracking-wider font-bold text-indigo-300">
@@ -1663,9 +2104,7 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
                 </button>
               </div>
 
-              {/* Body Modal Rapor */}
               <div className="p-5 overflow-y-auto space-y-4 flex-1">
-                {/* Kartu Skor Utama */}
                 <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 flex items-center justify-between">
                   <div>
                     <p className="text-xs font-bold text-slate-500 uppercase">Status Capaian</p>
@@ -1686,7 +2125,6 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
                   </div>
                 </div>
 
-                {/* Statistik Ringkas */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
                   <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-100">
                     <p className="text-[11px] font-semibold text-emerald-700">PG Benar</p>
@@ -1710,7 +2148,6 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
                   </div>
                 </div>
 
-                {/* Rincian Analisis Butir Soal */}
                 <div className="space-y-2">
                   <h4 className="text-xs font-bold uppercase text-slate-500">Analisis Jawaban Per Butir Soal</h4>
                   <div className="border border-slate-200 rounded-2xl divide-y divide-slate-100 overflow-hidden">
@@ -1719,10 +2156,13 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
                       const isCorrect = q.type === 'PG' && ans === q.correctAnswer;
                       return (
                         <div key={q.id} className="p-3 text-xs flex items-start justify-between gap-3 bg-white">
-                          <div className="space-y-1">
+                          <div className="space-y-1.5">
                             <p className="font-semibold text-slate-800">
                               <span className="text-indigo-600 font-bold mr-1">#{idx + 1}</span> {q.question}
                             </p>
+                            {q.image && (
+                              <img src={q.image} alt={`Soal ${idx + 1}`} className="max-h-28 rounded-lg border border-slate-200" />
+                            )}
                             <p className="text-slate-500">
                               Jawaban Siswa:{' '}
                               <b className="text-slate-700">
@@ -1754,7 +2194,6 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
                 </div>
               </div>
 
-              {/* Footer Modal Rapor */}
               <div className="p-4 border-t border-slate-200 bg-slate-50 flex flex-wrap justify-between gap-2">
                 <button
                   onClick={() => printSingleStudentReport(reportSub)}
@@ -1826,6 +2265,9 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
                         </span>
                       )}
                     </div>
+                    {q.image && (
+                      <img src={q.image} alt={`Soal ${idx + 1}`} className="max-h-36 rounded-xl border border-slate-200" />
+                    )}
                     <p className="text-sm font-medium text-slate-800">{q.question}</p>
 
                     <div className="bg-slate-50 p-3 rounded-xl text-xs text-slate-700">
@@ -2411,6 +2853,17 @@ function StudentExamRoom({ exam, student, onFinish, showToast }) {
               {currentQuestion.type === 'PG' ? 'Pilihan Ganda' : 'Jawaban Uraian / Esai'}
             </span>
           </div>
+
+          {/* Tampilkan Gambar Soal Jika Guru Melampirkannya */}
+          {currentQuestion.image && (
+            <div className="bg-slate-50 p-3 rounded-2xl border border-slate-200 flex justify-center">
+              <img
+                src={currentQuestion.image}
+                alt={`Gambar Soal ${currentIndex + 1}`}
+                className="max-h-72 w-auto rounded-xl object-contain"
+              />
+            </div>
+          )}
 
           <p className="text-base sm:text-lg font-medium text-slate-800 leading-relaxed whitespace-pre-line">
             {currentQuestion.question}

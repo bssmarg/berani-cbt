@@ -6,7 +6,7 @@ import {
   FileSpreadsheet, Key, Clock, CheckCircle2, XCircle, AlertTriangle,
   Eye, Trash2, Plus, Play, Award, RefreshCw, Users, BookOpen,
   Maximize, CheckSquare, Edit3, Printer, Search, Lock, Image as ImageIcon,
-  CreditCard, Camera, RotateCcw
+  CreditCard, Camera, RotateCcw, Calendar
 } from 'lucide-react';
 
 // ============================================================================
@@ -106,6 +106,7 @@ export default function App() {
   const [users, setUsers] = useState([]);
   const [exams, setExams] = useState([]);
   const [submissions, setSubmissions] = useState([]);
+  const [schedules, setSchedules] = useState([]);
   const [loading, setLoading] = useState(false);
   const [toast, setToast] = useState(null);
 
@@ -129,10 +130,11 @@ export default function App() {
           ? 'id, username, password, name, role, class_name, photo_url, created_at'
           : 'id, username, name, role, class_name, created_at';
 
-      const [usersRes, examsRes, subsRes, meRes] = await Promise.all([
+      const [usersRes, examsRes, subsRes, schedRes, meRes] = await Promise.all([
         supabase.from('users').select(userColumns).order('created_at', { ascending: false }),
         supabase.from('exams').select('*').order('created_at', { ascending: false }),
         supabase.from('submissions').select('*').order('submitted_at', { ascending: false }),
+        supabase.from('exam_schedules').select('*').order('exam_date', { ascending: true }),
         supabase
           .from('users')
           .select('id, username, name, role, class_name, photo_url')
@@ -143,6 +145,7 @@ export default function App() {
       if (usersRes.data) setUsers(usersRes.data);
       if (examsRes.data) setExams(examsRes.data);
       if (subsRes.data) setSubmissions(subsRes.data);
+      if (schedRes.data) setSchedules(schedRes.data);
       if (meRes.data) {
         setCurrentUser(meRes.data);
         sessionStorage.setItem('ujianguard_user', JSON.stringify(meRes.data));
@@ -348,11 +351,12 @@ export default function App() {
 
           {/* Main Dashboard per Role */}
           <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-6">
-            {currentUser.role === 'admin' && (
+           {currentUser.role === 'admin' && (
               <AdminDashboard
                 users={users}
                 exams={exams}
                 submissions={submissions}
+                schedules={schedules}
                 refreshData={fetchAllData}
                 showToast={showToast}
               />
@@ -461,7 +465,7 @@ function LoginPage({ onLogin, loading }) {
 // ============================================================================
 // 2. DASHBOARD ADMIN (Kelola Akun + Foto Profil Semua Role, Kartu Peserta, Token, Retake)
 // ============================================================================
-function AdminDashboard({ users, exams, submissions, refreshData, showToast }) {
+function AdminDashboard({ users, exams, submissions, schedules = [], refreshData, showToast }) {
   const [tab, setTab] = useState('users'); // users | cards | exams | retakes
   const [searchTerm, setSearchTerm] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
@@ -998,6 +1002,7 @@ function AdminDashboard({ users, exams, submissions, refreshData, showToast }) {
 
       <div className="flex overflow-x-auto gap-2 pb-1">
         <TabButton active={tab === 'users'} onClick={() => setTab('users')} icon={<Users className="w-4 h-4" />} label="Kelola Akun" />
+        <TabButton active={tab === 'schedules'} onClick={() => setTab('schedules')} icon={<Calendar className="w-4 h-4" />} label="Jadwal Ujian" />
         <TabButton active={tab === 'cards'} onClick={() => setTab('cards')} icon={<CreditCard className="w-4 h-4" />} label="Cetak Kartu Peserta" />
         <TabButton active={tab === 'exams'} onClick={() => setTab('exams')} icon={<Key className="w-4 h-4" />} label="Token & Paket Soal" />
         <TabButton
@@ -1665,6 +1670,18 @@ function AdminDashboard({ users, exams, submissions, refreshData, showToast }) {
           </div>
         </div>
       )}
+
+      {/* TAB 5: PENJADWALAN UJIAN & CETAK PDF JADWAL + TOKEN */}
+      {tab === 'schedules' && (
+        <AdminScheduleManager
+          exams={exams}
+          users={users}
+          schedules={schedules}
+          refreshData={refreshData}
+          showToast={showToast}
+        />
+      )}
+      
     </div>
   );
 }
@@ -4678,5 +4695,469 @@ function TabButton({ active, onClick, icon, label }) {
       {icon}
       <span>{label}</span>
     </button>
+  );
+}
+
+// ============================================================================
+// KOMPONEN PENJADWALAN UJIAN ADMIN (FORM DINAMIS, OTOMATIS TOKEN, CETAK PDF)
+// ============================================================================
+function AdminScheduleManager({ exams, users, schedules, refreshData, showToast }) {
+  const [examDate, setExamDate] = useState('');
+  const [sessionsCount, setSessionsCount] = useState(2);
+  const [slots, setSlots] = useState([
+    { start_time: '07:30', end_time: '09:00', exam_id: '', proctor_name: '' },
+    { start_time: '09:30', end_time: '11:00', exam_id: '', proctor_name: '' },
+  ]);
+  const [saving, setSaving] = useState(false);
+
+  // Ubah jumlah baris sesi otomatis sesuai dropdown jumlah mapel dalam sehari
+  const handleSessionsCountChange = (count) => {
+    const num = Number(count);
+    setSessionsCount(num);
+    setSlots((prev) => {
+      const next = [...prev];
+      const defaultTimes = [
+        { start: '07:30', end: '09:00' },
+        { start: '09:30', end: '11:00' },
+        { start: '11:30', end: '13:00' },
+        { start: '13:30', end: '15:00' },
+      ];
+      while (next.length < num) {
+        const idx = next.length;
+        const preset = defaultTimes[idx] || { start: '07:30', end: '09:00' };
+        next.push({ start_time: preset.start, end_time: preset.end, exam_id: '', proctor_name: '' });
+      }
+      return next.slice(0, num);
+    });
+  };
+
+  const updateSlotField = (index, field, value) => {
+    setSlots((prev) => {
+      const updated = [...prev];
+      updated[index] = { ...updated[index], [field]: value };
+      return updated;
+    });
+  };
+
+  const handleSaveSchedule = async (e) => {
+    e.preventDefault();
+    if (!examDate) {
+      showToast('Pilih tanggal ujian terlebih dahulu.', 'error');
+      return;
+    }
+
+    const enrichedSlots = slots.map((slot, idx) => {
+      const foundExam = exams.find((ex) => ex.id === slot.exam_id);
+      const foundTeacher = users.find((u) => u.id === foundExam?.teacher_id);
+      return {
+        session_no: idx + 1,
+        start_time: slot.start_time,
+        end_time: slot.end_time,
+        exam_id: slot.exam_id,
+        exam_title: foundExam?.title || '-',
+        subject: foundExam?.subject || 'Belum dipilih',
+        target_class: foundExam?.target_class || '-',
+        token: foundExam?.token || '-',
+        teacher_name: foundTeacher?.name || '-',
+        proctor_name: slot.proctor_name.trim() || '-',
+      };
+    });
+
+    setSaving(true);
+    const { error } = await supabase.from('exam_schedules').insert([
+      {
+        exam_date: examDate,
+        sessions_per_day: sessionsCount,
+        slots: enrichedSlots,
+      },
+    ]);
+    setSaving(false);
+
+    if (error) {
+      showToast(`Gagal menyimpan jadwal: ${error.message}`, 'error');
+    } else {
+      showToast('Jadwal ujian berhasil disimpan!');
+      setExamDate('');
+      setSlots((prev) => prev.map((s) => ({ ...s, exam_id: '', proctor_name: '' })));
+      refreshData();
+    }
+  };
+
+  const handleDeleteSchedule = async (id) => {
+    if (!window.confirm('Hapus jadwal ujian pada hari tersebut?')) return;
+    const { error } = await supabase.from('exam_schedules').delete().eq('id', id);
+    if (!error) {
+      showToast('Jadwal dihapus.');
+      refreshData();
+    }
+  };
+
+  const formatIndoDate = (dateStr) => {
+    if (!dateStr) return '-';
+    const d = new Date(`${dateStr}T00:00:00`);
+    return d.toLocaleDateString('id-ID', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
+  };
+
+  // Cetak PDF (Bisa 1 hari tertentu atau Seluruh Hari sekaligus)
+  const handlePrintSchedulesPDF = (targetList, titleSuffix = 'Seluruh Hari') => {
+    if (!targetList || targetList.length === 0) {
+      showToast('Tidak ada data jadwal untuk dicetak.', 'error');
+      return;
+    }
+
+    const printWindow = window.open('', '_blank', 'width=960,height=750');
+    if (!printWindow) {
+      showToast('Pop-up diblokir browser. Izinkan pop-up untuk mencetak PDF.', 'error');
+      return;
+    }
+
+    const sectionsHtml = targetList
+      .map((sched) => {
+        const rowsHtml = (sched.slots || [])
+          .map((sl, i) => {
+            // Ambil token terbaru dari tabel exams jika tersedia, atau fallback ke snapshot jadwal
+            const liveExam = exams.find((ex) => ex.id === sl.exam_id);
+            const displaySubject = liveExam?.subject || sl.subject;
+            const displayTitle = liveExam?.title || sl.exam_title;
+            const displayClass = liveExam?.target_class || sl.target_class;
+            const displayToken = liveExam?.token || sl.token;
+
+            return `
+              <tr>
+                <td style="text-align:center;">${i + 1}</td>
+                <td style="text-align:center; font-weight:bold;">${sl.start_time} - ${sl.end_time} WIB</td>
+                <td>
+                  <strong>${displaySubject}</strong><br/>
+                  <span style="font-size:10.5px; color:#475569;">${displayTitle}</span>
+                </td>
+                <td style="text-align:center; font-weight:bold;">${displayClass}</td>
+                <td style="text-align:center;">
+                  <span class="token-box">${displayToken}</span>
+                </td>
+                <td>${sl.proctor_name || '-'}</td>
+              </tr>
+            `;
+          })
+          .join('');
+
+        return `
+          <div class="day-block">
+            <div class="day-header">
+              <span>Hari / Tanggal: <strong>${formatIndoDate(sched.exam_date)}</strong></span>
+              <span>Jumlah Sesi: ${sched.sessions_per_day} Mapel</span>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:45px;">Sesi</th>
+                  <th style="width:125px;">Waktu Ujian</th>
+                  <th>Mata Pelajaran & Paket Soal</th>
+                  <th style="width:80px;">Kelas</th>
+                  <th style="width:105px;">Token Ujian</th>
+                  <th style="width:165px;">Nama Pengawas</th>
+                </tr>
+              </thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          </div>
+        `;
+      })
+      .join('');
+
+    printWindow.document.write(`
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <title>Jadwal Ujian Online - ${titleSuffix}</title>
+        <style>
+          body { font-family: Arial, Helvetica, sans-serif; padding: 24px; color: #0f172a; }
+          .kop { text-align: center; border-bottom: 3px double #0f172a; padding-bottom: 10px; margin-bottom: 18px; }
+          .kop h1 { margin: 0 0 4px 0; font-size: 16px; text-transform: uppercase; letter-spacing: 0.5px; }
+          .kop h2 { margin: 0 0 4px 0; font-size: 14px; text-transform: uppercase; }
+          .kop p { margin: 0; font-size: 11.5px; color: #475569; }
+          .day-block { margin-bottom: 20px; page-break-inside: avoid; break-inside: avoid; }
+          .day-header {
+            background: #e0e7ff;
+            border: 1px solid #475569;
+            border-bottom: none;
+            padding: 7px 12px;
+            display: flex;
+            justify-content: space-between;
+            font-size: 12px;
+            color: #1e1b4b;
+          }
+          table { width: 100%; border-collapse: collapse; font-size: 12px; }
+          th, td { border: 1px solid #475569; padding: 7px 9px; }
+          th { background-color: #f8fafc; font-weight: bold; text-align: center; }
+          .token-box {
+            font-family: 'Courier New', Courier, monospace;
+            font-weight: 800;
+            font-size: 13px;
+            letter-spacing: 1.5px;
+            background: #fef3c7;
+            border: 1px solid #f59e0b;
+            padding: 2px 7px;
+            border-radius: 4px;
+            color: #78350f;
+          }
+          .footer-sign { margin-top: 28px; display: flex; justify-content: flex-end; font-size: 12px; }
+          .sign-col { width: 220px; text-align: center; }
+          @media print { @page { size: A4 portrait; margin: 12mm; } body { padding: 0; } }
+        </style>
+      </head>
+      <body>
+        <div class="kop">
+          <h1>MTs Subanul Yaum</h1>
+          <h2>Jadwal Pelaksanaan Ujian Online & Daftar Token Pengawas</h2>
+          <p>Cakupan Jadwal: ${titleSuffix} • Dicetak pada ${new Date().toLocaleDateString('id-ID', { dateStyle: 'long' })}</p>
+        </div>
+        ${sectionsHtml}
+        <div class="footer-sign">
+          <div class="sign-col">
+            <p>Mengetahui,<br/>Panitia / Kepala Madrasah</p>
+            <br/><br/><br/>
+            <p><strong><u>............................................</u></strong></p>
+          </div>
+        </div>
+        <script>
+          window.onload = function() {
+            setTimeout(function() { window.print(); }, 300);
+          };
+        </script>
+      </body>
+      </html>
+    `);
+    printWindow.document.close();
+  };
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      {/* KOLOM KIRI: FORM BUAT JADWAL UJIAN */}
+      <form
+        onSubmit={handleSaveSchedule}
+        className="lg:col-span-5 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4 h-fit"
+      >
+        <div className="flex items-center gap-2 text-indigo-700 font-bold border-b border-slate-100 pb-3">
+          <Calendar className="w-5 h-5" />
+          <h2>Buat Jadwal Ujian Harian</h2>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">1. Hari & Tanggal Ujian</label>
+            <input
+              type="date"
+              required
+              value={examDate}
+              onChange={(e) => setExamDate(e.target.value)}
+              className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-700"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">2. Jumlah Mapel / Hari</label>
+            <select
+              value={sessionsCount}
+              onChange={(e) => handleSessionsCountChange(e.target.value)}
+              className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-bold text-indigo-700 bg-indigo-50/40"
+            >
+              {[1, 2, 3, 4, 5].map((n) => (
+                <option key={n} value={n}>
+                  {n} Mata Pelajaran
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {/* SLOT SESI UJIAN DINAMIS */}
+        <div className="space-y-3 pt-1">
+          {slots.map((slot, idx) => {
+            const selectedExam = exams.find((ex) => ex.id === slot.exam_id);
+            return (
+              <div key={idx} className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="px-2.5 py-0.5 bg-indigo-600 text-white text-[11px] font-bold rounded-full">
+                    Sesi / Mapel Ke-{idx + 1}
+                  </span>
+                  {selectedExam && (
+                    <span className="px-2.5 py-0.5 bg-amber-100 border border-amber-300 text-amber-900 font-mono font-extrabold text-xs rounded-lg">
+                      Token: {selectedExam.token}
+                    </span>
+                  )}
+                </div>
+
+                {/* Jam Mulai - Jam Selesai */}
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-500 mb-0.5">Dari Jam</label>
+                    <input
+                      type="time"
+                      required
+                      value={slot.start_time}
+                      onChange={(e) => updateSlotField(idx, 'start_time', e.target.value)}
+                      className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-500 mb-0.5">Sampai Jam</label>
+                    <input
+                      type="time"
+                      required
+                      value={slot.end_time}
+                      onChange={(e) => updateSlotField(idx, 'end_time', e.target.value)}
+                      className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white"
+                    />
+                  </div>
+                </div>
+
+                {/* Pilih Mapel & Paket Soal dari Database */}
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-500 mb-0.5">
+                    Pilih Mapel / Paket Soal (Token Otomatis Muncul)
+                  </label>
+                  <select
+                    required
+                    value={slot.exam_id}
+                    onChange={(e) => updateSlotField(idx, 'exam_id', e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white text-slate-800"
+                  >
+                    <option value="">-- Klik untuk Pilih Mapel dari Database --</option>
+                    {exams.map((ex) => (
+                      <option key={ex.id} value={ex.id}>
+                        [{ex.target_class}] {ex.subject} — {ex.title} (Token: {ex.token})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Input Nama Pengawas */}
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-500 mb-0.5">Nama Pengawas Ruang</label>
+                  <input
+                    type="text"
+                    required
+                    value={slot.proctor_name}
+                    onChange={(e) => updateSlotField(idx, 'proctor_name', e.target.value)}
+                    placeholder="Contoh: Ust. Ahmad Fauzi, S.Pd"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white"
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <button
+          type="submit"
+          disabled={saving}
+          className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 text-white text-sm font-bold rounded-xl shadow-lg shadow-indigo-200 transition"
+        >
+          {saving ? 'Menyimpan Jadwal...' : 'Simpan Jadwal Ujian'}
+        </button>
+      </form>
+
+      {/* KOLOM KANAN: DAFTAR JADWAL TERSIMPAN & TOMBOL CETAK PDF */}
+      <div className="lg:col-span-7 space-y-4">
+        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="font-bold text-slate-800 text-sm">Daftar Jadwal Ujian ({schedules.length} Hari)</h3>
+            <p className="text-xs text-slate-500">Token ujian otomatis terlampir pada setiap mapel.</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => handlePrintSchedulesPDF(schedules, 'Seluruh Hari Ujian')}
+            disabled={schedules.length === 0}
+            className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 text-white text-xs font-bold rounded-xl inline-flex items-center gap-2 transition"
+          >
+            <Printer className="w-4 h-4" />
+            <span>Cetak PDF Seluruh Hari</span>
+          </button>
+        </div>
+
+        {schedules.map((sched) => (
+          <div key={sched.id} className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div className="px-4 py-3 bg-indigo-50 border-b border-indigo-100 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 className="font-extrabold text-indigo-950 text-sm">{formatIndoDate(sched.exam_date)}</h4>
+                <span className="text-[11px] font-semibold text-indigo-700">
+                  {sched.sessions_per_day} Mata Pelajaran Terjadwal
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handlePrintSchedulesPDF([sched], formatIndoDate(sched.exam_date))}
+                  className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg inline-flex items-center gap-1.5 transition"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Cetak PDF Hari Ini</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteSchedule(sched.id)}
+                  className="p-1.5 text-rose-600 hover:bg-rose-100 rounded-lg transition"
+                  title="Hapus Jadwal Hari Ini"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
+                  <tr>
+                    <th className="px-3 py-2.5 w-12 text-center">Sesi</th>
+                    <th className="px-3 py-2.5">Waktu</th>
+                    <th className="px-3 py-2.5">Mapel & Kelas</th>
+                    <th className="px-3 py-2.5">Token</th>
+                    <th className="px-3 py-2.5">Pengawas</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {(sched.slots || []).map((sl, i) => {
+                    const liveExam = exams.find((ex) => ex.id === sl.exam_id);
+                    const token = liveExam?.token || sl.token;
+                    return (
+                      <tr key={i} className="hover:bg-slate-50">
+                        <td className="px-3 py-2.5 text-center font-bold text-slate-500">{i + 1}</td>
+                        <td className="px-3 py-2.5 font-bold text-slate-800 whitespace-nowrap">
+                          {sl.start_time} - {sl.end_time}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <span className="font-bold text-slate-800">{liveExam?.subject || sl.subject}</span>
+                          <span className="ml-1.5 px-1.5 py-0.5 bg-indigo-50 text-indigo-700 font-bold rounded text-[10px]">
+                            {liveExam?.target_class || sl.target_class}
+                          </span>
+                          <p className="text-[11px] text-slate-500">{liveExam?.title || sl.exam_title}</p>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <span className="px-2.5 py-1 bg-amber-100 border border-amber-300 text-amber-900 font-mono font-extrabold tracking-widest rounded-lg">
+                            {token}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5 font-medium text-slate-700">{sl.proctor_name}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ))}
+
+        {schedules.length === 0 && (
+          <div className="bg-white p-10 rounded-2xl border border-dashed border-slate-300 text-center text-slate-400 text-sm">
+            Belum ada jadwal ujian yang dibuat. Silakan isi form di sebelah kiri untuk membuat jadwal harian beserta tokennya.
+          </div>
+        )}
+      </div>
+    </div>
   );
 }

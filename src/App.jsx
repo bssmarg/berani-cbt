@@ -283,7 +283,7 @@ export default function App() {
               <div className="flex items-center gap-2.5">
                 <img src="/logo.png" alt="Logo" className="w-10 h-10 object-contain" />
                 <div>
-                  <h1 className="font-bold text-base sm:text-lg leading-tight tracking-tight">Ujian Online</h1>
+                  <h1 className="font-bold text-base sm:text-lg leading-tight tracking-tight">Ujian Online MTs Subanul Yaum</h1>
                   <p className="text-[11px] text-indigo-300 uppercase tracking-wider font-semibold">
                     Portal {currentUser.role}
                   </p>
@@ -351,7 +351,7 @@ export default function App() {
 
           {/* Main Dashboard per Role */}
           <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-6">
-           {currentUser.role === 'admin' && (
+            {currentUser.role === 'admin' && (
               <AdminDashboard
                 users={users}
                 exams={exams}
@@ -361,7 +361,7 @@ export default function App() {
                 showToast={showToast}
               />
             )}
-           {currentUser.role === 'guru' && (
+            {currentUser.role === 'guru' && (
               <TeacherDashboard
                 currentUser={currentUser}
                 users={users}
@@ -464,10 +464,10 @@ function LoginPage({ onLogin, loading }) {
 }
 
 // ============================================================================
-// 2. DASHBOARD ADMIN (Kelola Akun + Foto Profil Semua Role, Kartu Peserta, Token, Retake)
+// 2. DASHBOARD ADMIN (Kelola Akun, Kartu Peserta, Jadwal Ujian, Token, Retake)
 // ============================================================================
 function AdminDashboard({ users, exams, submissions, schedules = [], refreshData, showToast }) {
-  const [tab, setTab] = useState('users'); // users | cards | exams | retakes
+  const [tab, setTab] = useState('users'); // users | cards | schedules | exams | retakes
   const [searchTerm, setSearchTerm] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
 
@@ -1003,8 +1003,8 @@ function AdminDashboard({ users, exams, submissions, schedules = [], refreshData
 
       <div className="flex overflow-x-auto gap-2 pb-1">
         <TabButton active={tab === 'users'} onClick={() => setTab('users')} icon={<Users className="w-4 h-4" />} label="Kelola Akun" />
-        <TabButton active={tab === 'schedules'} onClick={() => setTab('schedules')} icon={<Calendar className="w-4 h-4" />} label="Jadwal Ujian" />
         <TabButton active={tab === 'cards'} onClick={() => setTab('cards')} icon={<CreditCard className="w-4 h-4" />} label="Cetak Kartu Peserta" />
+        <TabButton active={tab === 'schedules'} onClick={() => setTab('schedules')} icon={<Calendar className="w-4 h-4" />} label="Jadwal Ujian" />
         <TabButton active={tab === 'exams'} onClick={() => setTab('exams')} icon={<Key className="w-4 h-4" />} label="Token & Paket Soal" />
         <TabButton
           active={tab === 'retakes'}
@@ -1548,7 +1548,18 @@ function AdminDashboard({ users, exams, submissions, schedules = [], refreshData
         </div>
       )}
 
-      {/* TAB 3: PANTAU GURU & TOKEN UJIAN */}
+      {/* TAB 3: PENJADWALAN UJIAN & CETAK PDF JADWAL + TOKEN */}
+      {tab === 'schedules' && (
+        <AdminScheduleManager
+          exams={exams}
+          users={users}
+          schedules={schedules}
+          refreshData={refreshData}
+          showToast={showToast}
+        />
+      )}
+
+      {/* TAB 4: PANTAU GURU & TOKEN UJIAN */}
       {tab === 'exams' && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <div className="p-5 border-b border-slate-200">
@@ -1607,7 +1618,7 @@ function AdminDashboard({ users, exams, submissions, schedules = [], refreshData
         </div>
       )}
 
-      {/* TAB 4: IZIN UJIAN ULANG BAGI PELANGGAR (AUTO-TERMINATED) */}
+      {/* TAB 5: IZIN UJIAN ULANG BAGI PELANGGAR (AUTO-TERMINATED) */}
       {tab === 'retakes' && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <div className="p-5 border-b border-slate-200">
@@ -1671,27 +1682,15 @@ function AdminDashboard({ users, exams, submissions, schedules = [], refreshData
           </div>
         </div>
       )}
-
-      {/* TAB 5: PENJADWALAN UJIAN & CETAK PDF JADWAL + TOKEN */}
-      {tab === 'schedules' && (
-        <AdminScheduleManager
-          exams={exams}
-          users={users}
-          schedules={schedules}
-          refreshData={refreshData}
-          showToast={showToast}
-        />
-      )}
-      
     </div>
   );
 }
 
 // ============================================================================
-// 3. DASHBOARD GURU (PG, Tabel Benar/Salah Multi-Nomor, Menjodohkan Garis, Esai)
+// 3. DASHBOARD GURU (Paket Soal, Nilai, Log Pelanggaran, & Jadwal Mengawas)
 // ============================================================================
-function TeacherDashboard({ currentUser, users, exams, submissions, refreshData, showToast }) {
-  const [tab, setTab] = useState('exams'); // exams | create | results | violations
+function TeacherDashboard({ currentUser, users, exams, submissions, schedules = [], refreshData, showToast }) {
+  const [tab, setTab] = useState('exams'); // exams | create | results | violations | proctor
   const [selectedExamId, setSelectedExamId] = useState('');
   const [gradingSub, setGradingSub] = useState(null);
   const [reportSub, setReportSub] = useState(null);
@@ -1712,8 +1711,9 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
   const activeFilterExamId = selectedExamId || myExams[0]?.id || '';
   const activeExamObj = myExams.find((e) => e.id === activeFilterExamId);
   const examSubmissions = submissions.filter((s) => s.exam_id === activeFilterExamId);
+
   // Filter jadwal mengawas khusus guru yang sedang login
-  const myProctorDays = schedules
+  const myProctorDays = (schedules || [])
     .map((sched) => {
       const matchedSlots = (sched.slots || []).filter(
         (sl) =>
@@ -1850,7 +1850,7 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
     printWindow.document.close();
   };
 
-  // Unduh Template Excel 3-Sheet (PG_ESAI, BENAR_SALAH, MENJODOHKAN — semua opsional)
+  // Unduh Template Excel 3-Sheet
   const downloadQuestionTemplate = () => {
     const sheet1PgEsai = [
       {
@@ -1906,23 +1906,23 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
     const sheet3Matching = [
       {
         nomor_soal: 1,
-        instruksi_soal: 'Tarik garis untuk menjodohkan pernyataan di kanan dengan jawaban di kiri!',
-        pernyataan_kanan: 'Ibu kota negara Indonesia yang baru',
-        jawaban_kiri: 'Nusantara',
+        instruksi_soal: 'Tarik garis untuk menjodohkan pernyataan di kiri dengan jawaban di kanan!',
+        pernyataan_kiri: 'Ibu kota negara Indonesia yang baru',
+        jawaban_kanan: 'Nusantara',
         bobot_total: 20,
       },
       {
         nomor_soal: 1,
-        instruksi_soal: 'Tarik garis untuk menjodohkan pernyataan di kanan dengan jawaban di kiri!',
-        pernyataan_kanan: 'Ibu kota negara Jepang',
-        jawaban_kiri: 'Tokyo',
+        instruksi_soal: 'Tarik garis untuk menjodohkan pernyataan di kiri dengan jawaban di kanan!',
+        pernyataan_kiri: 'Ibu kota negara Jepang',
+        jawaban_kanan: 'Tokyo',
         bobot_total: 20,
       },
       {
         nomor_soal: 1,
-        instruksi_soal: 'Tarik garis untuk menjodohkan pernyataan di kanan dengan jawaban di kiri!',
-        pernyataan_kanan: 'Ibu kota negara Mesir',
-        jawaban_kiri: 'Kairo',
+        instruksi_soal: 'Tarik garis untuk menjodohkan pernyataan di kiri dengan jawaban di kanan!',
+        pernyataan_kiri: 'Ibu kota negara Mesir',
+        jawaban_kanan: 'Kairo',
         bobot_total: 20,
       },
     ];
@@ -1934,7 +1934,7 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
     XLSX.writeFile(wb, 'Template_Soal_AKM_Lengkap.xlsx');
   };
 
-  // Upload Excel Multi-Sheet (Mendukung PG, ESAI, BENAR_SALAH per nomor, dan MENJODOHKAN)
+  // Upload Excel Multi-Sheet
   const handleExcelQuestionsUpload = (e) => {
     const file = e.target.files[0];
     if (!file) return;
@@ -1945,7 +1945,6 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
         const wb = XLSX.read(evt.target.result, { type: 'binary' });
         const parsedAll = [];
 
-        // 1. Parse Sheet Pertama (PG / BS / ESAI)
         const firstSheetName = wb.SheetNames[0];
         if (firstSheetName) {
           const rows1 = XLSX.utils.sheet_to_json(wb.Sheets[firstSheetName]);
@@ -1994,7 +1993,6 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
             });
         }
 
-        // 2. Parse Sheet 'BENAR_SALAH' (Setiap baris menjadi 1 nomor soal BS yang otomatis digabung 1 tabel saat berurutan!)
         const bsSheetName = wb.SheetNames.find((name) =>
           name.toUpperCase().includes('BENAR') || name.toUpperCase().includes('BS')
         );
@@ -2016,7 +2014,6 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
             });
         }
 
-        // 3. Parse Sheet 'MENJODOHKAN'
         const matchingSheetName = wb.SheetNames.find((name) =>
           name.toUpperCase().includes('JODOH') || name.toUpperCase().includes('MATCH')
         );
@@ -2024,22 +2021,22 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
           const rowsMatch = XLSX.utils.sheet_to_json(wb.Sheets[matchingSheetName]);
           const groups = {};
           rowsMatch
-            .filter((r) => (r.pernyataan_kanan || r.pernyataan_kiri) && (r.jawaban_kiri || r.pasangan_kanan))
+            .filter((r) => (r.pernyataan_kiri || r.pernyataan_kanan) && (r.jawaban_kanan || r.jawaban_kiri || r.pasangan_kanan))
             .forEach((r, idx) => {
               const groupKey = String(r.nomor_soal || `auto_${idx}`).trim();
               if (!groups[groupKey]) {
                 groups[groupKey] = {
                   id: `q_${Date.now()}_m_${groupKey}_${idx}`,
                   type: 'MENJODOHKAN',
-                  question: String(r.instruksi_soal || 'Tarik garis untuk menjodohkan pernyataan di kanan dengan jawaban yang tepat di kiri!').trim(),
+                  question: String(r.instruksi_soal || 'Tarik garis untuk menjodohkan pernyataan di kiri dengan jawaban yang tepat di kanan!').trim(),
                   image: null,
                   pairs: [],
                   points: Number(r.bobot_total || r.bobot) || 20,
                 };
               }
               groups[groupKey].pairs.push({
-                left: String(r.pernyataan_kanan || r.pernyataan_kiri).trim(),
-                right: String(r.jawaban_kiri || r.pasangan_kanan).trim(),
+                left: String(r.pernyataan_kiri || r.pernyataan_kanan).trim(),
+                right: String(r.jawaban_kanan || r.jawaban_kiri || r.pasangan_kanan).trim(),
               });
             });
 
@@ -2062,7 +2059,6 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
     reader.readAsBinaryString(file);
   };
 
-  // Tambah Soal Manual (Mendukung PG, BS per nomor yang digabung tabel, MENJODOHKAN, ESAI)
   const createDefaultQuestionObject = (type) => {
     if (type === 'BS') {
       return {
@@ -2078,7 +2074,7 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
       return {
         id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         type: 'MENJODOHKAN',
-        question: 'Tarik garis dari pernyataan di sebelah kanan menuju jawaban yang tepat di sebelah kiri!',
+        question: 'Tarik garis dari pernyataan di sebelah kiri menuju jawaban yang tepat di sebelah kanan!',
         image: null,
         pairs: [
           { left: '', right: '' },
@@ -2114,7 +2110,6 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
     setQuestions([...questions, createDefaultQuestionObject(type)]);
   };
 
-  // Tambah 5 nomor soal Benar/Salah sekaligus dalam 1 klik
   const addFiveBSQuestions = () => {
     const batch = Array.from({ length: 5 }, () => createDefaultQuestionObject('BS'));
     setQuestions((prev) => [...prev, ...batch]);
@@ -2409,7 +2404,6 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
     printWindow.document.close();
   };
 
-  // Helper format tampilan jawaban siswa untuk Rapor & Koreksi
   const formatAnswerSummary = (q, ans) => {
     if (q.type === 'PG') {
       return ans ? `${ans}${q.options?.[ans] ? `. ${q.options[ans]}` : ''}` : '(Kosong)';
@@ -2523,7 +2517,7 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
     printWindow.document.close();
   };
 
-  // Komponen Renderer Form Editor Butir Soal (Dipakai di Form Buat Baru & Modal Edit)
+  // Komponen Renderer Form Editor Butir Soal
   const renderQuestionEditorFields = (q, index, list, setList) => {
     const updateQuestion = (updater) => {
       const updated = [...list];
@@ -2542,7 +2536,7 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
             q.type === 'BS'
               ? 'Tulis teks pernyataan untuk nomor soal ini (akan digabung otomatis dalam 1 tabel bersama soal BS berurutan lainnya)...'
               : q.type === 'MENJODOHKAN'
-              ? 'Tulis instruksi soal menjodohkan (Contoh: Tarik garis untuk menghubungkan pernyataan di kanan dengan jawaban di kiri)...'
+              ? 'Tulis instruksi soal menjodohkan (Contoh: Tarik garis untuk menghubungkan pernyataan di kiri dengan jawaban di kanan)...'
               : 'Tulis teks pertanyaan di sini...'
           }
           className="w-full p-3 rounded-xl border border-slate-300 text-sm bg-white"
@@ -2582,7 +2576,7 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
           </div>
         )}
 
-        {/* BENAR / SALAH PER NOMOR (OTOMATIS DIGABUNG DALAM 1 TABEL SAAT BERURUTAN) */}
+        {/* BENAR / SALAH PER NOMOR */}
         {q.type === 'BS' && !Array.isArray(q.statements) && (
           <div className="flex flex-wrap items-center justify-between gap-2 bg-white px-3.5 py-2.5 rounded-xl border border-sky-200">
             <span className="text-xs font-bold text-sky-900">Kunci Jawaban Nomor #{index + 1}:</span>
@@ -2658,12 +2652,12 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
           </div>
         )}
 
-        {/* MENJODOHKAN TARIK GARIS (KANAN = PERNYATAAN, KIRI = JAWABAN) */}
+        {/* MENJODOHKAN TARIK GARIS (KIRI = PERNYATAAN, KANAN = JAWABAN) */}
         {q.type === 'MENJODOHKAN' && (
           <div className="space-y-2 bg-white p-3 rounded-xl border border-teal-200">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-bold text-teal-800">
-                Pasangan Menjodohkan (Kiri = Jawaban yang diacak ke siswa, Kanan = Pernyataan/Soal)
+                Pasangan Menjodohkan (Kiri = Pernyataan/Soal, Kanan = Jawaban Kunci yang diacak ke siswa)
               </span>
               <button
                 type="button"
@@ -2683,27 +2677,27 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
                 <input
                   type="text"
                   required
-                  value={pair.right}
-                  onChange={(e) =>
-                    updateQuestion((item) => {
-                      item.pairs[pIdx].right = e.target.value;
-                    })
-                  }
-                  placeholder="Kolom Kiri (Jawaban Kunci)"
-                  className="flex-1 px-3 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50/40 text-xs"
-                />
-                <span className="text-teal-600 font-extrabold text-xs">⟵ garis ⟶</span>
-                <input
-                  type="text"
-                  required
                   value={pair.left}
                   onChange={(e) =>
                     updateQuestion((item) => {
                       item.pairs[pIdx].left = e.target.value;
                     })
                   }
-                  placeholder="Kolom Kanan (Pernyataan / Soal)"
+                  placeholder="Kolom Kiri (Pernyataan / Soal)"
                   className="flex-1 px-3 py-1.5 rounded-lg border border-slate-300 text-xs"
+                />
+                <span className="text-teal-600 font-extrabold text-xs">⟵ garis ⟶</span>
+                <input
+                  type="text"
+                  required
+                  value={pair.right}
+                  onChange={(e) =>
+                    updateQuestion((item) => {
+                      item.pairs[pIdx].right = e.target.value;
+                    })
+                  }
+                  placeholder="Kolom Kanan (Jawaban Kunci)"
+                  className="flex-1 px-3 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50/40 text-xs"
                 />
                 {(q.pairs || []).length > 2 && (
                   <button
@@ -2737,16 +2731,16 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
   return (
     <div className="space-y-6">
       <div className="flex overflow-x-auto gap-2 pb-1">
+        <TabButton active={tab === 'exams'} onClick={() => setTab('exams')} icon={<BookOpen className="w-4 h-4" />} label={`Paket Soal Saya (${myExams.length})`} />
+        <TabButton active={tab === 'create'} onClick={() => setTab('create')} icon={<Plus className="w-4 h-4" />} label="Buat / Upload Soal" />
+        <TabButton active={tab === 'results'} onClick={() => setTab('results')} icon={<Award className="w-4 h-4" />} label="Nilai & Rapor Siswa" />
+        <TabButton active={tab === 'violations'} onClick={() => setTab('violations')} icon={<ShieldAlert className="w-4 h-4" />} label="Log Pelanggaran" />
         <TabButton
           active={tab === 'proctor'}
           onClick={() => setTab('proctor')}
           icon={<Calendar className="w-4 h-4" />}
           label={`Jadwal Mengawas (${totalMyProctorSessions})`}
         />
-        <TabButton active={tab === 'exams'} onClick={() => setTab('exams')} icon={<BookOpen className="w-4 h-4" />} label={`Paket Soal Saya (${myExams.length})`} />
-        <TabButton active={tab === 'create'} onClick={() => setTab('create')} icon={<Plus className="w-4 h-4" />} label="Buat / Upload Soal" />
-        <TabButton active={tab === 'results'} onClick={() => setTab('results')} icon={<Award className="w-4 h-4" />} label="Nilai & Rapor Siswa" />
-        <TabButton active={tab === 'violations'} onClick={() => setTab('violations')} icon={<ShieldAlert className="w-4 h-4" />} label="Log Pelanggaran" />
       </div>
 
       {/* TAB 1: DAFTAR UJIAN GURU */}
@@ -3187,6 +3181,108 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
                 );
               })}
           </div>
+        </div>
+      )}
+
+      {/* TAB 5: JADWAL MENGAWAS PRIBADI GURU + CETAK PDF */}
+      {tab === 'proctor' && (
+        <div className="space-y-4">
+          <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-bold text-slate-800 text-base">
+                Jadwal Mengawas Ujian — {currentUser.name}
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Anda terjadwal mengawas pada <b>{myProctorDays.length} hari</b> ({totalMyProctorSessions} sesi mata pelajaran).
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => printMyProctorSchedulePDF(myProctorDays, 'Seluruh Jadwal Mengawas')}
+              disabled={myProctorDays.length === 0}
+              className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 text-white text-xs font-bold rounded-xl inline-flex items-center gap-2 transition"
+            >
+              <Printer className="w-4 h-4" />
+              <span>Cetak PDF Semua Hari</span>
+            </button>
+          </div>
+
+          {myProctorDays.map((day) => {
+            const indoDate = new Date(`${day.exam_date}T00:00:00`).toLocaleDateString('id-ID', {
+              weekday: 'long',
+              day: 'numeric',
+              month: 'long',
+              year: 'numeric',
+            });
+
+            return (
+              <div key={day.id} className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div className="px-4 py-3 bg-indigo-50 border-b border-indigo-100 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="font-extrabold text-indigo-950 text-sm">{indoDate}</h3>
+                    <span className="text-[11px] font-semibold text-indigo-700">
+                      Mengawas {day.mySlots.length} Sesi Mapel pada hari ini
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => printMyProctorSchedulePDF([day], indoDate)}
+                    className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg inline-flex items-center gap-1.5 transition"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>Cetak PDF Hari Ini</span>
+                  </button>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs sm:text-sm">
+                    <thead className="bg-slate-50 text-slate-600 text-xs uppercase border-b border-slate-200">
+                      <tr>
+                        <th className="px-4 py-3 w-14 text-center">No</th>
+                        <th className="px-4 py-3">Jam Mengawas</th>
+                        <th className="px-4 py-3">Mata Pelajaran & Paket Soal</th>
+                        <th className="px-4 py-3">Kelas</th>
+                        <th className="px-4 py-3">Token Ruang Ujian</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {day.mySlots.map((sl, idx) => {
+                        const liveExam = exams.find((ex) => ex.id === sl.exam_id);
+                        return (
+                          <tr key={idx} className="hover:bg-slate-50">
+                            <td className="px-4 py-3 text-center font-bold text-slate-500">{idx + 1}</td>
+                            <td className="px-4 py-3 font-bold text-slate-800 whitespace-nowrap">
+                              {sl.start_time} - {sl.end_time} WIB
+                            </td>
+                            <td className="px-4 py-3">
+                              <p className="font-bold text-slate-800">{liveExam?.subject || sl.subject}</p>
+                              <p className="text-xs text-slate-500">{liveExam?.title || sl.exam_title}</p>
+                            </td>
+                            <td className="px-4 py-3">
+                              <span className="px-2.5 py-1 bg-indigo-50 text-indigo-700 font-bold rounded-lg text-xs">
+                                {liveExam?.target_class || sl.target_class}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3">
+                              <span className="px-3 py-1 bg-amber-100 border border-amber-300 text-amber-900 font-mono font-extrabold tracking-widest rounded-xl text-sm">
+                                {liveExam?.token || sl.token}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          })}
+
+          {myProctorDays.length === 0 && (
+            <div className="bg-white p-10 rounded-2xl border border-dashed border-slate-300 text-center text-slate-400 text-sm">
+              Anda belum memiliki jadwal mengawas ujian yang ditetapkan oleh Admin.
+            </div>
+          )}
         </div>
       )}
 
@@ -3836,7 +3932,7 @@ function LineMatchingCanvas({ question, leftAnswerPool, valueObj = {}, onChange 
   const [selectedLeftIdx, setSelectedLeftIdx] = useState(null);
 
   const pairs = question.pairs || [];
-  const rightAnswerPool = leftAnswerPool; // Opsi jawaban yang sudah diacak berada di kolom KANAN
+  const rightAnswerPool = leftAnswerPool;
   const LINE_COLORS = ['#0d9488', '#4f46e5', '#d97706', '#db2777', '#059669', '#7c3aed', '#2563eb', '#e11d48'];
 
   const recalculateLines = useCallback(() => {
@@ -3877,7 +3973,6 @@ function LineMatchingCanvas({ question, leftAnswerPool, valueObj = {}, onChange 
     return () => window.removeEventListener('resize', recalculateLines);
   }, [recalculateLines]);
 
-  // Listener global hanya aktif SAAT pengguna menyentuh titik simpul untuk menarik garis
   useEffect(() => {
     if (draggingLeftIdx === null) return;
 
@@ -3916,7 +4011,6 @@ function LineMatchingCanvas({ question, leftAnswerPool, valueObj = {}, onChange 
     };
   }, [draggingLeftIdx, rightAnswerPool, onChange, valueObj]);
 
-  // Drag dimulai HANYA dari titik simpul di sisi kanan kotak Pernyataan (Kiri)
   const startDragFromLeftDot = (e, leftIdx) => {
     e.stopPropagation();
     const container = containerRef.current;
@@ -3930,7 +4024,6 @@ function LineMatchingCanvas({ question, leftAnswerPool, valueObj = {}, onChange 
     });
   };
 
-  // Mode Tap-to-Connect (Ketuk Pernyataan Kiri lalu Ketuk Jawaban Kanan)
   const handleLeftItemClick = (leftIdx) => {
     setSelectedLeftIdx((prev) => (prev === leftIdx ? null : leftIdx));
   };
@@ -3980,7 +4073,6 @@ function LineMatchingCanvas({ question, leftAnswerPool, valueObj = {}, onChange 
         ref={containerRef}
         className="relative grid grid-cols-2 gap-10 sm:gap-24 py-2 px-1"
       >
-        {/* LAYER GARIS SVG PENGHUBUNG */}
         <svg className="absolute inset-0 w-full h-full pointer-events-none z-10 overflow-visible">
           {lines.map((ln) => (
             <g
@@ -4041,7 +4133,6 @@ function LineMatchingCanvas({ question, leftAnswerPool, valueObj = {}, onChange 
               >
                 <span className="text-xs sm:text-sm font-semibold text-slate-800 leading-snug">{pair.left}</span>
 
-                {/* Zona Sentuh Titik Simpul Presisi di Tepi Kanan Kotak Pernyataan */}
                 <div
                   onPointerDown={(e) => startDragFromLeftDot(e, lIdx)}
                   className="absolute -right-[22px] top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center touch-none cursor-grab active:cursor-grabbing z-30"
@@ -4083,7 +4174,6 @@ function LineMatchingCanvas({ question, leftAnswerPool, valueObj = {}, onChange 
                     : 'border-slate-200 hover:border-slate-300'
                 }`}
               >
-                {/* Titik Simpul Presisi di Tepi Kiri Kotak Jawaban */}
                 <span
                   ref={(el) => (rightDotRefs.current[rIdx] = el)}
                   style={matchedLine ? { backgroundColor: matchedLine.color, borderColor: matchedLine.color } : undefined}
@@ -4114,7 +4204,6 @@ function StudentExamRoom({ exam, student, onFinish, showToast }) {
   const [finalReport, setFinalReport] = useState(null);
   const [submitting, setSubmitting] = useState(false);
 
-  // Acak opsi Jawaban (Kolom Kiri) untuk soal Menjodohkan sekali saat ujian dimulai
   const [shuffledMatchingOptions] = useState(() => {
     const map = {};
     (exam.questions || []).forEach((q) => {
@@ -4307,7 +4396,6 @@ function StudentExamRoom({ exam, student, onFinish, showToast }) {
     setWarningModal(null);
   };
 
-  // Helper cek apakah sebuah butir soal sudah terisi jawaban oleh siswa
   const isQuestionAnswered = (q) => {
     const ans = answers[q.id];
     if (!ans) return false;
@@ -4382,7 +4470,6 @@ function StudentExamRoom({ exam, student, onFinish, showToast }) {
   const currentQuestion = exam.questions[currentIndex];
   const answeredCount = exam.questions.filter((q) => isQuestionAnswered(q)).length;
 
-  // Deteksi blok soal Benar/Salah (BS) yang berurutan agar digabungkan dalam 1 Tabel Utuh (misal 5 nomor sekaligus!)
   let bsGroupStart = currentIndex;
   let bsGroupEnd = currentIndex;
   if (currentQuestion.type === 'BS' && !Array.isArray(currentQuestion.statements)) {
@@ -4481,7 +4568,6 @@ function StudentExamRoom({ exam, student, onFinish, showToast }) {
             </span>
           </div>
 
-          {/* 1. TAMPILAN PILIHAN GANDA */}
           {currentQuestion.type === 'PG' && (
             <>
               {currentQuestion.image && (
@@ -4525,7 +4611,6 @@ function StudentExamRoom({ exam, student, onFinish, showToast }) {
             </>
           )}
 
-          {/* 2A. TAMPILAN TABEL BENAR / SALAH MULTI-NOMOR (MISAL 5 NOMOR DIGABUNG 1 TABEL) */}
           {isGroupedBSTable && (
             <div className="space-y-3">
               <p className="text-sm sm:text-base font-semibold text-slate-700">
@@ -4612,7 +4697,6 @@ function StudentExamRoom({ exam, student, onFinish, showToast }) {
             </div>
           )}
 
-          {/* 2B. KOMPATIBILITAS MUNDUR UNTUK SOAL BS LAMA BERBENTUK ARRAY STATEMENTS */}
           {currentQuestion.type === 'BS' && Array.isArray(currentQuestion.statements) && (() => {
             const currentTableAns =
               typeof answers[currentQuestion.id] === 'object' && answers[currentQuestion.id] !== null
@@ -4681,7 +4765,6 @@ function StudentExamRoom({ exam, student, onFinish, showToast }) {
             );
           })()}
 
-          {/* 3. TAMPILAN MENJODOHKAN TARIK GARIS (KANAN = PERNYATAAN, KIRI = JAWABAN) */}
           {currentQuestion.type === 'MENJODOHKAN' && (
             <>
               {currentQuestion.image && (
@@ -4708,7 +4791,6 @@ function StudentExamRoom({ exam, student, onFinish, showToast }) {
             </>
           )}
 
-          {/* 4. TAMPILAN ESAI */}
           {currentQuestion.type === 'ESAI' && (
             <>
               {currentQuestion.image && (
@@ -4812,40 +4894,9 @@ function StudentExamRoom({ exam, student, onFinish, showToast }) {
 }
 
 // ============================================================================
-// KOMPONEN KECIL PENDUKUNG UI
-// ============================================================================
-function StatCard({ icon, label, value, bg }) {
-  return (
-    <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-3">
-      <div className={`w-11 h-11 rounded-xl ${bg} flex items-center justify-center shrink-0`}>{icon}</div>
-      <div>
-        <p className="text-xs text-slate-500 font-medium">{label}</p>
-        <p className="text-xl font-extrabold text-slate-800">{value}</p>
-      </div>
-    </div>
-  );
-}
-
-function TabButton({ active, onClick, icon, label }) {
-  return (
-    <button
-      onClick={onClick}
-      className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 shrink-0 transition ${
-        active
-          ? 'bg-indigo-600 text-white shadow-md shadow-indigo-200'
-          : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-      }`}
-    >
-      {icon}
-      <span>{label}</span>
-    </button>
-  );
-}
-
-// ============================================================================
 // KOMPONEN PENJADWALAN UJIAN ADMIN (PILIH GURU DARI DB / MANUAL + CETAK PDF)
 // ============================================================================
-function AdminScheduleManager({ exams, users, schedules, refreshData, showToast }) {
+function AdminScheduleManager({ exams, users, schedules = [], refreshData, showToast }) {
   const teachers = users.filter((u) => u.role === 'guru').sort((a, b) => a.name.localeCompare(b.name));
 
   const [examDate, setExamDate] = useState('');
@@ -5212,7 +5263,6 @@ function AdminScheduleManager({ exams, users, schedules, refreshData, showToast 
                   </select>
                 </div>
 
-                {/* PILIH PENGAWAS DARI DATABASE GURU ATAU KETIK MANUAL */}
                 <div className="space-y-1.5">
                   <label className="block text-[11px] font-semibold text-slate-500">
                     Pilih Pengawas Ruang (Dari Database Guru atau Ketik Manual)
@@ -5356,5 +5406,36 @@ function AdminScheduleManager({ exams, users, schedules, refreshData, showToast 
         )}
       </div>
     </div>
+  );
+}
+
+// ============================================================================
+// KOMPONEN KECIL PENDUKUNG UI
+// ============================================================================
+function StatCard({ icon, label, value, bg }) {
+  return (
+    <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-3">
+      <div className={`w-11 h-11 rounded-xl ${bg} flex items-center justify-center shrink-0`}>{icon}</div>
+      <div>
+        <p className="text-xs text-slate-500 font-medium">{label}</p>
+        <p className="text-xl font-extrabold text-slate-800">{value}</p>
+      </div>
+    </div>
+  );
+}
+
+function TabButton({ active, onClick, icon, label }) {
+  return (
+    <button
+      onClick={onClick}
+      className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 shrink-0 transition ${
+        active
+          ? 'bg-indigo-600 text-white shadow-md shadow-indigo-200'
+          : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+      }`}
+    >
+      {icon}
+      <span>{label}</span>
+    </button>
   );
 }

@@ -283,7 +283,7 @@ export default function App() {
               <div className="flex items-center gap-2.5">
                 <img src="/logo.png" alt="Logo" className="w-10 h-10 object-contain" />
                 <div>
-                  <h1 className="font-bold text-base sm:text-lg leading-tight tracking-tight">Ujian Online MTs Subanul Yaum</h1>
+                  <h1 className="font-bold text-base sm:text-lg leading-tight tracking-tight">Ujian Online</h1>
                   <p className="text-[11px] text-indigo-300 uppercase tracking-wider font-semibold">
                     Portal {currentUser.role}
                   </p>

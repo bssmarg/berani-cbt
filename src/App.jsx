@@ -361,12 +361,13 @@ export default function App() {
                 showToast={showToast}
               />
             )}
-            {currentUser.role === 'guru' && (
+           {currentUser.role === 'guru' && (
               <TeacherDashboard
                 currentUser={currentUser}
                 users={users}
                 exams={exams}
                 submissions={submissions}
+                schedules={schedules}
                 refreshData={fetchAllData}
                 showToast={showToast}
               />
@@ -1711,6 +1712,143 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
   const activeFilterExamId = selectedExamId || myExams[0]?.id || '';
   const activeExamObj = myExams.find((e) => e.id === activeFilterExamId);
   const examSubmissions = submissions.filter((s) => s.exam_id === activeFilterExamId);
+  // Filter jadwal mengawas khusus guru yang sedang login
+  const myProctorDays = schedules
+    .map((sched) => {
+      const matchedSlots = (sched.slots || []).filter(
+        (sl) =>
+          sl.proctor_id === currentUser.id ||
+          sl.proctor_name?.trim().toLowerCase() === currentUser.name?.trim().toLowerCase()
+      );
+      return { ...sched, mySlots: matchedSlots };
+    })
+    .filter((sched) => sched.mySlots.length > 0);
+
+  const totalMyProctorSessions = myProctorDays.reduce((acc, d) => acc + d.mySlots.length, 0);
+
+  const printMyProctorSchedulePDF = (targetDays, titleSuffix = 'Semua Hari') => {
+    if (!targetDays || targetDays.length === 0) {
+      showToast('Anda belum memiliki jadwal mengawas untuk dicetak.', 'error');
+      return;
+    }
+
+    const printWindow = window.open('', '_blank', 'width=900,height=700');
+    if (!printWindow) {
+      showToast('Pop-up diblokir browser. Izinkan pop-up untuk mencetak PDF.', 'error');
+      return;
+    }
+
+    const formatDateID = (dateStr) =>
+      new Date(`${dateStr}T00:00:00`).toLocaleDateString('id-ID', {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      });
+
+    const daysHtml = targetDays
+      .map((day) => {
+        const rows = day.mySlots
+          .map((sl, idx) => {
+            const liveExam = exams.find((ex) => ex.id === sl.exam_id);
+            return `
+              <tr>
+                <td style="text-align:center;">${idx + 1}</td>
+                <td style="text-align:center; font-weight:bold;">${sl.start_time} - ${sl.end_time} WIB</td>
+                <td>
+                  <strong>${liveExam?.subject || sl.subject}</strong><br/>
+                  <span style="font-size:10.5px; color:#475569;">${liveExam?.title || sl.exam_title}</span>
+                </td>
+                <td style="text-align:center; font-weight:bold;">${liveExam?.target_class || sl.target_class}</td>
+                <td style="text-align:center;">
+                  <span class="token-box">${liveExam?.token || sl.token}</span>
+                </td>
+              </tr>
+            `;
+          })
+          .join('');
+
+        return `
+          <div class="day-box">
+            <div class="day-title">
+              <span>Hari / Tanggal: <strong>${formatDateID(day.exam_date)}</strong></span>
+              <span>Tugas Mengawas: ${day.mySlots.length} Sesi</span>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:45px;">No</th>
+                  <th style="width:130px;">Jam Mengawas</th>
+                  <th>Mata Pelajaran & Paket Soal</th>
+                  <th style="width:85px;">Kelas</th>
+                  <th style="width:115px;">Token Ujian</th>
+                </tr>
+              </thead>
+              <tbody>${rows}</tbody>
+            </table>
+          </div>
+        `;
+      })
+      .join('');
+
+    printWindow.document.write(`
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <title>Jadwal Mengawas - ${currentUser.name}</title>
+        <style>
+          body { font-family: Arial, Helvetica, sans-serif; padding: 24px; color: #0f172a; }
+          .kop { text-align: center; border-bottom: 3px double #0f172a; padding-bottom: 10px; margin-bottom: 16px; }
+          .kop h1 { margin: 0 0 4px 0; font-size: 16px; text-transform: uppercase; }
+          .kop h2 { margin: 0 0 4px 0; font-size: 14px; text-transform: uppercase; }
+          .kop p { margin: 0; font-size: 11.5px; color: #475569; }
+          .meta { margin-bottom: 14px; font-size: 12px; line-height: 1.6; }
+          .day-box { margin-bottom: 18px; page-break-inside: avoid; break-inside: avoid; }
+          .day-title {
+            background: #e0e7ff;
+            border: 1px solid #475569;
+            border-bottom: none;
+            padding: 6px 12px;
+            display: flex;
+            justify-content: space-between;
+            font-size: 12px;
+          }
+          table { width: 100%; border-collapse: collapse; font-size: 12px; }
+          th, td { border: 1px solid #475569; padding: 7px 9px; }
+          th { background: #f8fafc; text-align: center; }
+          .token-box {
+            font-family: 'Courier New', monospace;
+            font-weight: 800;
+            font-size: 13px;
+            letter-spacing: 1.5px;
+            background: #fef3c7;
+            border: 1px solid #f59e0b;
+            padding: 2px 7px;
+            border-radius: 4px;
+            color: #78350f;
+          }
+          @media print { @page { size: A4 portrait; margin: 12mm; } body { padding: 0; } }
+        </style>
+      </head>
+      <body>
+        <div class="kop">
+          <h1>MTs Subanul Yaum</h1>
+          <h2>Kartu Tugas & Jadwal Mengawas Ujian Online</h2>
+          <p>Cakupan: ${titleSuffix}</p>
+        </div>
+        <div class="meta">
+          <strong>Nama Guru Pengawas:</strong> ${currentUser.name} (@${currentUser.username})<br/>
+          <strong>Total Hari Mengawas:</strong> ${targetDays.length} Hari
+        </div>
+        ${daysHtml}
+        <script>
+          window.onload = function() { setTimeout(function() { window.print(); }, 300); };
+        </script>
+      </body>
+      </html>
+    `);
+    printWindow.document.close();
+  };
 
   // Unduh Template Excel 3-Sheet (PG_ESAI, BENAR_SALAH, MENJODOHKAN — semua opsional)
   const downloadQuestionTemplate = () => {
@@ -2599,6 +2737,12 @@ function TeacherDashboard({ currentUser, users, exams, submissions, refreshData,
   return (
     <div className="space-y-6">
       <div className="flex overflow-x-auto gap-2 pb-1">
+        <TabButton
+          active={tab === 'proctor'}
+          onClick={() => setTab('proctor')}
+          icon={<Calendar className="w-4 h-4" />}
+          label={`Jadwal Mengawas (${totalMyProctorSessions})`}
+        />
         <TabButton active={tab === 'exams'} onClick={() => setTab('exams')} icon={<BookOpen className="w-4 h-4" />} label={`Paket Soal Saya (${myExams.length})`} />
         <TabButton active={tab === 'create'} onClick={() => setTab('create')} icon={<Plus className="w-4 h-4" />} label="Buat / Upload Soal" />
         <TabButton active={tab === 'results'} onClick={() => setTab('results')} icon={<Award className="w-4 h-4" />} label="Nilai & Rapor Siswa" />
@@ -4699,18 +4843,19 @@ function TabButton({ active, onClick, icon, label }) {
 }
 
 // ============================================================================
-// KOMPONEN PENJADWALAN UJIAN ADMIN (FORM DINAMIS, OTOMATIS TOKEN, CETAK PDF)
+// KOMPONEN PENJADWALAN UJIAN ADMIN (PILIH GURU DARI DB / MANUAL + CETAK PDF)
 // ============================================================================
 function AdminScheduleManager({ exams, users, schedules, refreshData, showToast }) {
+  const teachers = users.filter((u) => u.role === 'guru').sort((a, b) => a.name.localeCompare(b.name));
+
   const [examDate, setExamDate] = useState('');
   const [sessionsCount, setSessionsCount] = useState(2);
   const [slots, setSlots] = useState([
-    { start_time: '07:30', end_time: '09:00', exam_id: '', proctor_name: '' },
-    { start_time: '09:30', end_time: '11:00', exam_id: '', proctor_name: '' },
+    { start_time: '07:30', end_time: '09:00', exam_id: '', proctor_mode: 'guru', proctor_id: '', proctor_name: '' },
+    { start_time: '09:30', end_time: '11:00', exam_id: '', proctor_mode: 'guru', proctor_id: '', proctor_name: '' },
   ]);
   const [saving, setSaving] = useState(false);
 
-  // Ubah jumlah baris sesi otomatis sesuai dropdown jumlah mapel dalam sehari
   const handleSessionsCountChange = (count) => {
     const num = Number(count);
     setSessionsCount(num);
@@ -4725,7 +4870,14 @@ function AdminScheduleManager({ exams, users, schedules, refreshData, showToast 
       while (next.length < num) {
         const idx = next.length;
         const preset = defaultTimes[idx] || { start: '07:30', end: '09:00' };
-        next.push({ start_time: preset.start, end_time: preset.end, exam_id: '', proctor_name: '' });
+        next.push({
+          start_time: preset.start,
+          end_time: preset.end,
+          exam_id: '',
+          proctor_mode: 'guru',
+          proctor_id: '',
+          proctor_name: '',
+        });
       }
       return next.slice(0, num);
     });
@@ -4739,6 +4891,29 @@ function AdminScheduleManager({ exams, users, schedules, refreshData, showToast 
     });
   };
 
+  const handleProctorSelectChange = (index, selectedVal) => {
+    setSlots((prev) => {
+      const updated = [...prev];
+      if (selectedVal === 'MANUAL') {
+        updated[index] = {
+          ...updated[index],
+          proctor_mode: 'manual',
+          proctor_id: '',
+          proctor_name: '',
+        };
+      } else {
+        const foundTeacher = teachers.find((t) => t.id === selectedVal);
+        updated[index] = {
+          ...updated[index],
+          proctor_mode: 'guru',
+          proctor_id: foundTeacher?.id || '',
+          proctor_name: foundTeacher?.name || '',
+        };
+      }
+      return updated;
+    });
+  };
+
   const handleSaveSchedule = async (e) => {
     e.preventDefault();
     if (!examDate) {
@@ -4748,7 +4923,9 @@ function AdminScheduleManager({ exams, users, schedules, refreshData, showToast 
 
     const enrichedSlots = slots.map((slot, idx) => {
       const foundExam = exams.find((ex) => ex.id === slot.exam_id);
-      const foundTeacher = users.find((u) => u.id === foundExam?.teacher_id);
+      const foundExamTeacher = users.find((u) => u.id === foundExam?.teacher_id);
+      const foundProctor = teachers.find((t) => t.id === slot.proctor_id);
+
       return {
         session_no: idx + 1,
         start_time: slot.start_time,
@@ -4758,8 +4935,9 @@ function AdminScheduleManager({ exams, users, schedules, refreshData, showToast 
         subject: foundExam?.subject || 'Belum dipilih',
         target_class: foundExam?.target_class || '-',
         token: foundExam?.token || '-',
-        teacher_name: foundTeacher?.name || '-',
-        proctor_name: slot.proctor_name.trim() || '-',
+        teacher_name: foundExamTeacher?.name || '-',
+        proctor_id: foundProctor?.id || null,
+        proctor_name: foundProctor?.name || slot.proctor_name.trim() || '-',
       };
     });
 
@@ -4776,9 +4954,11 @@ function AdminScheduleManager({ exams, users, schedules, refreshData, showToast 
     if (error) {
       showToast(`Gagal menyimpan jadwal: ${error.message}`, 'error');
     } else {
-      showToast('Jadwal ujian berhasil disimpan!');
+      showToast('Jadwal ujian berhasil disimpan & otomatis dikirim ke dashboard guru!');
       setExamDate('');
-      setSlots((prev) => prev.map((s) => ({ ...s, exam_id: '', proctor_name: '' })));
+      setSlots((prev) =>
+        prev.map((s) => ({ ...s, exam_id: '', proctor_mode: 'guru', proctor_id: '', proctor_name: '' }))
+      );
       refreshData();
     }
   };
@@ -4803,7 +4983,6 @@ function AdminScheduleManager({ exams, users, schedules, refreshData, showToast 
     });
   };
 
-  // Cetak PDF (Bisa 1 hari tertentu atau Seluruh Hari sekaligus)
   const handlePrintSchedulesPDF = (targetList, titleSuffix = 'Seluruh Hari') => {
     if (!targetList || targetList.length === 0) {
       showToast('Tidak ada data jadwal untuk dicetak.', 'error');
@@ -4820,12 +4999,13 @@ function AdminScheduleManager({ exams, users, schedules, refreshData, showToast 
       .map((sched) => {
         const rowsHtml = (sched.slots || [])
           .map((sl, i) => {
-            // Ambil token terbaru dari tabel exams jika tersedia, atau fallback ke snapshot jadwal
             const liveExam = exams.find((ex) => ex.id === sl.exam_id);
+            const liveProctor = users.find((u) => u.id === sl.proctor_id);
             const displaySubject = liveExam?.subject || sl.subject;
             const displayTitle = liveExam?.title || sl.exam_title;
             const displayClass = liveExam?.target_class || sl.target_class;
             const displayToken = liveExam?.token || sl.token;
+            const displayProctor = liveProctor?.name || sl.proctor_name || '-';
 
             return `
               <tr>
@@ -4839,7 +5019,7 @@ function AdminScheduleManager({ exams, users, schedules, refreshData, showToast 
                 <td style="text-align:center;">
                   <span class="token-box">${displayToken}</span>
                 </td>
-                <td>${sl.proctor_name || '-'}</td>
+                <td>${displayProctor}</td>
               </tr>
             `;
           })
@@ -4937,7 +5117,6 @@ function AdminScheduleManager({ exams, users, schedules, refreshData, showToast 
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-      {/* KOLOM KIRI: FORM BUAT JADWAL UJIAN */}
       <form
         onSubmit={handleSaveSchedule}
         className="lg:col-span-5 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4 h-fit"
@@ -4975,7 +5154,6 @@ function AdminScheduleManager({ exams, users, schedules, refreshData, showToast 
           </div>
         </div>
 
-        {/* SLOT SESI UJIAN DINAMIS */}
         <div className="space-y-3 pt-1">
           {slots.map((slot, idx) => {
             const selectedExam = exams.find((ex) => ex.id === slot.exam_id);
@@ -4992,7 +5170,6 @@ function AdminScheduleManager({ exams, users, schedules, refreshData, showToast 
                   )}
                 </div>
 
-                {/* Jam Mulai - Jam Selesai */}
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="block text-[11px] font-semibold text-slate-500 mb-0.5">Dari Jam</label>
@@ -5016,7 +5193,6 @@ function AdminScheduleManager({ exams, users, schedules, refreshData, showToast 
                   </div>
                 </div>
 
-                {/* Pilih Mapel & Paket Soal dari Database */}
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-500 mb-0.5">
                     Pilih Mapel / Paket Soal (Token Otomatis Muncul)
@@ -5036,17 +5212,36 @@ function AdminScheduleManager({ exams, users, schedules, refreshData, showToast 
                   </select>
                 </div>
 
-                {/* Input Nama Pengawas */}
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-500 mb-0.5">Nama Pengawas Ruang</label>
-                  <input
-                    type="text"
-                    required
-                    value={slot.proctor_name}
-                    onChange={(e) => updateSlotField(idx, 'proctor_name', e.target.value)}
-                    placeholder="Contoh: Ust. Ahmad Fauzi, S.Pd"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white"
-                  />
+                {/* PILIH PENGAWAS DARI DATABASE GURU ATAU KETIK MANUAL */}
+                <div className="space-y-1.5">
+                  <label className="block text-[11px] font-semibold text-slate-500">
+                    Pilih Pengawas Ruang (Dari Database Guru atau Ketik Manual)
+                  </label>
+                  <select
+                    required={slot.proctor_mode === 'guru'}
+                    value={slot.proctor_mode === 'manual' ? 'MANUAL' : slot.proctor_id}
+                    onChange={(e) => handleProctorSelectChange(idx, e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white text-slate-800"
+                  >
+                    <option value="">-- Pilih Guru Pengawas --</option>
+                    {teachers.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name} (@{t.username})
+                      </option>
+                    ))}
+                    <option value="MANUAL">✍️ Ketik Nama Pengawas Manual...</option>
+                  </select>
+
+                  {slot.proctor_mode === 'manual' && (
+                    <input
+                      type="text"
+                      required
+                      value={slot.proctor_name}
+                      onChange={(e) => updateSlotField(idx, 'proctor_name', e.target.value)}
+                      placeholder="Ketik nama pengawas manual di sini..."
+                      className="w-full px-3 py-2 rounded-xl border border-indigo-300 bg-indigo-50/30 text-xs"
+                    />
+                  )}
                 </div>
               </div>
             );
@@ -5062,12 +5257,11 @@ function AdminScheduleManager({ exams, users, schedules, refreshData, showToast 
         </button>
       </form>
 
-      {/* KOLOM KANAN: DAFTAR JADWAL TERSIMPAN & TOMBOL CETAK PDF */}
       <div className="lg:col-span-7 space-y-4">
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="font-bold text-slate-800 text-sm">Daftar Jadwal Ujian ({schedules.length} Hari)</h3>
-            <p className="text-xs text-slate-500">Token ujian otomatis terlampir pada setiap mapel.</p>
+            <p className="text-xs text-slate-500">Guru pengawas terpilih otomatis melihat jadwal di portalnya.</p>
           </div>
           <button
             type="button"
@@ -5123,6 +5317,7 @@ function AdminScheduleManager({ exams, users, schedules, refreshData, showToast 
                 <tbody className="divide-y divide-slate-100">
                   {(sched.slots || []).map((sl, i) => {
                     const liveExam = exams.find((ex) => ex.id === sl.exam_id);
+                    const liveProctor = users.find((u) => u.id === sl.proctor_id);
                     const token = liveExam?.token || sl.token;
                     return (
                       <tr key={i} className="hover:bg-slate-50">
@@ -5142,7 +5337,9 @@ function AdminScheduleManager({ exams, users, schedules, refreshData, showToast 
                             {token}
                           </span>
                         </td>
-                        <td className="px-3 py-2.5 font-medium text-slate-700">{sl.proctor_name}</td>
+                        <td className="px-3 py-2.5 font-medium text-slate-700">
+                          {liveProctor?.name || sl.proctor_name}
+                        </td>
                       </tr>
                     );
                   })}

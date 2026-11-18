@@ -27,8 +27,31 @@ const generateToken = () => {
   return token;
 };
 
-// Helper: Kompresi Gambar Otomatis (Untuk Soal, TTD Kepala Sekolah, & Foto Profil)
-const compressQuestionImage = (file, maxWidth = 800, format = 'image/jpeg') => {
+// ============================================================================
+// HELPER UPLOAD MEDIA KE SUPABASE STORAGE (Hemat Bandwidth & Database)
+// ============================================================================
+const MEDIA_BUCKET = 'exam-media';
+
+const uploadBlobToStorage = async (blob, folder, ext) => {
+  const fileName = `${folder}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`;
+  const { error } = await supabase.storage
+    .from(MEDIA_BUCKET)
+    .upload(fileName, blob, {
+      cacheControl: '31536000',
+      upsert: false,
+      contentType: blob.type || undefined,
+    });
+
+  if (error) {
+    throw new Error(`Gagal upload ke Storage (${MEDIA_BUCKET}): ${error.message}`);
+  }
+
+  const { data } = supabase.storage.from(MEDIA_BUCKET).getPublicUrl(fileName);
+  return data.publicUrl;
+};
+
+// Helper: Kompresi Gambar Otomatis lalu Upload ke Supabase Storage
+const compressQuestionImage = (file, maxWidth = 800, format = 'image/jpeg', folder = 'images') => {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = (event) => {
@@ -48,10 +71,27 @@ const compressQuestionImage = (file, maxWidth = 800, format = 'image/jpeg') => {
         const ctx = canvas.getContext('2d');
         ctx.drawImage(img, 0, 0, width, height);
 
-        const dataUrl = format === 'image/png'
-          ? canvas.toDataURL('image/png')
-          : canvas.toDataURL('image/jpeg', 0.75);
-        resolve(dataUrl);
+        const ext = format === 'image/png' ? 'png' : 'jpg';
+        const quality = format === 'image/png' ? undefined : 0.75;
+
+        canvas.toBlob(
+          async (blob) => {
+            if (!blob) {
+              reject(new Error('Gagal mengompresi gambar.'));
+              return;
+            }
+            try {
+              const publicUrl = await uploadBlobToStorage(blob, folder, ext);
+              resolve(publicUrl);
+            } catch (uploadErr) {
+              // Fallback ke Data URL jika bucket Storage belum dibuat
+              console.warn(uploadErr.message);
+              resolve(canvas.toDataURL(format, quality));
+            }
+          },
+          format,
+          quality
+        );
       };
       img.onerror = reject;
       img.src = event.target.result;
@@ -61,19 +101,14 @@ const compressQuestionImage = (file, maxWidth = 800, format = 'image/jpeg') => {
   });
 };
 
-// Helper: Konversi File Audio (MP3/WAV/OGG/M4A) ke Data URL (Maks 4 MB agar ringan di JSONB)
-const readQuestionAudioFile = (file) => {
-  return new Promise((resolve, reject) => {
-    const maxBytes = 4 * 1024 * 1024; // 4 MB
-    if (file.size > maxBytes) {
-      reject(new Error('Ukuran file audio maksimal 4 MB. Gunakan kompresi MP3 atau tempel URL audio eksternal.'));
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = (e) => resolve(e.target.result);
-    reader.onerror = () => reject(new Error('Gagal membaca file audio.'));
-    reader.readAsDataURL(file);
-  });
+// Helper: Upload File Audio (MP3/WAV/OGG/M4A) ke Supabase Storage (Maks 8 MB, CDN Streaming)
+const readQuestionAudioFile = async (file) => {
+  const maxBytes = 8 * 1024 * 1024; // 8 MB via Storage CDN
+  if (file.size > maxBytes) {
+    throw new Error('Ukuran file audio maksimal 8 MB. Gunakan kompresi MP3 atau tempel URL audio eksternal.');
+  }
+  const ext = file.name.split('.').pop()?.toLowerCase() || 'mp3';
+  return await uploadBlobToStorage(file, 'audio', ext);
 };
 
 // Komponen Pemutar Audio Soal untuk Siswa (Mendukung Batas Pemutaran Opsional)
@@ -188,72 +223,68 @@ export default function App() {
   // ============================================================================
   // SINKRONISASI DATA DARI SUPABASE (Teroptimasi per Role)
   // ============================================================================
+  // ============================================================================
+  // SINKRONISASI DATA DARI SUPABASE (Teroptimasi & Terfilter Ketat per Role)
+  // ============================================================================
   const fetchAllData = async () => {
     if (!supabaseUrl || !supabaseAnonKey || !currentUser) return;
     setLoading(true);
     try {
-      const userColumns =
-        currentUser.role === 'admin'
-          ? 'id, username, password, name, role, class_name, photo_url, created_at'
-          : 'id, username, name, role, class_name, created_at';
+      const mePromise = supabase
+        .from('users')
+        .select('id, username, name, role, class_name, photo_url')
+        .eq('id', currentUser.id)
+        .single();
 
-      const [usersRes, examsRes, subsRes, schedRes, meRes] = await Promise.all([
-        supabase.from('users').select(userColumns).order('created_at', { ascending: false }),
-        supabase.from('exams').select('*').order('created_at', { ascending: false }),
-        supabase.from('submissions').select('*').order('submitted_at', { ascending: false }),
-        supabase.from('exam_schedules').select('*').order('exam_date', { ascending: true }),
-        supabase
-          .from('users')
-          .select('id, username, name, role, class_name, photo_url')
-          .eq('id', currentUser.id)
-          .single(),
-      ]);
+      if (currentUser.role === 'siswa') {
+        // Siswa HANYA menarik ujian kelasnya & riwayat nilainya sendiri (Hemat >90% Egress)
+        const [examsRes, subsRes, meRes] = await Promise.all([
+          supabase
+            .from('exams')
+            .select('*')
+            .ilike('target_class', (currentUser.class_name || '').trim())
+            .order('created_at', { ascending: false }),
+          supabase
+            .from('submissions')
+            .select('*')
+            .eq('student_id', currentUser.id)
+            .order('submitted_at', { ascending: false }),
+          mePromise,
+        ]);
 
-      if (usersRes.data) setUsers(usersRes.data);
-      if (examsRes.data) setExams(examsRes.data);
-      if (subsRes.data) setSubmissions(subsRes.data);
-      if (schedRes.data) setSchedules(schedRes.data);
-      if (meRes.data) {
-        setCurrentUser(meRes.data);
-        sessionStorage.setItem('ujianguard_user', JSON.stringify(meRes.data));
+        if (examsRes.data) setExams(examsRes.data);
+        if (subsRes.data) setSubmissions(subsRes.data);
+        if (meRes.data) {
+          setCurrentUser(meRes.data);
+          sessionStorage.setItem('ujianguard_user', JSON.stringify(meRes.data));
+        }
+      } else {
+        // Admin & Guru menarik data operasional sekolah
+        const userColumns =
+          currentUser.role === 'admin'
+            ? 'id, username, password, name, role, class_name, photo_url, created_at'
+            : 'id, username, name, role, class_name, created_at';
+
+        const [usersRes, examsRes, subsRes, schedRes, meRes] = await Promise.all([
+          supabase.from('users').select(userColumns).order('created_at', { ascending: false }),
+          supabase.from('exams').select('*').order('created_at', { ascending: false }),
+          supabase.from('submissions').select('*').order('submitted_at', { ascending: false }),
+          supabase.from('exam_schedules').select('*').order('exam_date', { ascending: true }),
+          mePromise,
+        ]);
+
+        if (usersRes.data) setUsers(usersRes.data);
+        if (examsRes.data) setExams(examsRes.data);
+        if (subsRes.data) setSubmissions(subsRes.data);
+        if (schedRes.data) setSchedules(schedRes.data);
+        if (meRes.data) {
+          setCurrentUser(meRes.data);
+          sessionStorage.setItem('ujianguard_user', JSON.stringify(meRes.data));
+        }
       }
     } catch (err) {
       console.error('Gagal mengambil data:', err);
       showToast('Gagal terhubung ke server Supabase.', 'error');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    if (currentUser?.id) {
-      fetchAllData();
-    }
-  }, [currentUser?.id]);
-
-  const handleLogin = async (username, password) => {
-    if (!supabaseUrl || !supabaseAnonKey) {
-      showToast('Konfigurasi VITE_SUPABASE_URL / KEY belum diisi di .env!', 'error');
-      return;
-    }
-    setLoading(true);
-    try {
-      const { data, error } = await supabase
-        .from('users')
-        .select('id, username, name, role, class_name, photo_url')
-        .eq('username', username.trim())
-        .eq('password', password.trim())
-        .single();
-
-      if (error || !data) {
-        showToast('Username atau Password salah!', 'error');
-      } else {
-        setCurrentUser(data);
-        sessionStorage.setItem('ujianguard_user', JSON.stringify(data));
-        showToast(`Selamat datang, ${data.name}!`);
-      }
-    } catch (err) {
-      showToast('Terjadi kesalahan koneksi ke database.', 'error');
     } finally {
       setLoading(false);
     }
@@ -683,14 +714,19 @@ function BeritaAcaraAttendancePanel({ exams, users, submissions, schedules = [],
     }
   }, [exams, selectedExamId]);
 
-  const fetchSessions = useCallback(async () => {
+ const fetchSessions = useCallback(async () => {
     if (!selectedExamId) return;
     setLoadingSessions(true);
     try {
-      const { data } = await supabase.from('exam_sessions').select('*').eq('exam_id', selectedExamId);
-      setSessions(data || []);
+      const { data, error } = await supabase
+        .from('exam_sessions')
+        .select('id, exam_id, student_id, student_name, class_name, answered_count, total_questions, remaining_seconds, extra_minutes, status, last_active, started_at')
+        .eq('exam_id', selectedExamId);
+      if (!error && data) {
+        setSessions(data);
+      }
     } catch (err) {
-      console.error(err);
+      console.error('Gagal mengambil sesi live:', err);
     } finally {
       setLoadingSessions(false);
     }
@@ -5799,6 +5835,7 @@ function StudentExamRoom({ exam, student, onFinish, showToast }) {
   // State khusus Auto-Save & Extra Time
   const [saveStatus, setSaveStatus] = useState('saved'); // 'saving' | 'saved' | 'error'
   const [sessionReady, setSessionReady] = useState(false);
+  const [failedSubmitPayload, setFailedSubmitPayload] = useState(null);
   const extraMinutesRef = useRef(0);
 
   const [shuffledMatchingOptions] = useState(() => {
@@ -5845,30 +5882,30 @@ function StudentExamRoom({ exam, student, onFinish, showToast }) {
   );
 
   // Simpan progres ke tabel exam_sessions (Auto-Save)
+  // Simpan progres jawaban ke tabel exam_sessions (HANYA dipanggil saat jawaban berubah, TANPA menimpa extra_minutes)
   const syncAutoSave = useCallback(
     async (latestAnswers = answersRef.current, latestSeconds = timeLeftRef.current) => {
       if (isFinishedRef.current) return;
       setSaveStatus('saving');
       try {
         const answeredCount = countAnswered(latestAnswers);
-        const { error } = await supabase.from('exam_sessions').upsert(
-          [
-            {
-              exam_id: exam.id,
-              student_id: student.id,
-              student_name: student.name,
-              class_name: student.class_name,
-              answers: latestAnswers,
-              answered_count: answeredCount,
-              total_questions: exam.questions?.length || 0,
-              remaining_seconds: latestSeconds,
-              extra_minutes: extraMinutesRef.current,
-              status: 'working',
-              last_active: new Date().toISOString(),
-            },
-          ],
-          { onConflict: 'exam_id,student_id' }
+        // Backup lokal instan di perangkat siswa
+        localStorage.setItem(
+          `ujianguard_backup_${exam.id}_${student.id}`,
+          JSON.stringify({ answers: latestAnswers, remaining_seconds: latestSeconds })
         );
+
+        const { error } = await supabase
+          .from('exam_sessions')
+          .update({
+            answers: latestAnswers,
+            answered_count: answeredCount,
+            remaining_seconds: latestSeconds,
+            status: 'working',
+            last_active: new Date().toISOString(),
+          })
+          .eq('exam_id', exam.id)
+          .eq('student_id', student.id);
 
         if (error) {
           setSaveStatus('error');
@@ -5879,82 +5916,18 @@ function StudentExamRoom({ exam, student, onFinish, showToast }) {
         setSaveStatus('error');
       }
     },
-    [countAnswered, exam.id, exam.questions, student.class_name, student.id, student.name]
+    [countAnswered, exam.id, student.id]
   );
 
-  // 1. Pulihkan sesi auto-save saat siswa masuk ruang ujian (jika pernah terputus)
-  useEffect(() => {
-    let mounted = true;
-    const initOrRestoreSession = async () => {
-      try {
-        const { data } = await supabase
-          .from('exam_sessions')
-          .select('*')
-          .eq('exam_id', exam.id)
-          .eq('student_id', student.id)
-          .maybeSingle();
-
-        if (!mounted) return;
-
-        if (data && data.status === 'working') {
-          const restoredAnswers = data.answers || {};
-          const restoredSeconds =
-            data.remaining_seconds !== null && data.remaining_seconds !== undefined
-              ? Math.max(10, Number(data.remaining_seconds))
-              : (exam.duration_minutes || 60) * 60;
-
-          extraMinutesRef.current = Number(data.extra_minutes) || 0;
-          setAnswers(restoredAnswers);
-          answersRef.current = restoredAnswers;
-          setTimeLeft(restoredSeconds);
-          timeLeftRef.current = restoredSeconds;
-
-          if (Object.keys(restoredAnswers).length > 0) {
-            showToast('Jawaban & sisa waktu sebelumnya berhasil dipulihkan otomatis!');
-          }
-        } else {
-          // Buat entri sesi baru
-          const initialSecs = (exam.duration_minutes || 60) * 60;
-          await supabase.from('exam_sessions').upsert(
-            [
-              {
-                exam_id: exam.id,
-                student_id: student.id,
-                student_name: student.name,
-                class_name: student.class_name,
-                answers: {},
-                answered_count: 0,
-                total_questions: exam.questions?.length || 0,
-                remaining_seconds: initialSecs,
-                extra_minutes: 0,
-                status: 'working',
-                last_active: new Date().toISOString(),
-                started_at: new Date().toISOString(),
-              },
-            ],
-            { onConflict: 'exam_id,student_id' }
-          );
-        }
-      } catch (err) {
-        console.error('Error restore auto-save:', err);
-      } finally {
-        if (mounted) setSessionReady(true);
-      }
-    };
-
-    initOrRestoreSession();
-    return () => {
-      mounted = false;
-    };
-  }, [exam.id, exam.duration_minutes, exam.questions, student.id, student.name, student.class_name]);
-
-  // 2. Heartbeat Auto-Save + Cek Tambahan Waktu dari Pengawas setiap 12 detik
+  // Heartbeat ringan (16–22 detik acak agar 500 siswa tidak menembak DB di detik yang sama)
+  // Hanya cek extra_minutes & update timer/last_active tanpa mengirim ulang JSONB answers
   useEffect(() => {
     if (!sessionReady) return;
+    const jitterMs = 16000 + Math.floor(Math.random() * 6000);
+
     const heartbeat = setInterval(async () => {
       if (isFinishedRef.current) return;
 
-      // Cek apakah pengawas menambahkan extra_minutes
       try {
         const { data } = await supabase
           .from('exam_sessions')
@@ -5963,25 +5936,31 @@ function StudentExamRoom({ exam, student, onFinish, showToast }) {
           .eq('student_id', student.id)
           .maybeSingle();
 
+        let currentSecs = timeLeftRef.current;
         if (data && Number(data.extra_minutes) > extraMinutesRef.current) {
           const addedMins = Number(data.extra_minutes) - extraMinutesRef.current;
           extraMinutesRef.current = Number(data.extra_minutes);
-          const nextSecs = timeLeftRef.current + addedMins * 60;
-          setTimeLeft(nextSecs);
-          timeLeftRef.current = nextSecs;
+          currentSecs = timeLeftRef.current + addedMins * 60;
+          setTimeLeft(currentSecs);
+          timeLeftRef.current = currentSecs;
           showToast(`Pengawas menambahkan waktu ujian +${addedMins} menit!`);
-          await syncAutoSave(answersRef.current, nextSecs);
-          return;
         }
-      } catch (e) {}
 
-      await syncAutoSave(answersRef.current, timeLeftRef.current);
-    }, 12000);
+        await supabase
+          .from('exam_sessions')
+          .update({
+            remaining_seconds: currentSecs,
+            last_active: new Date().toISOString(),
+          })
+          .eq('exam_id', exam.id)
+          .eq('student_id', student.id);
+      } catch (e) {}
+    }, jitterMs);
 
     return () => clearInterval(heartbeat);
-  }, [sessionReady, exam.id, student.id, syncAutoSave]);
+  }, [sessionReady, exam.id, student.id]);
 
-  // Helper update jawaban + langsung auto-save (debounced 800ms)
+  // Helper update jawaban + langsung auto-save (debounced 1.5 detik)
   const saveDebounceRef = useRef(null);
   const handleAnswerChange = (newAnswersObj) => {
     setAnswers(newAnswersObj);
@@ -5991,7 +5970,45 @@ function StudentExamRoom({ exam, student, onFinish, showToast }) {
     if (saveDebounceRef.current) clearTimeout(saveDebounceRef.current);
     saveDebounceRef.current = setTimeout(() => {
       syncAutoSave(newAnswersObj, timeLeftRef.current);
-    }, 800);
+    }, 1500);
+  };
+
+  const retrySubmitPayload = async (payloadToSend) => {
+    setSubmitting(true);
+    try {
+      await supabase
+        .from('submissions')
+        .delete()
+        .eq('exam_id', exam.id)
+        .eq('student_id', student.id);
+
+      const { error } = await supabase.from('submissions').insert([payloadToSend]);
+      if (error) throw error;
+
+      await supabase
+        .from('exam_sessions')
+        .update({
+          answers: payloadToSend.answers,
+          answered_count: countAnswered(payloadToSend.answers),
+          remaining_seconds: 0,
+          status: payloadToSend.status === 'terminated' ? 'kicked' : 'submitted',
+          last_active: new Date().toISOString(),
+        })
+        .eq('exam_id', exam.id)
+        .eq('student_id', student.id);
+
+      localStorage.removeItem(`ujianguard_backup_${exam.id}_${student.id}`);
+      setFailedSubmitPayload(null);
+      setSubmitting(false);
+      setFinalReport({
+        ...payloadToSend,
+        hasEssay: exam.questions.some((q) => q.type === 'ESAI'),
+      });
+    } catch (err) {
+      setSubmitting(false);
+      setFailedSubmitPayload(payloadToSend);
+      showToast('Koneksi terputus! Jawaban aman tersimpan di HP/Laptop. Klik Kirim Ulang.', 'error');
+    }
   };
 
   const submitExamToDatabase = async (forcedReason = null, latestViolations = violationsRef.current) => {
@@ -6034,13 +6051,9 @@ function StudentExamRoom({ exam, student, onFinish, showToast }) {
       submitted_at: new Date().toISOString(),
     };
 
-    await supabase
-      .from('submissions')
-      .delete()
-      .eq('exam_id', exam.id)
-      .eq('student_id', student.id);
-
-    const { error } = await supabase.from('submissions').insert([payload]);
+    localStorage.setItem(`ujianguard_final_${exam.id}_${student.id}`, JSON.stringify(payload));
+    await retrySubmitPayload(payload);
+  };
 
     // Tandai sesi live sebagai submitted
     await supabase
@@ -6184,6 +6197,30 @@ function StudentExamRoom({ exam, student, onFinish, showToast }) {
     }
     return String(ans).trim().length > 0;
   };
+
+if (failedSubmitPayload) {
+    return (
+      <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4">
+        <div className="bg-white w-full max-w-md rounded-3xl p-6 text-center space-y-4 shadow-2xl border-4 border-amber-500">
+          <div className="w-16 h-16 bg-amber-100 text-amber-600 rounded-full flex items-center justify-center mx-auto">
+            <WifiOff className="w-9 h-9" />
+          </div>
+          <h2 className="text-xl font-extrabold text-slate-900">Koneksi Internet Terputus!</h2>
+          <p className="text-xs text-slate-600 leading-relaxed">
+            Jangan tutup halaman ini. Seluruh jawaban Anda sudah diamankan di perangkat ini dan siap dikirim begitu sinyal kembali stabil.
+          </p>
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() => retrySubmitPayload(failedSubmitPayload)}
+            className="w-full py-3.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 text-white font-bold rounded-xl text-sm shadow-lg"
+          >
+            {submitting ? 'Mencoba Mengirim...' : '🔄 Kirim Ulang Jawaban Sekarang'}
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   if (finalReport) {
     const isTerminated = finalReport.status === 'terminated';

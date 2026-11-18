@@ -6,7 +6,8 @@ import {
   FileSpreadsheet, Key, Clock, CheckCircle2, XCircle, AlertTriangle,
   Eye, Trash2, Plus, Play, Award, RefreshCw, Users, BookOpen,
   Maximize, CheckSquare, Edit3, Printer, Search, Lock, Image as ImageIcon,
-  CreditCard, Camera, RotateCcw, Calendar, Activity, PlusCircle, Cloud, WifiOff
+  CreditCard, Camera, RotateCcw, Calendar, Activity, PlusCircle, Cloud, WifiOff,
+  Copy, Volume2, FileText, Link as LinkIcon
 } from 'lucide-react';
 
 // ============================================================================
@@ -59,6 +60,72 @@ const compressQuestionImage = (file, maxWidth = 800, format = 'image/jpeg') => {
     reader.readAsDataURL(file);
   });
 };
+
+// Helper: Konversi File Audio (MP3/WAV/OGG/M4A) ke Data URL (Maks 4 MB agar ringan di JSONB)
+const readQuestionAudioFile = (file) => {
+  return new Promise((resolve, reject) => {
+    const maxBytes = 4 * 1024 * 1024; // 4 MB
+    if (file.size > maxBytes) {
+      reject(new Error('Ukuran file audio maksimal 4 MB. Gunakan kompresi MP3 atau tempel URL audio eksternal.'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (e) => resolve(e.target.result);
+    reader.onerror = () => reject(new Error('Gagal membaca file audio.'));
+    reader.readAsDataURL(file);
+  });
+};
+
+// Komponen Pemutar Audio Soal untuk Siswa (Mendukung Batas Pemutaran Opsional)
+function StudentQuestionAudioPlayer({ audioSrc, maxPlays = 0, playCount = 0, onPlayIncrement }) {
+  const audioRef = useRef(null);
+  if (!audioSrc) return null;
+
+  const limit = Number(maxPlays) || 0;
+  const isExhausted = limit > 0 && playCount >= limit;
+
+  const handlePlay = () => {
+    if (isExhausted && audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+      return;
+    }
+    if (onPlayIncrement) onPlayIncrement();
+  };
+
+  return (
+    <div className="bg-indigo-50/80 border border-indigo-200 p-3.5 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="flex items-center gap-2.5">
+        <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+          <Volume2 className="w-5 h-5" />
+        </div>
+        <div>
+          <p className="text-xs font-extrabold text-indigo-950">Audio Listening / Simakan Soal</p>
+          <p className="text-[11px] text-indigo-700">
+            {limit > 0
+              ? `Batas pemutaran: ${playCount} / ${limit} kali digunakan`
+              : 'Dengarkan rekaman audio berikut dengan saksama'}
+          </p>
+        </div>
+      </div>
+
+      {isExhausted ? (
+        <span className="px-3 py-1.5 rounded-xl bg-rose-100 text-rose-700 text-xs font-bold">
+          Batas Pemutaran Audio Habis ({limit}x)
+        </span>
+      ) : (
+        <audio
+          ref={audioRef}
+          controls
+          controlsList="nodownload"
+          src={audioSrc}
+          onPlay={handlePlay}
+          className="h-9 w-full sm:w-72"
+        />
+      )}
+    </div>
+  );
+}
 
 // Helper: Hitung Poin Otomatis untuk 1 Butir Soal (PG, BS Tunggal/Tabel, MENJODOHKAN)
 const calculateAutoQuestionScore = (q, studentAnswer) => {
@@ -458,6 +525,725 @@ function LoginPage({ onLogin, loading }) {
             Gunakan akun yang diberikan oleh Admin Sekolah. Hubungi pengawas jika mengalami kendala login.
           </div>
         </form>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// KOMPONEN MODAL DUPLIKAT PAKET UJIAN (CLONE EXAM)
+// ============================================================================
+function CloneExamModal({ sourceExam, onClose, refreshData, showToast }) {
+  const [title, setTitle] = useState(`${sourceExam.title} (Salinan)`);
+  const [targetClass, setTargetClass] = useState(sourceExam.target_class || '');
+  const [durationMinutes, setDurationMinutes] = useState(sourceExam.duration_minutes || 60);
+  const [token, setToken] = useState(generateToken());
+  const [cloning, setCloning] = useState(false);
+
+  const handleConfirmClone = async (e) => {
+    e.preventDefault();
+    if (!title.trim() || !targetClass.trim()) return;
+    setCloning(true);
+
+    const clonedQuestions = JSON.parse(JSON.stringify(sourceExam.questions || [])).map((q, idx) => ({
+      ...q,
+      id: `q_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+    }));
+
+    const payload = {
+      title: title.trim(),
+      subject: sourceExam.subject,
+      target_class: targetClass.trim().toUpperCase(),
+      duration_minutes: Number(durationMinutes) || 60,
+      token: token.trim().toUpperCase(),
+      teacher_id: sourceExam.teacher_id,
+      questions: clonedQuestions,
+    };
+
+    const { error } = await supabase.from('exams').insert([payload]);
+    setCloning(false);
+
+    if (error) {
+      showToast(`Gagal menduplikasi paket ujian: ${error.message}`, 'error');
+    } else {
+      showToast(`Paket ujian berhasil diduplikasi! Token baru: ${payload.token}`);
+      onClose();
+      if (refreshData) refreshData();
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+      <form onSubmit={handleConfirmClone} className="bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden">
+        <div className="p-5 bg-indigo-950 text-white flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Copy className="w-5 h-5 text-amber-400" />
+            <div>
+              <h3 className="font-bold text-base">Duplikat Paket Ujian</h3>
+              <p className="text-[11px] text-indigo-300">
+                Menyalin {sourceExam.questions?.length || 0} butir soal beserta gambar & audio
+              </p>
+            </div>
+          </div>
+          <button type="button" onClick={onClose} className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20">
+            <XCircle className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="p-5 space-y-4">
+          <div>
+            <label className="block text-xs font-bold text-slate-600 mb-1">Judul Paket Ujian Baru</label>
+            <input
+              type="text"
+              required
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">Target Kelas Baru</label>
+              <input
+                type="text"
+                required
+                value={targetClass}
+                onChange={(e) => setTargetClass(e.target.value)}
+                placeholder="Contoh: VII-B"
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm uppercase font-bold"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">Durasi (Menit)</label>
+              <input
+                type="number"
+                min="5"
+                required
+                value={durationMinutes}
+                onChange={(e) => setDurationMinutes(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-bold"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-600 mb-1">Token Ujian Baru (6 Karakter)</label>
+            <div className="flex items-center gap-2 bg-amber-50 border border-amber-300 rounded-xl px-3.5 py-2.5">
+              <span className="font-mono font-extrabold text-amber-900 text-base tracking-widest flex-1">
+                {token}
+              </span>
+              <button
+                type="button"
+                onClick={() => setToken(generateToken())}
+                className="text-amber-700 hover:text-amber-900 p-1"
+                title="Acak Token Baru"
+              >
+                <RefreshCw className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="p-4 border-t border-slate-200 bg-slate-50 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-600"
+          >
+            Batal
+          </button>
+          <button
+            type="submit"
+            disabled={cloning}
+            className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 text-white text-xs font-bold inline-flex items-center gap-1.5"
+          >
+            <Copy className="w-3.5 h-3.5" />
+            <span>{cloning ? 'Menduplikasi...' : 'Buat Salinan Ujian'}</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+// ============================================================================
+// KOMPONEN REKAP BERITA ACARA & ABSENSI UJIAN OTOMATIS (ADMIN & GURU)
+// ============================================================================
+function BeritaAcaraAttendancePanel({ exams, users, submissions, schedules = [], defaultProctorName = '', showToast }) {
+  const [selectedExamId, setSelectedExamId] = useState(exams[0]?.id || '');
+  const [sessions, setSessions] = useState([]);
+  const [loadingSessions, setLoadingSessions] = useState(false);
+
+  const activeExam = exams.find((e) => e.id === selectedExamId);
+
+  useEffect(() => {
+    if (!selectedExamId && exams.length > 0) {
+      setSelectedExamId(exams[0].id);
+    }
+  }, [exams, selectedExamId]);
+
+  const fetchSessions = useCallback(async () => {
+    if (!selectedExamId) return;
+    setLoadingSessions(true);
+    try {
+      const { data } = await supabase.from('exam_sessions').select('*').eq('exam_id', selectedExamId);
+      setSessions(data || []);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setLoadingSessions(false);
+    }
+  }, [selectedExamId]);
+
+  useEffect(() => {
+    fetchSessions();
+  }, [fetchSessions]);
+
+  // Deteksi jadwal & pengawas otomatis dari exam_schedules jika ada
+  const matchedScheduleSlot = (() => {
+    for (const sched of schedules) {
+      const found = (sched.slots || []).find((sl) => sl.exam_id === selectedExamId);
+      if (found) {
+        return { exam_date: sched.exam_date, ...found };
+      }
+    }
+    return null;
+  })();
+
+  const [meta, setMeta] = useState({
+    schoolName: 'MTs SUBANUL YAUM',
+    examEvent: 'UJIAN BERBASIS KOMPUTER / SMARTPHONE',
+    roomName: 'Ruang Ujian 01',
+    examDate: new Date().toISOString().split('T')[0],
+    startTime: '07:30',
+    endTime: '09:00',
+    proctorName: defaultProctorName || '',
+    proctorNip: '',
+    notes: 'Pelaksanaan ujian berjalan dengan tertib, aman, dan lancar.',
+  });
+
+  useEffect(() => {
+    if (matchedScheduleSlot) {
+      setMeta((prev) => ({
+        ...prev,
+        examDate: matchedScheduleSlot.exam_date || prev.examDate,
+        startTime: matchedScheduleSlot.start_time || prev.startTime,
+        endTime: matchedScheduleSlot.end_time || prev.endTime,
+        proctorName: matchedScheduleSlot.proctor_name || prev.proctorName,
+      }));
+    } else if (defaultProctorName) {
+      setMeta((prev) => ({
+        ...prev,
+        proctorName: prev.proctorName || defaultProctorName,
+      }));
+    }
+  }, [selectedExamId, matchedScheduleSlot, defaultProctorName]);
+
+  if (exams.length === 0) {
+    return (
+      <div className="bg-white p-10 rounded-2xl border border-dashed border-slate-300 text-center text-slate-400 text-sm">
+        Belum ada paket ujian yang tersedia untuk dibuatkan Berita Acara & Absensi.
+      </div>
+    );
+  }
+
+  const teacherObj = users.find((u) => u.id === activeExam?.teacher_id);
+  const targetStudents = activeExam
+    ? users
+        .filter(
+          (u) =>
+            u.role === 'siswa' &&
+            u.class_name?.toUpperCase() === activeExam.target_class?.toUpperCase()
+        )
+        .sort((a, b) => a.name.localeCompare(b.name))
+    : [];
+
+  const examSubmissions = submissions.filter((s) => s.exam_id === selectedExamId);
+
+  // Bangun daftar kehadiran otomatis tiap siswa
+  const attendanceRows = targetStudents.map((stu, idx) => {
+    const sub = examSubmissions.find((s) => s.student_id === stu.id);
+    const sess = sessions.find((s) => s.student_id === stu.id);
+
+    let statusCode = 'ALPA'; // HADIR_SELESAI | HADIR_PROSES | DIHENTIKAN | ALPA
+    let statusLabel = 'Tidak Hadir / Belum Login';
+    let timeInfo = '-';
+    let note = '-';
+
+    if (sub && sub.status === 'terminated' && !sub.allow_retake) {
+      statusCode = 'DIHENTIKAN';
+      statusLabel = 'Hadir (Dihentikan Paksa)';
+      timeInfo = sub.submitted_at
+        ? new Date(sub.submitted_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+        : '-';
+      note = `Pelanggaran ${sub.violations?.length || 3}x (${sub.termination_reason || 'Ketertiban'})`;
+    } else if (sub && sub.status !== 'terminated') {
+      statusCode = 'HADIR_SELESAI';
+      statusLabel = 'Hadir (Selesai)';
+      timeInfo = sub.submitted_at
+        ? new Date(sub.submitted_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+        : '-';
+      note =
+        (sub.violations?.length || 0) > 0
+          ? `Tercatat ${sub.violations.length}x peringatan`
+          : 'Tertib / Normal';
+    } else if (sess) {
+      statusCode = 'HADIR_PROSES';
+      statusLabel = 'Hadir (Sedang Mengerjakan)';
+      timeInfo = sess.started_at
+        ? new Date(sess.started_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+        : 'Aktif';
+      note = `Terjawab ${sess.answered_count || 0}/${activeExam?.questions?.length || 0} soal`;
+    }
+
+    return {
+      no: idx + 1,
+      student: stu,
+      statusCode,
+      statusLabel,
+      timeInfo,
+      note,
+      score: sub ? sub.total_score : '-',
+    };
+  });
+
+  const totalRegistered = attendanceRows.length;
+  const totalPresent = attendanceRows.filter((r) => r.statusCode !== 'ALPA').length;
+  const totalAbsent = totalRegistered - totalPresent;
+  const totalCompleted = attendanceRows.filter((r) => r.statusCode === 'HADIR_SELESAI').length;
+  const totalTerminated = attendanceRows.filter((r) => r.statusCode === 'DIHENTIKAN').length;
+
+  const handlePrintBeritaAcaraPDF = () => {
+    if (!activeExam) return;
+    const printWindow = window.open('', '_blank', 'width=950,height=780');
+    if (!printWindow) {
+      showToast('Pop-up diblokir browser. Izinkan pop-up untuk mencetak Berita Acara.', 'error');
+      return;
+    }
+
+    const dateObj = new Date(`${meta.examDate}T00:00:00`);
+    const dayName = dateObj.toLocaleDateString('id-ID', { weekday: 'long' });
+    const fullDateIndo = dateObj.toLocaleDateString('id-ID', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
+
+    const absentNames = attendanceRows
+      .filter((r) => r.statusCode === 'ALPA')
+      .map((r) => `${r.student.name} (${r.student.username})`)
+      .join(', ');
+
+    const rowsHtml = attendanceRows
+      .map(
+        (r) => `
+        <tr>
+          <td style="text-align:center;">${r.no}</td>
+          <td style="text-align:center; font-family:monospace;">${r.student.username}</td>
+          <td>${r.student.name}</td>
+          <td style="text-align:center;">${r.student.class_name || '-'}</td>
+          <td style="text-align:center; font-weight:bold; color:${
+            r.statusCode === 'ALPA' ? '#b91c1c' : r.statusCode === 'DIHENTIKAN' ? '#c2410c' : '#15803d'
+          };">${r.statusLabel}</td>
+          <td style="text-align:center;">${r.timeInfo}</td>
+          <td>${r.note}</td>
+        </tr>
+      `
+      )
+      .join('');
+
+    printWindow.document.write(`
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <title>Berita Acara & Absensi - ${activeExam.title}</title>
+        <style>
+          body { font-family: "Times New Roman", Times, serif; padding: 26px 32px; color: #0f172a; font-size: 13px; line-height: 1.5; }
+          .kop { text-align: center; border-bottom: 3px double #0f172a; padding-bottom: 10px; margin-bottom: 16px; }
+          .kop h1 { margin: 0; font-size: 17px; text-transform: uppercase; letter-spacing: 0.5px; }
+          .kop h2 { margin: 3px 0 0 0; font-size: 15px; text-transform: uppercase; }
+          .kop p { margin: 3px 0 0 0; font-size: 12px; }
+          .section-title { font-weight: bold; text-transform: uppercase; font-size: 13.5px; margin: 14px 0 8px 0; text-decoration: underline; }
+          .meta-table { width: 100%; border-collapse: collapse; margin: 10px 0 14px 0; }
+          .meta-table td { padding: 3px 6px; vertical-align: top; }
+          .summary-box { border: 1px solid #334155; padding: 10px 14px; margin: 12px 0; background: #f8fafc; }
+          .summary-table { width: 100%; border-collapse: collapse; }
+          .summary-table td { padding: 3px 6px; }
+          .notes-box { border: 1px solid #334155; padding: 8px 12px; min-height: 44px; margin-top: 6px; }
+          .ttd-grid { display: flex; justify-content: space-between; margin-top: 26px; page-break-inside: avoid; }
+          .ttd-col { width: 45%; text-align: center; }
+          .page-break { page-break-before: always; break-before: page; }
+          .absen-table { width: 100%; border-collapse: collapse; font-family: Arial, Helvetica, sans-serif; font-size: 11px; margin-top: 10px; }
+          .absen-table th, .absen-table td { border: 1px solid #334155; padding: 5px 7px; }
+          .absen-table th { background: #f1f5f9; text-align: center; font-weight: bold; }
+          @media print {
+            @page { size: A4 portrait; margin: 14mm; }
+            body { padding: 0; }
+          }
+        </style>
+      </head>
+      <body>
+        <!-- HALAMAN 1: BERITA ACARA PELAKSANAAN UJIAN -->
+        <div class="kop">
+          <h1>${meta.schoolName}</h1>
+          <h2>Berita Acara Pelaksanaan ${meta.examEvent}</h2>
+          <p>Tahun Pelajaran 2026/2027</p>
+        </div>
+
+        <p style="text-align:justify;">
+          Pada hari ini <strong>${dayName}</strong> tanggal <strong>${fullDateIndo}</strong>, telah diselenggarakan
+          <strong>${meta.examEvent}</strong> mulai pukul <strong>${meta.startTime}</strong> sampai dengan pukul
+          <strong>${meta.endTime} WIB</strong> dengan rincian pelaksanaan sebagai berikut:
+        </p>
+
+        <table class="meta-table">
+          <tr><td style="width:190px;">1. Mata Pelajaran</td><td style="width:12px;">:</td><td><strong>${activeExam.subject}</strong></td></tr>
+          <tr><td>2. Judul Paket Ujian</td><td>:</td><td>${activeExam.title} (Token: <strong>${activeExam.token}</strong>)</td></tr>
+          <tr><td>3. Kelas / Rombel</td><td>:</td><td><strong>${activeExam.target_class}</strong></td></tr>
+          <tr><td>4. Ruang Pelaksanaan</td><td>:</td><td>${meta.roomName}</td></tr>
+          <tr><td>5. Guru Pengampu Mapel</td><td>:</td><td>${teacherObj?.name || '-'}</td></tr>
+          <tr><td>6. Pengawas Ruang Ujian</td><td>:</td><td><strong>${meta.proctorName || '-'}</strong></td></tr>
+        </table>
+
+        <div class="summary-box">
+          <strong>Rekapitulasi Kehadiran Peserta Ujian (Otomatis Sistem):</strong>
+          <table class="summary-table">
+            <tr><td style="width:240px;">a. Jumlah Peserta Terdaftar</td><td style="width:12px;">:</td><td><strong>${totalRegistered}</strong> Orang</td></tr>
+            <tr><td>b. Jumlah Peserta Hadir</td><td>:</td><td><strong>${totalPresent}</strong> Orang (Selesai: ${totalCompleted}, Dihentikan Paksa: ${totalTerminated})</td></tr>
+            <tr><td>c. Jumlah Peserta Tidak Hadir</td><td>:</td><td><strong>${totalAbsent}</strong> Orang</td></tr>
+            <tr><td>d. Daftar Peserta Tidak Hadir</td><td>:</td><td>${absentNames || '<em>Nihil (Semua peserta hadir)</em>'}</td></tr>
+          </table>
+        </div>
+
+        <div>
+          <strong>Catatan / Kejadian Penting Selama Ujian Berlangsung:</strong>
+          <div class="notes-box">${meta.notes || '-'}</div>
+        </div>
+
+        <p style="margin-top:14px;">
+          Demikian Berita Acara ini dibuat dengan sesungguhnya untuk dapat dipergunakan sebagaimana mestinya.
+        </p>
+
+        <div class="ttd-grid">
+          <div class="ttd-col">
+            <p>Mengetahui,<br/>Guru Mata Pelajaran</p>
+            <br/><br/><br/>
+            <p><strong><u>${teacherObj?.name || '....................................'}</u></strong></p>
+          </div>
+          <div class="ttd-col">
+            <p>Bandung, ${fullDateIndo}<br/>Pengawas Ruang Ujian</p>
+            <br/><br/><br/>
+            <p><strong><u>${meta.proctorName || '....................................'}</u></strong>${
+              meta.proctorNip ? `<br/><span style="font-size:11px;">NIP/NUPTK. ${meta.proctorNip}</span>` : ''
+            }</p>
+          </div>
+        </div>
+
+        <!-- HALAMAN 2: LAMPIRAN DAFTAR HADIR / ABSENSI OTOMATIS -->
+        <div class="page-break"></div>
+        <div class="kop">
+          <h1>${meta.schoolName}</h1>
+          <h2>Daftar Hadir (Absensi) Peserta Ujian Online</h2>
+          <p>Mapel: <strong>${activeExam.subject}</strong> • Kelas: <strong>${activeExam.target_class}</strong> • Tanggal: ${fullDateIndo}</p>
+        </div>
+
+        <table class="absen-table">
+          <thead>
+            <tr>
+              <th style="width:32px;">No</th>
+              <th style="width:95px;">NISN / User</th>
+              <th>Nama Lengkap Peserta</th>
+              <th style="width:65px;">Kelas</th>
+              <th style="width:135px;">Status Kehadiran</th>
+              <th style="width:65px;">Waktu</th>
+              <th>Keterangan Sistem</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rowsHtml || '<tr><td colspan="7" style="text-align:center;">Tidak ada siswa terdaftar di kelas ini.</td></tr>'}
+          </tbody>
+        </table>
+
+        <div class="ttd-grid">
+          <div class="ttd-col">
+            <p>Rekap Kehadiran:<br/>Hadir: <strong>${totalPresent}</strong> • Tidak Hadir: <strong>${totalAbsent}</strong></p>
+          </div>
+          <div class="ttd-col">
+            <p>Pengawas Ruang Ujian,</p>
+            <br/><br/><br/>
+            <p><strong><u>${meta.proctorName || '....................................'}</u></strong></p>
+          </div>
+        </div>
+
+        <script>
+          window.onload = function() {
+            setTimeout(function() { window.print(); }, 300);
+          };
+        </script>
+      </body>
+      </html>
+    `);
+    printWindow.document.close();
+  };
+
+  const handleExportAbsensiExcel = () => {
+    if (!activeExam) return;
+    const rows = attendanceRows.map((r) => ({
+      No: r.no,
+      NISN_Username: r.student.username,
+      Nama_Siswa: r.student.name,
+      Kelas: r.student.class_name || '-',
+      Status_Kehadiran: r.statusLabel,
+      Waktu_Tercatat: r.timeInfo,
+      Nilai_Sementara_Akhir: r.score,
+      Keterangan_Sistem: r.note,
+    }));
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Absensi_Ujian');
+    XLSX.writeFile(wb, `BeritaAcara_Absensi_${activeExam.target_class}_${activeExam.subject.replace(/\s+/g, '_')}.xlsx`);
+    showToast('File Excel Absensi Ujian berhasil diunduh!');
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Filter Ujian & Tombol Cetak */}
+      <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+              <FileText className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="font-bold text-slate-800 text-base">Rekap Berita Acara & Absensi Ujian Otomatis</h2>
+              <p className="text-xs text-slate-500">
+                Kehadiran siswa direkap otomatis dari log login/pengerjaan ujian dan siap dicetak ke PDF resmi.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={selectedExamId}
+              onChange={(e) => setSelectedExamId(e.target.value)}
+              className="px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-bold text-slate-700 bg-white max-w-xs sm:max-w-md"
+            >
+              {exams.map((ex) => (
+                <option key={ex.id} value={ex.id}>
+                  [{ex.target_class}] {ex.subject} — {ex.title}
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              onClick={fetchSessions}
+              className="p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700"
+              title="Segarkan Data Kehadiran"
+            >
+              <RefreshCw className={`w-4 h-4 ${loadingSessions ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
+        </div>
+
+        {/* Kartu Ringkasan Kehadiran Otomatis */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="p-3 rounded-xl bg-slate-100 border border-slate-200">
+            <span className="text-[11px] font-bold text-slate-600 block">Total Terdaftar ({activeExam?.target_class})</span>
+            <span className="text-xl font-extrabold text-slate-900">{totalRegistered} Siswa</span>
+          </div>
+          <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
+            <span className="text-[11px] font-bold text-emerald-700 block">✅ Hadir Ujian</span>
+            <span className="text-xl font-extrabold text-emerald-900">{totalPresent} Siswa</span>
+          </div>
+          <div className="p-3 rounded-xl bg-rose-50 border border-rose-200">
+            <span className="text-[11px] font-bold text-rose-700 block">❌ Tidak Hadir / Alpa</span>
+            <span className="text-xl font-extrabold text-rose-900">{totalAbsent} Siswa</span>
+          </div>
+          <div className="p-3 rounded-xl bg-amber-50 border border-amber-200">
+            <span className="text-[11px] font-bold text-amber-700 block">⛔ Dihentikan Pelanggaran</span>
+            <span className="text-xl font-extrabold text-amber-900">{totalTerminated} Siswa</span>
+          </div>
+        </div>
+
+        {/* Form Keterangan Berita Acara */}
+        <div className="bg-slate-50 border border-slate-200 p-4 rounded-2xl space-y-3">
+          <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-600">
+            Data Dokumen Berita Acara (Dapat Disesuaikan Sebelum Cetak)
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">Nama Sekolah / Madrasah</label>
+              <input
+                type="text"
+                value={meta.schoolName}
+                onChange={(e) => setMeta({ ...meta, schoolName: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">Nama Kegiatan Ujian</label>
+              <input
+                type="text"
+                value={meta.examEvent}
+                onChange={(e) => setMeta({ ...meta, examEvent: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">Ruang Pelaksanaan</label>
+              <input
+                type="text"
+                value={meta.roomName}
+                onChange={(e) => setMeta({ ...meta, roomName: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">Tanggal Ujian</label>
+              <input
+                type="date"
+                value={meta.examDate}
+                onChange={(e) => setMeta({ ...meta, examDate: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">Jam Mulai - Selesai</label>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="time"
+                  value={meta.startTime}
+                  onChange={(e) => setMeta({ ...meta, startTime: e.target.value })}
+                  className="w-full px-2 py-2 rounded-xl border border-slate-300 text-xs bg-white"
+                />
+                <span className="text-xs font-bold">-</span>
+                <input
+                  type="time"
+                  value={meta.endTime}
+                  onChange={(e) => setMeta({ ...meta, endTime: e.target.value })}
+                  className="w-full px-2 py-2 rounded-xl border border-slate-300 text-xs bg-white"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">Nama Pengawas Ruang</label>
+              <input
+                type="text"
+                value={meta.proctorName}
+                onChange={(e) => setMeta({ ...meta, proctorName: e.target.value })}
+                placeholder="Nama Pengawas"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">NIP / NUPTK Pengawas (Opsional)</label>
+              <input
+                type="text"
+                value={meta.proctorNip}
+                onChange={(e) => setMeta({ ...meta, proctorNip: e.target.value })}
+                placeholder="Opsional"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">Catatan Kejadian Ujian</label>
+              <input
+                type="text"
+                value={meta.notes}
+                onChange={(e) => setMeta({ ...meta, notes: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white"
+              />
+            </div>
+          </div>
+
+          <div className="pt-2 flex flex-wrap justify-end gap-2">
+            <button
+              type="button"
+              onClick={handleExportAbsensiExcel}
+              className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl inline-flex items-center gap-1.5 transition"
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+              <span>Export Absensi Excel</span>
+            </button>
+            <button
+              type="button"
+              onClick={handlePrintBeritaAcaraPDF}
+              className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl inline-flex items-center gap-1.5 shadow-sm transition"
+            >
+              <Printer className="w-4 h-4" />
+              <span>Cetak PDF Berita Acara & Daftar Hadir</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Tabel Absensi Otomatis */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+          <h3 className="font-bold text-slate-800 text-sm">
+            Daftar Hadir Peserta Otomatis — Kelas {activeExam?.target_class}
+          </h3>
+          <span className="text-xs text-slate-500">
+            Hadir: <b className="text-emerald-700">{totalPresent}</b> / {totalRegistered} Siswa
+          </span>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs sm:text-sm">
+            <thead className="bg-slate-50 text-slate-600 text-xs uppercase border-b border-slate-200">
+              <tr>
+                <th className="px-4 py-3 w-12 text-center">No</th>
+                <th className="px-4 py-3">NISN / Username</th>
+                <th className="px-4 py-3">Nama Siswa</th>
+                <th className="px-4 py-3">Status Kehadiran</th>
+                <th className="px-4 py-3">Waktu Tercatat</th>
+                <th className="px-4 py-3">Keterangan Sistem</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {attendanceRows.map((row) => (
+                <tr key={row.student.id} className="hover:bg-slate-50">
+                  <td className="px-4 py-3 text-center font-bold text-slate-500">{row.no}</td>
+                  <td className="px-4 py-3 font-mono text-xs text-slate-600">{row.student.username}</td>
+                  <td className="px-4 py-3 font-bold text-slate-800">{row.student.name}</td>
+                  <td className="px-4 py-3">
+                    {row.statusCode === 'HADIR_SELESAI' && (
+                      <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700">
+                        ✅ {row.statusLabel}
+                      </span>
+                    )}
+                    {row.statusCode === 'HADIR_PROSES' && (
+                      <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-sky-100 text-sky-700">
+                        🟢 {row.statusLabel}
+                      </span>
+                    )}
+                    {row.statusCode === 'DIHENTIKAN' && (
+                      <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">
+                        ⛔ {row.statusLabel}
+                      </span>
+                    )}
+                    {row.statusCode === 'ALPA' && (
+                      <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-100 text-rose-700">
+                        ❌ {row.statusLabel}
+                      </span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 font-mono text-xs text-slate-700">{row.timeInfo}</td>
+                  <td className="px-4 py-3 text-xs text-slate-600">{row.note}</td>
+                </tr>
+              ))}
+              {attendanceRows.length === 0 && (
+                <tr>
+                  <td colSpan="6" className="text-center py-8 text-slate-400 text-sm">
+                    Tidak ada data siswa pada kelas <b>{activeExam?.target_class}</b>.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );
@@ -956,7 +1742,8 @@ function LiveMonitoringPanel({ exams, users, submissions, refreshData, showToast
 // 2. DASHBOARD ADMIN (Kelola Akun, Kartu Peserta, Jadwal Ujian, Live, Token, Retake)
 // ============================================================================
 function AdminDashboard({ users, exams, submissions, schedules = [], refreshData, showToast }) {
-  const [tab, setTab] = useState('users'); // users | cards | schedules | live | exams | retakes
+  const [tab, setTab] = useState('users'); // users | cards | schedules | live | exams | berita_acara | retakes
+  const [cloningExam, setCloningExam] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
 
@@ -969,6 +1756,7 @@ function AdminDashboard({ users, exams, submissions, schedules = [], refreshData
     photo_url: null,
   });
   const [submitting, setSubmitting] = useState(false);
+  const [audioPlaysMap, setAudioPlaysMap] = useState({});
 
   const [cardConfig, setCardConfig] = useState({
     schoolName: 'MTs SUBANUL YAUM',
@@ -1496,6 +2284,7 @@ function AdminDashboard({ users, exams, submissions, schedules = [], refreshData
         <TabButton active={tab === 'schedules'} onClick={() => setTab('schedules')} icon={<Calendar className="w-4 h-4" />} label="Jadwal Ujian" />
         <TabButton active={tab === 'live'} onClick={() => setTab('live')} icon={<Activity className="w-4 h-4" />} label="Live Monitoring" />
         <TabButton active={tab === 'exams'} onClick={() => setTab('exams')} icon={<Key className="w-4 h-4" />} label="Token & Paket Soal" />
+        <TabButton active={tab === 'berita_acara'} onClick={() => setTab('berita_acara')} icon={<FileText className="w-4 h-4" />} label="Berita Acara & Absensi" />
         <TabButton
           active={tab === 'retakes'}
           onClick={() => setTab('retakes')}
@@ -2078,6 +2867,7 @@ function AdminDashboard({ users, exams, submissions, schedules = [], refreshData
                   <th className="px-4 py-3">Target Kelas</th>
                   <th className="px-4 py-3">Jumlah Soal</th>
                   <th className="px-4 py-3">Token Ujian</th>
+                  <th className="px-4 py-3 text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -2103,12 +2893,23 @@ function AdminDashboard({ users, exams, submissions, schedules = [], refreshData
                           {ex.token}
                         </span>
                       </td>
+                      <td className="px-4 py-3.5 text-right">
+                        <button
+                          type="button"
+                          onClick={() => setCloningExam(ex)}
+                          className="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-600 text-indigo-700 hover:text-white rounded-xl text-xs font-bold inline-flex items-center gap-1 transition"
+                          title="Duplikat Paket Ujian ke Kelas Lain / Susulan"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>Duplikat</span>
+                        </button>
+                      </td>
                     </tr>
                   );
                 })}
                 {exams.length === 0 && (
                   <tr>
-                    <td colSpan="5" className="text-center py-8 text-slate-400">
+                    <td colSpan="6" className="text-center py-8 text-slate-400">
                       Belum ada guru yang mengunggah paket soal.
                     </td>
                   </tr>
@@ -2117,6 +2918,17 @@ function AdminDashboard({ users, exams, submissions, schedules = [], refreshData
             </table>
           </div>
         </div>
+      )}
+
+      {/* TAB BERITA ACARA & ABSENSI OTOMATIS */}
+      {tab === 'berita_acara' && (
+        <BeritaAcaraAttendancePanel
+          exams={exams}
+          users={users}
+          submissions={submissions}
+          schedules={schedules}
+          showToast={showToast}
+        />
       )}
 
       {/* TAB 6: IZIN UJIAN ULANG BAGI PELANGGAR (AUTO-TERMINATED) */}
@@ -2183,6 +2995,15 @@ function AdminDashboard({ users, exams, submissions, schedules = [], refreshData
           </div>
         </div>
       )}
+
+      {cloningExam && (
+        <CloneExamModal
+          sourceExam={cloningExam}
+          onClose={() => setCloningExam(null)}
+          refreshData={refreshData}
+          showToast={showToast}
+        />
+      )}
     </div>
   );
 }
@@ -2191,7 +3012,8 @@ function AdminDashboard({ users, exams, submissions, schedules = [], refreshData
 // 3. DASHBOARD GURU (Paket Soal, Live Monitoring, Nilai, Log Pelanggaran, Jadwal)
 // ============================================================================
 function TeacherDashboard({ currentUser, users, exams, submissions, schedules = [], refreshData, showToast }) {
-  const [tab, setTab] = useState('exams'); // exams | create | live | results | violations | proctor
+  const [tab, setTab] = useState('exams'); // exams | create | live | results | berita_acara | violations | proctor
+  const [cloningExam, setCloningExam] = useState(null);
   const [selectedExamId, setSelectedExamId] = useState('');
   const [gradingSub, setGradingSub] = useState(null);
   const [reportSub, setReportSub] = useState(null);
@@ -2638,6 +3460,33 @@ function TeacherDashboard({ currentUser, users, exams, submissions, schedules = 
     }
   };
 
+  const handleNewQuestionAudioUpload = async (index, file) => {
+    if (!file) return;
+    try {
+      const audioDataUrl = await readQuestionAudioFile(file);
+      const updated = [...questions];
+      updated[index].audio = audioDataUrl;
+      if (updated[index].audioMaxPlays === undefined) updated[index].audioMaxPlays = 0;
+      setQuestions(updated);
+      showToast('File audio berhasil dilampirkan ke soal.');
+    } catch (err) {
+      showToast(err.message || 'Gagal mengunggah audio.', 'error');
+    }
+  };
+
+  const handleNewQuestionAudioUrl = (index) => {
+    const currentUrl = questions[index]?.audio?.startsWith('http') ? questions[index].audio : '';
+    const url = window.prompt('Tempel tautan langsung (URL) file audio MP3 / WAV / OGG:', currentUrl);
+    if (url === null) return;
+    const trimmed = url.trim();
+    if (!trimmed) return;
+    const updated = [...questions];
+    updated[index].audio = trimmed;
+    if (updated[index].audioMaxPlays === undefined) updated[index].audioMaxPlays = 0;
+    setQuestions(updated);
+    showToast('Tautan audio berhasil dipasang ke soal.');
+  };
+
   const handleSaveExam = async (e) => {
     e.preventDefault();
     if (questions.length === 0) {
@@ -2705,6 +3554,36 @@ function TeacherDashboard({ currentUser, users, exams, submissions, schedules = 
     } catch (err) {
       showToast('Gagal memproses gambar.', 'error');
     }
+  };
+
+  const handleEditQuestionAudioUpload = async (index, file) => {
+    if (!file || !editingExam) return;
+    try {
+      const audioDataUrl = await readQuestionAudioFile(file);
+      const updatedQuestions = [...editingExam.questions];
+      updatedQuestions[index].audio = audioDataUrl;
+      if (updatedQuestions[index].audioMaxPlays === undefined) updatedQuestions[index].audioMaxPlays = 0;
+      setEditingExam({ ...editingExam, questions: updatedQuestions });
+      showToast('Audio soal berhasil diperbarui.');
+    } catch (err) {
+      showToast(err.message || 'Gagal mengunggah audio.', 'error');
+    }
+  };
+
+  const handleEditQuestionAudioUrl = (index) => {
+    if (!editingExam) return;
+    const currentUrl = editingExam.questions[index]?.audio?.startsWith('http')
+      ? editingExam.questions[index].audio
+      : '';
+    const url = window.prompt('Tempel tautan langsung (URL) file audio MP3 / WAV / OGG:', currentUrl);
+    if (url === null) return;
+    const trimmed = url.trim();
+    if (!trimmed) return;
+    const updatedQuestions = [...editingExam.questions];
+    updatedQuestions[index].audio = trimmed;
+    if (updatedQuestions[index].audioMaxPlays === undefined) updatedQuestions[index].audioMaxPlays = 0;
+    setEditingExam({ ...editingExam, questions: updatedQuestions });
+    showToast('Tautan audio soal berhasil diperbarui.');
   };
 
   const addQuestionInEditModal = (type) => {
@@ -3245,6 +4124,7 @@ function TeacherDashboard({ currentUser, users, exams, submissions, schedules = 
         <TabButton active={tab === 'create'} onClick={() => setTab('create')} icon={<Plus className="w-4 h-4" />} label="Buat / Upload Soal" />
         <TabButton active={tab === 'live'} onClick={() => setTab('live')} icon={<Activity className="w-4 h-4" />} label="Live Monitoring" />
         <TabButton active={tab === 'results'} onClick={() => setTab('results')} icon={<Award className="w-4 h-4" />} label="Nilai & Rapor Siswa" />
+        <TabButton active={tab === 'berita_acara'} onClick={() => setTab('berita_acara')} icon={<FileText className="w-4 h-4" />} label="Berita Acara & Absensi" />
         <TabButton active={tab === 'violations'} onClick={() => setTab('violations')} icon={<ShieldAlert className="w-4 h-4" />} label="Log Pelanggaran" />
         <TabButton
           active={tab === 'proctor'}
@@ -3260,6 +4140,7 @@ function TeacherDashboard({ currentUser, users, exams, submissions, schedules = 
           {myExams.map((ex) => {
             const countSubs = submissions.filter((s) => s.exam_id === ex.id).length;
             const imageCount = ex.questions?.filter((q) => Boolean(q.image)).length || 0;
+            const audioCount = ex.questions?.filter((q) => Boolean(q.audio)).length || 0;
             return (
               <div key={ex.id} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between gap-4">
                 <div>
@@ -3269,6 +4150,11 @@ function TeacherDashboard({ currentUser, users, exams, submissions, schedules = 
                       {imageCount > 0 && (
                         <span className="px-2 py-1 bg-emerald-50 text-emerald-700 text-[11px] font-bold rounded-lg inline-flex items-center gap-1">
                           <ImageIcon className="w-3 h-3" /> {imageCount} Gambar
+                        </span>
+                      )}
+                      {audioCount > 0 && (
+                        <span className="px-2 py-1 bg-purple-50 text-purple-700 text-[11px] font-bold rounded-lg inline-flex items-center gap-1">
+                          <Volume2 className="w-3 h-3" /> {audioCount} Audio
                         </span>
                       )}
                     </div>
@@ -3294,7 +4180,15 @@ function TeacherDashboard({ currentUser, users, exams, submissions, schedules = 
                       className="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition"
                     >
                       <Edit3 className="w-3.5 h-3.5" />
-                      <span>Detail / Edit Soal</span>
+                      <span>Detail / Edit</span>
+                    </button>
+                    <button
+                      onClick={() => setCloningExam(ex)}
+                      title="Duplikat Paket Ujian ke Kelas Paralel / Susulan"
+                      className="px-2.5 py-1.5 bg-sky-50 hover:bg-sky-100 text-sky-800 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Duplikat</span>
                     </button>
                     <button
                       onClick={() => {
@@ -3477,6 +4371,25 @@ function TeacherDashboard({ currentUser, users, exams, submissions, schedules = 
                             className="hidden"
                           />
                         </label>
+                        <label className="px-2.5 py-1 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg text-xs font-semibold text-slate-700 cursor-pointer inline-flex items-center gap-1.5">
+                          <Volume2 className="w-3.5 h-3.5 text-purple-600" />
+                          <span>{q.audio ? 'Ganti Audio' : '+ Audio'}</span>
+                          <input
+                            type="file"
+                            accept="audio/*"
+                            onChange={(e) => handleNewQuestionAudioUpload(index, e.target.files[0])}
+                            className="hidden"
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => handleNewQuestionAudioUrl(index)}
+                          title="Tempel Link URL Audio Eksternal"
+                          className="px-2 py-1 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg text-xs font-semibold text-slate-700 inline-flex items-center gap-1"
+                        >
+                          <LinkIcon className="w-3.5 h-3.5 text-purple-600" />
+                          <span>URL Audio</span>
+                        </button>
                         <label className="text-xs text-slate-500">Bobot:</label>
                         <input
                           type="number"
@@ -3513,6 +4426,44 @@ function TeacherDashboard({ currentUser, users, exams, submissions, schedules = 
                         >
                           <XCircle className="w-4 h-4" />
                         </button>
+                      </div>
+                    )}
+
+                    {q.audio && (
+                      <div className="bg-purple-50/70 border border-purple-200 p-3 rounded-xl flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 flex-1 min-w-[220px]">
+                          <Volume2 className="w-4 h-4 text-purple-700 shrink-0" />
+                          <audio controls src={q.audio} className="h-8 w-full max-w-xs" />
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <label className="text-[11px] font-bold text-purple-900">Batas Putar:</label>
+                          <select
+                            value={q.audioMaxPlays || 0}
+                            onChange={(e) => {
+                              const updated = [...questions];
+                              updated[index].audioMaxPlays = Number(e.target.value);
+                              setQuestions(updated);
+                            }}
+                            className="px-2 py-1 rounded-lg border border-purple-300 bg-white text-xs font-bold text-purple-950"
+                          >
+                            <option value={0}>Bebas (Unlimited)</option>
+                            <option value={1}>Maks 1x Putar</option>
+                            <option value={2}>Maks 2x Putar</option>
+                            <option value={3}>Maks 3x Putar</option>
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const updated = [...questions];
+                              updated[index].audio = null;
+                              setQuestions(updated);
+                            }}
+                            className="p-1 text-rose-600 hover:bg-rose-100 rounded-lg"
+                            title="Hapus Audio"
+                          >
+                            <XCircle className="w-4 h-4" />
+                          </button>
+                        </div>
                       </div>
                     )}
 
@@ -3664,6 +4615,18 @@ function TeacherDashboard({ currentUser, users, exams, submissions, schedules = 
             </div>
           </div>
         </div>
+      )}
+
+      {/* TAB BERITA ACARA & ABSENSI OTOMATIS */}
+      {tab === 'berita_acara' && (
+        <BeritaAcaraAttendancePanel
+          exams={monitorableExams}
+          users={users}
+          submissions={submissions}
+          schedules={schedules}
+          defaultProctorName={currentUser.name}
+          showToast={showToast}
+        />
       )}
 
       {/* TAB 4: LOG PELANGGARAN SISWA */}
@@ -3936,6 +4899,26 @@ function TeacherDashboard({ currentUser, users, exams, submissions, schedules = 
                             />
                           </label>
 
+                          <label className="px-2.5 py-1 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg text-xs font-semibold text-slate-700 cursor-pointer inline-flex items-center gap-1.5">
+                            <Volume2 className="w-3.5 h-3.5 text-purple-600" />
+                            <span>{q.audio ? 'Ganti Audio' : '+ Audio'}</span>
+                            <input
+                              type="file"
+                              accept="audio/*"
+                              onChange={(e) => handleEditQuestionAudioUpload(idx, e.target.files[0])}
+                              className="hidden"
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => handleEditQuestionAudioUrl(idx)}
+                            title="Tempel Link URL Audio Eksternal"
+                            className="px-2 py-1 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg text-xs font-semibold text-slate-700 inline-flex items-center gap-1"
+                          >
+                            <LinkIcon className="w-3.5 h-3.5 text-purple-600" />
+                            <span>URL Audio</span>
+                          </button>
+
                           <label className="text-xs text-slate-500">Bobot:</label>
                           <input
                             type="number"
@@ -3981,6 +4964,44 @@ function TeacherDashboard({ currentUser, users, exams, submissions, schedules = 
                           >
                             <XCircle className="w-4 h-4" />
                           </button>
+                        </div>
+                      )}
+
+                      {q.audio && (
+                        <div className="bg-purple-50/70 border border-purple-200 p-3 rounded-xl flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 flex-1 min-w-[220px]">
+                            <Volume2 className="w-4 h-4 text-purple-700 shrink-0" />
+                            <audio controls src={q.audio} className="h-8 w-full max-w-xs" />
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <label className="text-[11px] font-bold text-purple-900">Batas Putar:</label>
+                            <select
+                              value={q.audioMaxPlays || 0}
+                              onChange={(e) => {
+                                const updated = [...editingExam.questions];
+                                updated[idx].audioMaxPlays = Number(e.target.value);
+                                setEditingExam({ ...editingExam, questions: updated });
+                              }}
+                              className="px-2 py-1 rounded-lg border border-purple-300 bg-white text-xs font-bold text-purple-950"
+                            >
+                              <option value={0}>Bebas (Unlimited)</option>
+                              <option value={1}>Maks 1x Putar</option>
+                              <option value={2}>Maks 2x Putar</option>
+                              <option value={3}>Maks 3x Putar</option>
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const updated = [...editingExam.questions];
+                                updated[idx].audio = null;
+                                setEditingExam({ ...editingExam, questions: updated });
+                              }}
+                              className="p-1 text-rose-600 hover:bg-rose-100 rounded-lg"
+                              title="Hapus Audio"
+                            >
+                              <XCircle className="w-4 h-4" />
+                            </button>
+                          </div>
                         </div>
                       )}
 
@@ -4253,6 +5274,15 @@ function TeacherDashboard({ currentUser, users, exams, submissions, schedules = 
             </div>
           </div>
         </div>
+      )}
+
+      {cloningExam && (
+        <CloneExamModal
+          sourceExam={cloningExam}
+          onClose={() => setCloningExam(null)}
+          refreshData={refreshData}
+          showToast={showToast}
+        />
       )}
     </div>
   );
@@ -5336,6 +6366,19 @@ function StudentExamRoom({ exam, student, onFinish, showToast }) {
 
           {currentQuestion.type === 'PG' && (
             <>
+              {currentQuestion.audio && (
+                <StudentQuestionAudioPlayer
+                  audioSrc={currentQuestion.audio}
+                  maxPlays={currentQuestion.audioMaxPlays}
+                  playCount={audioPlaysMap[currentQuestion.id] || 0}
+                  onPlayIncrement={() =>
+                    setAudioPlaysMap((prev) => ({
+                      ...prev,
+                      [currentQuestion.id]: (prev[currentQuestion.id] || 0) + 1,
+                    }))
+                  }
+                />
+              )}
               {currentQuestion.image && (
                 <div className="bg-slate-50 p-3 rounded-2xl border border-slate-200 flex justify-center">
                   <img
@@ -5411,6 +6454,19 @@ function StudentExamRoom({ exam, student, onFinish, showToast }) {
                             {realIdx + 1}
                           </td>
                           <td className="py-3.5 px-4 font-medium text-slate-800 border-r border-slate-200 leading-snug space-y-2">
+                            {bsQ.audio && (
+                              <StudentQuestionAudioPlayer
+                                audioSrc={bsQ.audio}
+                                maxPlays={bsQ.audioMaxPlays}
+                                playCount={audioPlaysMap[bsQ.id] || 0}
+                                onPlayIncrement={() =>
+                                  setAudioPlaysMap((prev) => ({
+                                    ...prev,
+                                    [bsQ.id]: (prev[bsQ.id] || 0) + 1,
+                                  }))
+                                }
+                              />
+                            )}
                             {bsQ.image && (
                               <img
                                 src={bsQ.image}
@@ -5533,6 +6589,19 @@ function StudentExamRoom({ exam, student, onFinish, showToast }) {
 
           {currentQuestion.type === 'MENJODOHKAN' && (
             <>
+              {currentQuestion.audio && (
+                <StudentQuestionAudioPlayer
+                  audioSrc={currentQuestion.audio}
+                  maxPlays={currentQuestion.audioMaxPlays}
+                  playCount={audioPlaysMap[currentQuestion.id] || 0}
+                  onPlayIncrement={() =>
+                    setAudioPlaysMap((prev) => ({
+                      ...prev,
+                      [currentQuestion.id]: (prev[currentQuestion.id] || 0) + 1,
+                    }))
+                  }
+                />
+              )}
               {currentQuestion.image && (
                 <div className="bg-slate-50 p-3 rounded-2xl border border-slate-200 flex justify-center">
                   <img
@@ -5559,6 +6628,19 @@ function StudentExamRoom({ exam, student, onFinish, showToast }) {
 
           {currentQuestion.type === 'ESAI' && (
             <>
+              {currentQuestion.audio && (
+                <StudentQuestionAudioPlayer
+                  audioSrc={currentQuestion.audio}
+                  maxPlays={currentQuestion.audioMaxPlays}
+                  playCount={audioPlaysMap[currentQuestion.id] || 0}
+                  onPlayIncrement={() =>
+                    setAudioPlaysMap((prev) => ({
+                      ...prev,
+                      [currentQuestion.id]: (prev[currentQuestion.id] || 0) + 1,
+                    }))
+                  }
+                />
+              )}
               {currentQuestion.image && (
                 <div className="bg-slate-50 p-3 rounded-2xl border border-slate-200 flex justify-center">
                   <img

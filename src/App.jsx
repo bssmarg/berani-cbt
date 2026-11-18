@@ -290,6 +290,37 @@ export default function App() {
     }
   };
 
+  useEffect(() => {
+    if (currentUser) {
+      fetchAllData();
+    }
+  }, [currentUser?.id]);
+
+  // Login Pengguna
+  const handleLogin = async (username, password) => {
+    setLoading(true);
+    try {
+      const { data, error } = await supabase
+        .from('users')
+        .select('id, username, name, role, class_name, photo_url')
+        .eq('username', username.trim())
+        .eq('password', password.trim())
+        .single();
+
+      if (error || !data) {
+        showToast('Username atau Password salah!', 'error');
+      } else {
+        setCurrentUser(data);
+        sessionStorage.setItem('ujianguard_user', JSON.stringify(data));
+        showToast(`Selamat datang, ${data.name}!`);
+      }
+    } catch (err) {
+      showToast('Terjadi kesalahan koneksi saat login.', 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleLogout = () => {
     setCurrentUser(null);
     setActiveExam(null);
@@ -1309,7 +1340,7 @@ function LiveMonitoringPanel({ exams, users, submissions, refreshData, showToast
     try {
       const { data, error } = await supabase
         .from('exam_sessions')
-        .select('*')
+        .select('id, exam_id, student_id, student_name, class_name, answered_count, total_questions, remaining_seconds, extra_minutes, status, last_active, started_at')
         .eq('exam_id', selectedExamId);
       if (!error && data) {
         setSessions(data);
@@ -6055,30 +6086,6 @@ function StudentExamRoom({ exam, student, onFinish, showToast }) {
     await retrySubmitPayload(payload);
   };
 
-    // Tandai sesi live sebagai submitted
-    await supabase
-      .from('exam_sessions')
-      .update({
-        answers: answersRef.current,
-        answered_count: countAnswered(answersRef.current),
-        remaining_seconds: 0,
-        status: forcedReason ? 'kicked' : 'submitted',
-        last_active: new Date().toISOString(),
-      })
-      .eq('exam_id', exam.id)
-      .eq('student_id', student.id);
-
-    setSubmitting(false);
-
-    if (error) {
-      showToast('Gagal mengirim jawaban ke server! Periksa koneksi.', 'error');
-    }
-
-    setFinalReport({
-      ...payload,
-      hasEssay,
-    });
-  };
 
   const triggerViolation = (reason) => {
     if (isFinishedRef.current) return;

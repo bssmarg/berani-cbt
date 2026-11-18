@@ -1,8 +1,3 @@
-
-
-
-Ikon JSX
-App
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import * as XLSX from 'xlsx';

@@ -2,6 +2,9 @@ import React, { useState } from 'react';
 import { Copy, XCircle, RefreshCw } from 'lucide-react';
 import { supabase, generateToken } from '../../lib/supabase';
 
+// ============================================================================
+// KOMPONEN MODAL DUPLIKAT PAKET UJIAN (CLONE EXAM)
+// ============================================================================
 export default function CloneExamModal({ sourceExam, onClose, refreshData, showToast }) {
   const [title, setTitle] = useState(`${sourceExam.title} (Salinan)`);
   const [targetClass, setTargetClass] = useState(sourceExam.target_class || '');

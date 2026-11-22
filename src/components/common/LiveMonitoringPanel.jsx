@@ -2,6 +2,9 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Activity, RefreshCw, PlusCircle, WifiOff, RotateCcw } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 
+// ============================================================================
+// KOMPONEN LIVE MONITORING & TAMBAHAN WAKTU (FASE 1 - ADMIN & GURU)
+// ============================================================================
 export default function LiveMonitoringPanel({ exams, users, submissions, refreshData, showToast }) {
   const [selectedExamId, setSelectedExamId] = useState(exams[0]?.id || '');
   const [sessions, setSessions] = useState([]);
@@ -39,10 +42,11 @@ export default function LiveMonitoringPanel({ exams, users, submissions, refresh
     fetchSessions();
     const interval = setInterval(() => {
       fetchSessions();
-    }, 10000);
+    }, 10000); // Auto-refresh setiap 10 detik
     return () => clearInterval(interval);
   }, [fetchSessions]);
 
+  // Daftar siswa kelas target untuk ujian terpilih
   const targetStudents = activeExam
     ? users
         .filter(
@@ -55,6 +59,7 @@ export default function LiveMonitoringPanel({ exams, users, submissions, refresh
 
   const examSubmissions = submissions.filter((s) => s.exam_id === selectedExamId);
 
+  // Tambah waktu untuk 1 siswa tertentu
   const handleAddTimeStudent = async (stu, minutesToAdd) => {
     if (!activeExam || !minutesToAdd || Number(minutesToAdd) <= 0) return;
     const mins = Number(minutesToAdd);
@@ -80,6 +85,7 @@ export default function LiveMonitoringPanel({ exams, users, submissions, refresh
           fetchSessions();
         }
       } else {
+        // Jika siswa belum klik mulai, siapkan jatah extra_minutes di exam_sessions
         const baseSecs = (Number(activeExam.duration_minutes) || 60) * 60 + mins * 60;
         const { error } = await supabase.from('exam_sessions').upsert(
           [
@@ -112,6 +118,7 @@ export default function LiveMonitoringPanel({ exams, users, submissions, refresh
     }
   };
 
+  // Tambah waktu massal untuk semua siswa yang sedang mengerjakan
   const handleAddTimeAllWorking = async (minutesToAdd) => {
     if (!activeExam || !minutesToAdd || Number(minutesToAdd) <= 0) return;
     const mins = Number(minutesToAdd);
@@ -150,6 +157,7 @@ export default function LiveMonitoringPanel({ exams, users, submissions, refresh
     }
   };
 
+  // Reset sesi auto-save siswa jika terjadi kasus khusus
   const handleResetStudentSession = async (stu) => {
     if (!activeExam) return;
     if (
@@ -187,6 +195,7 @@ export default function LiveMonitoringPanel({ exams, users, submissions, refresh
     );
   }
 
+  // Hitung ringkasan status
   let workingCount = 0;
   let idleCount = 0;
   let submittedCount = 0;
@@ -209,6 +218,7 @@ export default function LiveMonitoringPanel({ exams, users, submissions, refresh
 
   return (
     <div className="space-y-4">
+      {/* Header Kontrol & Filter Paket Ujian */}
       <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -255,6 +265,7 @@ export default function LiveMonitoringPanel({ exams, users, submissions, refresh
           </div>
         </div>
 
+        {/* Kartu Ringkasan Live */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
             <span className="text-[11px] font-bold text-emerald-700 block">🟢 Sedang Mengerjakan</span>
@@ -274,6 +285,7 @@ export default function LiveMonitoringPanel({ exams, users, submissions, refresh
           </div>
         </div>
 
+        {/* Toolbar Tambahan Waktu Massal */}
         <div className="bg-indigo-50/70 border border-indigo-200 p-3.5 rounded-xl flex flex-wrap items-center justify-between gap-3">
           <div className="text-xs text-indigo-950">
             <span className="font-bold block">⏱️ Tambahan Waktu Massal (Seluruh Peserta Aktif):</span>
@@ -316,6 +328,7 @@ export default function LiveMonitoringPanel({ exams, users, submissions, refresh
         </div>
       </div>
 
+      {/* Tabel Monitoring Peserta */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs sm:text-sm">

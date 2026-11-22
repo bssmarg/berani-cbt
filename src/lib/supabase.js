@@ -1,9 +1,13 @@
 import { createClient } from '@supabase/supabase-js';
 
+// ============================================================================
+// KONFIGURASI KONEKSI SUPABASE (Membaca otomatis dari file .env / Vercel)
+// ============================================================================
 export const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
 export const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
 export const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
+// Helper: Generate Token Unik 6 Karakter
 export const generateToken = () => {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let token = '';
@@ -13,6 +17,9 @@ export const generateToken = () => {
   return token;
 };
 
+// ============================================================================
+// HELPER UPLOAD MEDIA KE SUPABASE STORAGE (Hemat Bandwidth & Database)
+// ============================================================================
 export const MEDIA_BUCKET = 'exam-media';
 
 export const uploadBlobToStorage = async (blob, folder, ext) => {
@@ -33,6 +40,7 @@ export const uploadBlobToStorage = async (blob, folder, ext) => {
   return data.publicUrl;
 };
 
+// Helper: Kompresi Gambar Otomatis lalu Upload ke Supabase Storage
 export const compressQuestionImage = (file, maxWidth = 800, format = 'image/jpeg', folder = 'images') => {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -66,6 +74,7 @@ export const compressQuestionImage = (file, maxWidth = 800, format = 'image/jpeg
               const publicUrl = await uploadBlobToStorage(blob, folder, ext);
               resolve(publicUrl);
             } catch (uploadErr) {
+              // Fallback ke Data URL jika bucket Storage belum dibuat
               console.warn(uploadErr.message);
               resolve(canvas.toDataURL(format, quality));
             }
@@ -82,8 +91,9 @@ export const compressQuestionImage = (file, maxWidth = 800, format = 'image/jpeg
   });
 };
 
+// Helper: Upload File Audio (MP3/WAV/OGG/M4A) ke Supabase Storage (Maks 8 MB, CDN Streaming)
 export const readQuestionAudioFile = async (file) => {
-  const maxBytes = 8 * 1024 * 1024;
+  const maxBytes = 8 * 1024 * 1024; // 8 MB via Storage CDN
   if (file.size > maxBytes) {
     throw new Error('Ukuran file audio maksimal 8 MB. Gunakan kompresi MP3 atau tempel URL audio eksternal.');
   }
@@ -91,6 +101,7 @@ export const readQuestionAudioFile = async (file) => {
   return await uploadBlobToStorage(file, 'audio', ext);
 };
 
+// Helper: Hitung Poin Otomatis untuk 1 Butir Soal (PG, BS Tunggal/Tabel, MENJODOHKAN)
 export const calculateAutoQuestionScore = (q, studentAnswer) => {
   const pts = Number(q.points) || 10;
 

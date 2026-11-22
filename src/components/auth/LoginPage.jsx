@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
 import { Lock } from 'lucide-react';
 
+// ============================================================================
+// 1. HALAMAN LOGIN
+// ============================================================================
 export default function LoginPage({ onLogin, loading }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');

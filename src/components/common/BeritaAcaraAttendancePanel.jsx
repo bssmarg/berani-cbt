@@ -3,14 +3,10 @@ import * as XLSX from 'xlsx';
 import { FileText, RefreshCw, FileSpreadsheet, Printer } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 
-export default function BeritaAcaraAttendancePanel({
-  exams,
-  users,
-  submissions,
-  schedules = [],
-  defaultProctorName = '',
-  showToast,
-}) {
+// ============================================================================
+// KOMPONEN REKAP BERITA ACARA & ABSENSI UJIAN OTOMATIS (ADMIN & GURU)
+// ============================================================================
+export default function BeritaAcaraAttendancePanel({ exams, users, submissions, schedules = [], defaultProctorName = '', showToast }) {
   const [selectedExamId, setSelectedExamId] = useState(exams[0]?.id || '');
   const [sessions, setSessions] = useState([]);
   const [loadingSessions, setLoadingSessions] = useState(false);
@@ -45,6 +41,7 @@ export default function BeritaAcaraAttendancePanel({
     fetchSessions();
   }, [fetchSessions]);
 
+  // Deteksi jadwal & pengawas otomatis dari exam_schedules jika ada
   const matchedScheduleSlot = (() => {
     for (const sched of schedules) {
       const found = (sched.slots || []).find((sl) => sl.exam_id === selectedExamId);
@@ -105,11 +102,12 @@ export default function BeritaAcaraAttendancePanel({
 
   const examSubmissions = submissions.filter((s) => s.exam_id === selectedExamId);
 
+  // Bangun daftar kehadiran otomatis tiap siswa
   const attendanceRows = targetStudents.map((stu, idx) => {
     const sub = examSubmissions.find((s) => s.student_id === stu.id);
     const sess = sessions.find((s) => s.student_id === stu.id);
 
-    let statusCode = 'ALPA';
+    let statusCode = 'ALPA'; // HADIR_SELESAI | HADIR_PROSES | DIHENTIKAN | ALPA
     let statusLabel = 'Tidak Hadir / Belum Login';
     let timeInfo = '-';
     let note = '-';
@@ -207,6 +205,7 @@ export default function BeritaAcaraAttendancePanel({
           .kop h1 { margin: 0; font-size: 17px; text-transform: uppercase; letter-spacing: 0.5px; }
           .kop h2 { margin: 3px 0 0 0; font-size: 15px; text-transform: uppercase; }
           .kop p { margin: 3px 0 0 0; font-size: 12px; }
+          .section-title { font-weight: bold; text-transform: uppercase; font-size: 13.5px; margin: 14px 0 8px 0; text-decoration: underline; }
           .meta-table { width: 100%; border-collapse: collapse; margin: 10px 0 14px 0; }
           .meta-table td { padding: 3px 6px; vertical-align: top; }
           .summary-box { border: 1px solid #334155; padding: 10px 14px; margin: 12px 0; background: #f8fafc; }
@@ -226,6 +225,7 @@ export default function BeritaAcaraAttendancePanel({
         </style>
       </head>
       <body>
+        <!-- HALAMAN 1: BERITA ACARA PELAKSANAAN UJIAN -->
         <div class="kop">
           <h1>${meta.schoolName}</h1>
           <h2>Berita Acara Pelaksanaan ${meta.examEvent}</h2>
@@ -281,6 +281,7 @@ export default function BeritaAcaraAttendancePanel({
           </div>
         </div>
 
+        <!-- HALAMAN 2: LAMPIRAN DAFTAR HADIR / ABSENSI OTOMATIS -->
         <div class="page-break"></div>
         <div class="kop">
           <h1>${meta.schoolName}</h1>
@@ -348,6 +349,7 @@ export default function BeritaAcaraAttendancePanel({
 
   return (
     <div className="space-y-5">
+      {/* Filter Ujian & Tombol Cetak */}
       <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -386,6 +388,7 @@ export default function BeritaAcaraAttendancePanel({
           </div>
         </div>
 
+        {/* Kartu Ringkasan Kehadiran Otomatis */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div className="p-3 rounded-xl bg-slate-100 border border-slate-200">
             <span className="text-[11px] font-bold text-slate-600 block">Total Terdaftar ({activeExam?.target_class})</span>
@@ -405,6 +408,7 @@ export default function BeritaAcaraAttendancePanel({
           </div>
         </div>
 
+        {/* Form Keterangan Berita Acara */}
         <div className="bg-slate-50 border border-slate-200 p-4 rounded-2xl space-y-3">
           <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-600">
             Data Dokumen Berita Acara (Dapat Disesuaikan Sebelum Cetak)
@@ -516,6 +520,7 @@ export default function BeritaAcaraAttendancePanel({
         </div>
       </div>
 
+      {/* Tabel Absensi Otomatis */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
           <h3 className="font-bold text-slate-800 text-sm">

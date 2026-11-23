@@ -16,7 +16,7 @@ export default function ExamCardModal({ students = [], title = '', onClose }) {
           <div class="card-header">
             <img src="/logo.png" alt="Logo" />
             <div>
-              <div class="school">MTs SUBANUL YAUM</div>
+              <div class="school">SMA IT Rijalul God</div>
               <div class="subtitle">KARTU PESERTA UJIAN ONLINE</div>
             </div>
           </div>
@@ -130,7 +130,7 @@ export default function ExamCardModal({ students = [], title = '', onClose }) {
               <div className="flex items-center gap-2.5 border-b border-slate-200 pb-2">
                 <img src="/logo.png" alt="Logo" className="w-7 h-7 object-contain" />
                 <div>
-                  <p className="font-extrabold text-xs text-slate-900">MTs SUBANUL YAUM</p>
+                  <p className="font-extrabold text-xs text-slate-900">SMA IT Rijalul God</p>
                   <p className="text-[10px] font-bold text-indigo-600">KARTU PESERTA UJIAN ONLINE</p>
                 </div>
               </div>

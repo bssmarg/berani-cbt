@@ -422,44 +422,66 @@ export default function TeacherDashboard({ currentUser, exams, submissions, user
     setGradingSubmission({ sub, exam: examObj });
   };
 
+  const [savingEssay, setSavingEssay] = useState(false);
+
   const handleSaveEssayGrades = async () => {
-    if (!gradingSubmission) return;
+    if (!gradingSubmission || savingEssay) return;
     const { sub, exam } = gradingSubmission;
 
-    let totalEssayEarned = 0;
-    let totalMaxPoints = 0;
-    let totalAutoEarned = 0;
+    if (!exam || !Array.isArray(exam.questions)) {
+      showToast('Data paket soal ujian tidak ditemukan.', 'error');
+      return;
+    }
 
-    exam.questions.forEach((q) => {
-      const pts = Number(q.points) || 10;
-      totalMaxPoints += pts;
+    setSavingEssay(true);
+    try {
+      let totalEssayEarned = 0;
+      let totalMaxPoints = 0;
+      let totalAutoEarned = 0;
+      const normalizedDetail = {};
 
-      if (q.type === 'ESAI') {
-        const given = Math.min(pts, Math.max(0, Number(essayScoresInput[q.id]) || 0));
-        totalEssayEarned += given;
-      } else {
-        totalAutoEarned += calculateAutoQuestionScore(q, sub.answers?.[q.id]);
+      exam.questions.forEach((q) => {
+        const pts = Number(q.points) || 10;
+        totalMaxPoints += pts;
+
+        if (q.type === 'ESAI') {
+          const rawVal = Number(essayScoresInput[q.id]);
+          const given = Number.isFinite(rawVal) ? Math.min(pts, Math.max(0, rawVal)) : 0;
+          totalEssayEarned += given;
+          normalizedDetail[q.id] = given;
+        } else {
+          totalAutoEarned += calculateAutoQuestionScore(q, sub.answers?.[q.id]);
+        }
+      });
+
+      const finalPercentage =
+        totalMaxPoints > 0 ? Math.round(((totalAutoEarned + totalEssayEarned) / totalMaxPoints) * 100) : 0;
+
+      const { error } = await supabase
+        .from('submissions')
+        .update({
+          pg_score: Number(totalAutoEarned.toFixed(2)),
+          essay_score: Number(totalEssayEarned.toFixed(2)),
+          essay_detail: normalizedDetail,
+          total_score: finalPercentage,
+          is_essay_graded: true,
+        })
+        .eq('id', sub.id);
+
+      if (error) {
+        console.error('Error simpan nilai esai:', error);
+        showToast(`Gagal menyimpan nilai esai: ${error.message}`, 'error');
+        return;
       }
-    });
 
-    const finalPercentage =
-      totalMaxPoints > 0 ? Math.round(((totalAutoEarned + totalEssayEarned) / totalMaxPoints) * 100) : 0;
-
-    const { error } = await supabase
-      .from('submissions')
-      .update({
-        pg_score: Number(totalAutoEarned.toFixed(2)),
-        essay_score: Number(totalEssayEarned.toFixed(2)),
-        essay_detail: essayScoresInput,
-        total_score: finalPercentage,
-        is_essay_graded: true,
-      })
-      .eq('id', sub.id);
-
-    if (!error) {
       showToast(`Nilai akhir berhasil diperbarui menjadi ${finalPercentage}!`);
       setGradingSubmission(null);
-      refreshData();
+      if (refreshData) await refreshData();
+    } catch (err) {
+      console.error('Unexpected error:', err);
+      showToast(`Terjadi kesalahan sistem: ${err.message}`, 'error');
+    } finally {
+      setSavingEssay(false);
     }
   };
 

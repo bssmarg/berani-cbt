@@ -1,121 +1,186 @@
 import React, { useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
-  Users, BookOpen, Key, ShieldAlert, CreditCard, Calendar, Activity,
-  FileText, FileSpreadsheet, Download, Upload, UserPlus, Camera,
-  Search, Trash2, Image as ImageIcon, Printer, Copy
+  Users, Calendar, KeyRound, RotateCcw, Award, FileText, Activity,
+  UserPlus, FileSpreadsheet, Download, Upload, Camera, Trash2,
+  Printer, RefreshCw, Copy, Plus, CheckCircle2, CreditCard, Edit3
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
-import { compressQuestionImage } from '../../utils/mediaUpload';
-import StatCard from '../common/StatCard';
+import { compressPhotoFile } from '../../utils/mediaUpload';
 import TabButton from '../common/TabButton';
-import CloneExamModal from '../shared/CloneExamModal';
 import LiveMonitoringPanel from '../shared/LiveMonitoringPanel';
 import BeritaAcaraAttendancePanel from '../shared/BeritaAcaraAttendancePanel';
-import AdminScheduleManager from './AdminScheduleManager';
+import CloneExamModal from '../shared/CloneExamModal';
+import ExamCardModal from './ExamCardModal';
 
 export default function AdminDashboard({ users, exams, submissions, schedules = [], refreshData, showToast }) {
-  const [tab, setTab] = useState('users'); // users | cards | schedules | live | exams | berita_acara | retakes
-  const [cloningExam, setCloningExam] = useState(null);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [roleFilter, setRoleFilter] = useState('all');
+  const [tab, setTab] = useState('users'); // users | schedules | tokens | retakes | grades | live | berita_acara
 
-  const [newUser, setNewUser] = useState({
+  // State Kelola Akun
+  const [form, setForm] = useState({
     name: '',
     username: '',
     password: '',
     role: 'siswa',
     class_name: '',
-    photo_url: null,
+    exam_number: '',
   });
-  const [submitting, setSubmitting] = useState(false);
+  const [editingUserId, setEditingUserId] = useState(null);
+  const [submittingUser, setSubmittingUser] = useState(false);
+  const [uploadingExcel, setUploadingExcel] = useState(false);
+  const [uploadingPhotos, setUploadingPhotos] = useState(false);
+  const [deletingUserId, setDeletingUserId] = useState(null);
 
-  const [cardConfig, setCardConfig] = useState({
-    schoolName: 'MTs SUBANUL YAUM',
-    examTitle: 'PENILAIAN AKHIR SEMESTER (PAS)',
-    examDate: new Date().toLocaleDateString('id-ID', { dateStyle: 'long' }),
-    principalName: '',
-    principalNip: '',
-    signatureImg: null,
-    selectedClass: 'ALL',
-  });
+  const [roleFilter, setRoleFilter] = useState('ALL');
+  const [classFilter, setClassFilter] = useState('ALL');
+  const [searchUser, setSearchUser] = useState('');
+  const [examCardModal, setExamCardModal] = useState(null); // { students: [], title: '' }
 
-  const students = users.filter((u) => u.role === 'siswa');
-  const teachers = users.filter((u) => u.role === 'guru');
-  const terminatedSubs = submissions.filter((s) => s.status === 'terminated');
-  const uniqueClasses = [...new Set(students.map((s) => s.class_name).filter(Boolean))].sort();
+  // State Jadwal Ujian
+  const [scheduleDate, setScheduleDate] = useState('');
+  const [sessionsPerDay, setSessionsPerDay] = useState(2);
+  const [scheduleSlots, setScheduleSlots] = useState([
+    { session: 1, start_time: '07:30', end_time: '09:00', subject: '', class_name: '', room: '', proctor_name: '' },
+    { session: 2, start_time: '09:30', end_time: '11:00', subject: '', class_name: '', room: '', proctor_name: '' },
+  ]);
+  const [savingSchedule, setSavingSchedule] = useState(false);
+  const [deletingScheduleId, setDeletingScheduleId] = useState(null);
 
-  const handleNewUserPhotoUpload = async (file) => {
-    if (!file) return;
+  // State Token & Paket Soal
+  const [cloningExam, setCloningExam] = useState(null);
+  const [deletingExamId, setDeletingExamId] = useState(null);
+
+  // State Izin Ulang Ujian (dengan dropdown mapel)
+  const [retakeSubjectFilter, setRetakeSubjectFilter] = useState('ALL');
+  const [retakeClassFilter, setRetakeClassFilter] = useState('ALL');
+  const [togglingRetakeId, setTogglingRetakeId] = useState(null);
+  const [deletingSubId, setDeletingSubId] = useState(null);
+
+  // State Lihat Nilai Seluruh Mapel
+  const [gradeClassFilter, setGradeClassFilter] = useState('ALL');
+  const [gradeSubjectFilter, setGradeSubjectFilter] = useState('ALL');
+  const [gradeExamFilter, setGradeExamFilter] = useState('ALL');
+  const [reportClassFilter, setReportClassFilter] = useState('');
+  const [reportStudentId, setReportStudentId] = useState('');
+
+  const availableClasses = [
+    ...new Set(users.filter((u) => u.role === 'siswa').map((u) => u.class_name).filter(Boolean)),
+  ].sort();
+
+  const availableSubjects = [...new Set(exams.map((e) => e.subject).filter(Boolean))].sort();
+
+  const handleSaveUser = async (e) => {
+    e.preventDefault();
+    if (submittingUser) return;
+    setSubmittingUser(true);
+
     try {
-      const compressedPhoto = await compressQuestionImage(file, 240, 'image/jpeg');
-      setNewUser((prev) => ({ ...prev, photo_url: compressedPhoto }));
-      showToast('Foto profil siap disimpan.');
-    } catch (err) {
-      showToast('Gagal memproses gambar foto.', 'error');
-    }
-  };
+      const payload = {
+        name: form.name.trim(),
+        username: form.username.trim(),
+        password: form.password.trim(),
+        role: form.role,
+        class_name: form.role === 'siswa' ? form.class_name.trim().toUpperCase() : null,
+        exam_number: form.role === 'siswa' ? form.exam_number.trim() : null,
+      };
 
-  const handleQuickUserPhotoUpdate = async (userId, userName, file) => {
-    if (!file) return;
-    try {
-      const compressedPhoto = await compressQuestionImage(file, 240, 'image/jpeg');
-      const { error } = await supabase
-        .from('users')
-        .update({ photo_url: compressedPhoto })
-        .eq('id', userId);
+      let error = null;
+      if (editingUserId) {
+        const res = await supabase.from('users').update(payload).eq('id', editingUserId);
+        error = res.error;
+      } else {
+        const res = await supabase.from('users').insert([payload]);
+        error = res.error;
+      }
 
       if (error) {
-        showToast(`Gagal memperbarui foto: ${error.message}`, 'error');
+        showToast(`Gagal menyimpan akun: ${error.message}`, 'error');
       } else {
-        showToast(`Foto profil ${userName} berhasil diperbarui!`);
-        refreshData();
+        showToast(editingUserId ? 'Data akun berhasil diperbarui!' : 'Akun baru berhasil ditambahkan!');
+        setEditingUserId(null);
+        setForm({ name: '', username: '', password: '', role: 'siswa', class_name: '', exam_number: '' });
+        await refreshData();
       }
-    } catch (err) {
-      showToast('Gagal memproses gambar foto.', 'error');
+    } finally {
+      setSubmittingUser(false);
     }
   };
 
-  const handleCreateUser = async (e) => {
-    e.preventDefault();
-    setSubmitting(true);
-    const payload = {
-      name: newUser.name.trim(),
-      username: newUser.username.trim(),
-      password: newUser.password.trim(),
-      role: newUser.role,
-      class_name: newUser.role === 'siswa' ? newUser.class_name.trim().toUpperCase() : null,
-      photo_url: newUser.photo_url || null,
-    };
+  const handleEditUserClick = (u) => {
+    setEditingUserId(u.id);
+    setForm({
+      name: u.name || '',
+      username: u.username || '',
+      password: u.password || '',
+      role: u.role || 'siswa',
+      class_name: u.class_name || '',
+      exam_number: u.exam_number || '',
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
-    const { error } = await supabase.from('users').insert([payload]);
-    setSubmitting(false);
-
-    if (error) {
-      showToast(`Gagal menambah akun: ${error.message}`, 'error');
-    } else {
-      showToast('Akun berhasil dibuat!');
-      setNewUser({ name: '', username: '', password: '', role: 'siswa', class_name: '', photo_url: null });
-      refreshData();
+  const handleDeleteUser = async (id, name) => {
+    if (!window.confirm(`Hapus akun "${name}"?`)) return;
+    setDeletingUserId(id);
+    try {
+      const { error } = await supabase.from('users').delete().eq('id', id);
+      if (error) {
+        showToast(`Gagal menghapus akun: ${error.message}`, 'error');
+      } else {
+        showToast('Akun berhasil dihapus.');
+        await refreshData();
+      }
+    } finally {
+      setDeletingUserId(null);
     }
   };
 
-  const downloadStudentTemplate = () => {
-    const templateData = [
-      { username: '1001', password: 'password123', nama: 'Ahmad Fauzi', kelas: 'VII-A' },
-      { username: '1002', password: 'password123', nama: 'Siti Aminah', kelas: 'VII-A' },
-      { username: '1003', password: 'password123', nama: 'Budi Santoso', kelas: 'VIII-B' },
+  const downloadExcelTemplate = () => {
+    const sampleData = [
+      {
+        no_peserta_ujian: '2026-07-001',
+        nama: 'Ahmad Fauzi',
+        username: '0091234561',
+        password: '123',
+        role: 'siswa',
+        kelas: 'VII-A',
+      },
+      {
+        no_peserta_ujian: '2026-07-002',
+        nama: 'Siti Aminah',
+        username: '0091234562',
+        password: '123',
+        role: 'siswa',
+        kelas: 'VII-A',
+      },
+      {
+        no_peserta_ujian: '',
+        nama: 'Budi Santoso, S.Pd',
+        username: 'guru_budi',
+        password: '123',
+        role: 'guru',
+        kelas: '',
+      },
+      {
+        no_peserta_ujian: '',
+        nama: 'H. Muhammad Ridwan, M.Pd',
+        username: 'kepsek',
+        password: '123',
+        role: 'kepsek',
+        kelas: '',
+      },
     ];
-    const ws = XLSX.utils.json_to_sheet(templateData);
+    const ws = XLSX.utils.json_to_sheet(sampleData);
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Template_Siswa');
-    XLSX.writeFile(wb, 'Template_Import_Akun_Siswa.xlsx');
+    XLSX.utils.book_append_sheet(wb, ws, 'Template_Akun');
+    XLSX.writeFile(wb, 'Template_Import_Akun_Ujian.xlsx');
   };
 
-  const handleExcelUserUpload = (e) => {
+  const handleExcelUpload = (e) => {
     const file = e.target.files[0];
     if (!file) return;
 
+    setUploadingExcel(true);
     const reader = new FileReader();
     reader.onload = async (evt) => {
       try {
@@ -124,222 +189,328 @@ export default function AdminDashboard({ users, exams, submissions, schedules = 
         const wsname = wb.SheetNames[0];
         const data = XLSX.utils.sheet_to_json(wb.Sheets[wsname]);
 
+        const validRoles = ['admin', 'guru', 'siswa', 'kepsek'];
         const formattedUsers = data
-          .filter((row) => row.username && row.nama)
-          .map((row) => ({
-            username: String(row.username).trim(),
-            password: String(row.password || '123456').trim(),
-            name: String(row.nama).trim(),
-            role: 'siswa',
-            class_name: String(row.kelas || 'UMUM').trim().toUpperCase(),
-          }));
+          .filter((row) => row.nama && row.username && row.password)
+          .map((row) => {
+            const rawRole = String(row.role || 'siswa').toLowerCase().trim();
+            const role = validRoles.includes(rawRole) ? rawRole : 'siswa';
+            const rawExamNum = row.no_peserta_ujian ?? row.no_peserta ?? row.exam_number ?? '';
+            return {
+              name: String(row.nama).trim(),
+              username: String(row.username).trim(),
+              password: String(row.password).trim(),
+              role,
+              class_name: role === 'siswa' ? String(row.kelas || '').trim().toUpperCase() : null,
+              exam_number: role === 'siswa' && rawExamNum ? String(rawExamNum).trim() : null,
+            };
+          });
 
         if (formattedUsers.length === 0) {
-          showToast('File Excel kosong atau format kolom tidak sesuai template!', 'error');
+          showToast('Format Excel tidak sesuai atau baris data kosong.', 'error');
           return;
         }
 
-        const { error } = await supabase.from('users').upsert(formattedUsers, { onConflict: 'username' });
+        const { error } = await supabase
+          .from('users')
+          .upsert(formattedUsers, { onConflict: 'username' });
 
         if (error) {
           showToast(`Gagal import Excel: ${error.message}`, 'error');
         } else {
-          showToast(`Berhasil mengimpor ${formattedUsers.length} akun siswa!`);
-          refreshData();
+          showToast(`Berhasil mengimport ${formattedUsers.length} akun!`);
+          await refreshData();
         }
       } catch (err) {
-        showToast('Format file Excel tidak valid.', 'error');
+        showToast('Gagal membaca file Excel.', 'error');
+      } finally {
+        setUploadingExcel(false);
+        e.target.value = '';
       }
-      e.target.value = '';
+    };
+    reader.onerror = () => {
+      setUploadingExcel(false);
+      showToast('Gagal membaca file dari perangkat.', 'error');
     };
     reader.readAsBinaryString(file);
   };
 
-  const handleDeleteUser = async (id, name) => {
-    if (!window.confirm(`Hapus akun "${name}"?`)) return;
-    const { error } = await supabase.from('users').delete().eq('id', id);
-    if (!error) {
-      showToast('Akun dihapus.');
-      refreshData();
-    }
-  };
+  const handleBulkPhotoUpload = async (e) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
 
-  const toggleRetakePermission = async (submission) => {
-    const newStatus = !submission.allow_retake;
-    const { error } = await supabase
-      .from('submissions')
-      .update({ allow_retake: newStatus })
-      .eq('id', submission.id);
+    setUploadingPhotos(true);
+    let successCount = 0;
+    let notFoundCount = 0;
 
-    if (!error) {
-      showToast(
-        newStatus
-          ? 'Izin ujian ulang DIBERIKAN. Siswa dapat mengerjakan ulang sekarang.'
-          : 'Izin ujian ulang DICABUT. Nilai dikunci permanen.'
-      );
-      refreshData();
+    try {
+      for (const file of files) {
+        const baseName = file.name.replace(/\.[^/.]+$/, '').trim();
+        const targetUser = users.find(
+          (u) =>
+            u.username.toLowerCase() === baseName.toLowerCase() ||
+            (u.exam_number && u.exam_number.toLowerCase() === baseName.toLowerCase())
+        );
+
+        if (!targetUser) {
+          notFoundCount += 1;
+          continue;
+        }
+
+        try {
+          const compressedUrl = await compressPhotoFile(file);
+          const { error } = await supabase
+            .from('users')
+            .update({ photo_url: compressedUrl })
+            .eq('id', targetUser.id);
+          if (!error) successCount += 1;
+        } catch (err) {}
+      }
+
+      if (successCount > 0) {
+        showToast(
+          `Berhasil memasang ${successCount} foto profil!${
+            notFoundCount > 0 ? ` (${notFoundCount} file tidak cocok dengan username/no. peserta)` : ''
+          }`
+        );
+        await refreshData();
+      } else {
+        showToast('Tidak ada nama file foto yang cocok dengan username / nomor peserta akun.', 'error');
+      }
+    } finally {
+      setUploadingPhotos(false);
+      e.target.value = '';
     }
   };
 
   const filteredUsers = users.filter((u) => {
-    let matchCategory = true;
-    if (roleFilter === 'guru') matchCategory = u.role === 'guru';
-    else if (roleFilter === 'admin') matchCategory = u.role === 'admin';
-    else if (roleFilter === 'siswa') matchCategory = u.role === 'siswa';
-    else if (roleFilter.startsWith('CLASS:')) {
-      const targetCls = roleFilter.replace('CLASS:', '');
-      matchCategory = u.role === 'siswa' && u.class_name === targetCls;
+    if (roleFilter !== 'ALL' && u.role !== roleFilter) return false;
+    if (classFilter !== 'ALL' && u.class_name !== classFilter) return false;
+    if (searchUser.trim()) {
+      const q = searchUser.toLowerCase();
+      const matchName = u.name?.toLowerCase().includes(q);
+      const matchUser = u.username?.toLowerCase().includes(q);
+      const matchExamNum = u.exam_number?.toLowerCase().includes(q);
+      if (!matchName && !matchUser && !matchExamNum) return false;
     }
-
-    const matchSearch =
-      u.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      u.username.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (u.class_name && u.class_name.toLowerCase().includes(searchTerm.toLowerCase()));
-    return matchCategory && matchSearch;
+    return true;
   });
 
-  const handleExportUsersExcel = () => {
-    if (filteredUsers.length === 0) {
-      showToast('Tidak ada data akun pada kategori yang dipilih untuk diunduh.', 'error');
+  // Jadwal Ujian Helpers
+  const handleSessionsCountChange = (count) => {
+    const n = Math.max(1, Math.min(6, Number(count) || 1));
+    setSessionsPerDay(n);
+    setScheduleSlots((prev) => {
+      const next = [...prev];
+      while (next.length < n) {
+        next.push({
+          session: next.length + 1,
+          start_time: '08:00',
+          end_time: '09:30',
+          subject: '',
+          class_name: '',
+          room: '',
+          proctor_name: '',
+        });
+      }
+      return next.slice(0, n);
+    });
+  };
+
+  const updateSlot = (idx, field, val) => {
+    setScheduleSlots((prev) => prev.map((s, i) => (i === idx ? { ...s, [field]: val } : s)));
+  };
+
+  const handleSaveSchedule = async (e) => {
+    e.preventDefault();
+    if (!scheduleDate) {
+      showToast('Pilih tanggal pelaksanaan ujian terlebih dahulu.', 'error');
+      return;
+    }
+    setSavingSchedule(true);
+    try {
+      const { error } = await supabase.from('exam_schedules').insert([
+        {
+          exam_date: scheduleDate,
+          sessions_per_day: sessionsPerDay,
+          slots: scheduleSlots,
+        },
+      ]);
+      if (error) {
+        showToast(`Gagal menyimpan jadwal: ${error.message}`, 'error');
+      } else {
+        showToast('Jadwal ujian berhasil disimpan!');
+        setScheduleDate('');
+        await refreshData();
+      }
+    } finally {
+      setSavingSchedule(false);
+    }
+  };
+
+  const handleDeleteSchedule = async (id) => {
+    if (!window.confirm('Hapus jadwal ujian pada tanggal ini?')) return;
+    setDeletingScheduleId(id);
+    try {
+      const { error } = await supabase.from('exam_schedules').delete().eq('id', id);
+      if (error) {
+        showToast(`Gagal menghapus jadwal: ${error.message}`, 'error');
+      } else {
+        showToast('Jadwal ujian berhasil dihapus.');
+        await refreshData();
+      }
+    } finally {
+      setDeletingScheduleId(null);
+    }
+  };
+
+  // Token & Paket Soal Helpers
+  const handleDeleteExam = async (ex) => {
+    if (!window.confirm(`Hapus paket soal "${ex.title}" beserta seluruh nilai terkait?`)) return;
+    setDeletingExamId(ex.id);
+    try {
+      await supabase.from('submissions').delete().eq('exam_id', ex.id);
+      const { error } = await supabase.from('exams').delete().eq('id', ex.id);
+      if (error) {
+        showToast(`Gagal menghapus paket ujian: ${error.message}`, 'error');
+      } else {
+        showToast('Paket ujian berhasil dihapus.');
+        await refreshData();
+      }
+    } finally {
+      setDeletingExamId(null);
+    }
+  };
+
+  // Izin Ulang Ujian Helpers
+  const filteredRetakeSubmissions = submissions.filter((sub) => {
+    const ex = exams.find((e) => e.id === sub.exam_id);
+    const stu = users.find((u) => u.id === sub.student_id);
+    if (retakeSubjectFilter !== 'ALL' && ex?.subject !== retakeSubjectFilter) return false;
+    if (retakeClassFilter !== 'ALL' && stu?.class_name !== retakeClassFilter) return false;
+    return true;
+  });
+
+  const handleToggleRetake = async (sub) => {
+    setTogglingRetakeId(sub.id);
+    try {
+      const nextVal = !sub.allow_retake;
+      const { error } = await supabase
+        .from('submissions')
+        .update({ allow_retake: nextVal })
+        .eq('id', sub.id);
+      if (error) {
+        showToast(`Gagal mengubah izin ulang: ${error.message}`, 'error');
+      } else {
+        showToast(nextVal ? 'Izin ulang ujian DIAKTIFKAN untuk siswa.' : 'Izin ulang ujian dinonaktifkan.');
+        await refreshData();
+      }
+    } finally {
+      setTogglingRetakeId(null);
+    }
+  };
+
+  const handleDeleteSubmission = async (subId, studentName) => {
+    if (!window.confirm(`Hapus riwayat nilai milik "${studentName}"?`)) return;
+    setDeletingSubId(subId);
+    try {
+      const { error } = await supabase.from('submissions').delete().eq('id', subId);
+      if (error) {
+        showToast(`Gagal menghapus data nilai: ${error.message}`, 'error');
+      } else {
+        showToast('Riwayat nilai berhasil dihapus.');
+        await refreshData();
+      }
+    } finally {
+      setDeletingSubId(null);
+    }
+  };
+
+  // Lihat Nilai Seluruh Mapel Helpers
+  const filteredGradeSubmissions = submissions.filter((sub) => {
+    const stu = users.find((u) => u.id === sub.student_id);
+    const ex = exams.find((e) => e.id === sub.exam_id);
+    if (gradeClassFilter !== 'ALL' && stu?.class_name !== gradeClassFilter) return false;
+    if (gradeSubjectFilter !== 'ALL' && ex?.subject !== gradeSubjectFilter) return false;
+    if (gradeExamFilter !== 'ALL' && sub.exam_id !== gradeExamFilter) return false;
+    return true;
+  });
+
+  const exportAllGradesToExcel = () => {
+    if (filteredGradeSubmissions.length === 0) {
+      showToast('Tidak ada data nilai pada filter yang dipilih.', 'error');
       return;
     }
 
-    const sortedData = [...filteredUsers].sort((a, b) => {
-      const clsA = a.class_name || '';
-      const clsB = b.class_name || '';
-      if (clsA !== clsB) return clsA.localeCompare(clsB);
-      return a.name.localeCompare(b.name);
+    const sortedList = [...filteredGradeSubmissions].sort((a, b) => {
+      const stuA = users.find((u) => u.id === a.student_id);
+      const stuB = users.find((u) => u.id === b.student_id);
+      const clsCompare = (stuA?.class_name || '').localeCompare(stuB?.class_name || '');
+      if (clsCompare !== 0) return clsCompare;
+      return (stuA?.name || '').localeCompare(stuB?.name || '');
     });
 
-    const rows = sortedData.map((u, idx) => ({
-      No: idx + 1,
-      Nama_Lengkap: u.name,
-      Peran: u.role.toUpperCase(),
-      Kelas: u.class_name || '-',
-      NISN_Username: u.username,
-      Password_Aplikasi: u.password,
-      Status_Foto: u.photo_url ? 'Sudah Ada' : 'Belum Ada',
-    }));
-
-    let categoryLabel = 'Semua_Akun';
-    if (roleFilter === 'guru') categoryLabel = 'Akun_Guru';
-    else if (roleFilter === 'admin') categoryLabel = 'Akun_Admin';
-    else if (roleFilter === 'siswa') categoryLabel = 'Semua_Siswa';
-    else if (roleFilter.startsWith('CLASS:')) {
-      categoryLabel = `Siswa_Kelas_${roleFilter.replace('CLASS:', '').replace(/\s+/g, '_')}`;
-    }
+    const rows = sortedList.map((sub, idx) => {
+      const stu = users.find((u) => u.id === sub.student_id);
+      const ex = exams.find((e) => e.id === sub.exam_id);
+      return {
+        No: idx + 1,
+        No_Peserta: stu?.exam_number || '-',
+        NISN_Username: stu?.username || '-',
+        Nama_Siswa: stu?.name || '-',
+        Kelas: stu?.class_name || '-',
+        Mata_Pelajaran: ex?.subject || '-',
+        Judul_Ujian: ex?.title || '-',
+        Skor_Auto: sub.pg_score,
+        Skor_Esai: sub.essay_score,
+        Nilai_Akhir: sub.total_score,
+        Status_Nilai: sub.is_essay_graded ? 'Final' : 'Sementara',
+        Status_Ujian: sub.status === 'terminated' ? 'Dihentikan (Pelanggaran)' : 'Selesai',
+      };
+    });
 
     const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Daftar_Akun');
-    XLSX.writeFile(wb, `Data_${categoryLabel}.xlsx`);
-    showToast(`Berhasil mengunduh ${rows.length} data akun (${categoryLabel.replace(/_/g, ' ')})!`);
+    XLSX.utils.book_append_sheet(wb, ws, 'Rekap_Nilai_Admin');
+    XLSX.writeFile(wb, `Rekap_Nilai_${gradeClassFilter}_${gradeSubjectFilter}.xlsx`);
+    showToast(`Berhasil mengunduh ${rows.length} baris rekap nilai!`);
   };
 
-  const handleSignatureUpload = async (file) => {
-    if (!file) return;
-    try {
-      const compressedSign = await compressQuestionImage(file, 400, 'image/png');
-      setCardConfig({ ...cardConfig, signatureImg: compressedSign });
-      showToast('Tanda tangan Kepala Sekolah berhasil diunggah.');
-    } catch (err) {
-      showToast('Gagal memproses gambar tanda tangan.', 'error');
+  const handlePrintRecapPDF = () => {
+    if (filteredGradeSubmissions.length === 0) {
+      showToast('Tidak ada data nilai pada filter yang dipilih untuk dicetak.', 'error');
+      return;
     }
-  };
 
-  const cardTargetStudents = students
-    .filter((s) => cardConfig.selectedClass === 'ALL' || s.class_name === cardConfig.selectedClass)
-    .sort((a, b) => {
-      const clsA = a.class_name || '';
-      const clsB = b.class_name || '';
-      if (clsA !== clsB) return clsA.localeCompare(clsB);
-      return a.name.localeCompare(b.name);
+    const printWindow = window.open('', '_blank', 'width=950,height=700');
+    if (!printWindow) {
+      showToast('Pop-up diblokir browser. Izinkan pop-up untuk mencetak PDF.', 'error');
+      return;
+    }
+
+    const sorted = [...filteredGradeSubmissions].sort((a, b) => {
+      const stuA = users.find((u) => u.id === a.student_id);
+      const stuB = users.find((u) => u.id === b.student_id);
+      return (stuA?.class_name || '').localeCompare(stuB?.class_name || '') || (stuA?.name || '').localeCompare(stuB?.name || '');
     });
 
-  const handlePrintParticipantCards = () => {
-    if (cardTargetStudents.length === 0) {
-      showToast('Tidak ada data siswa pada kelas yang dipilih.', 'error');
-      return;
-    }
-
-    const printWindow = window.open('', '_blank', 'width=1000,height=750');
-    if (!printWindow) {
-      showToast('Pop-up diblokir browser. Izinkan pop-up untuk mencetak kartu peserta.', 'error');
-      return;
-    }
-
-    const logoFullUrl = `${window.location.origin}/logo.png`;
-
-    const cardsHtml = cardTargetStudents
-      .map((stu, idx) => {
-        const regNumber = String(idx + 1).padStart(4, '0');
-        const photoSection = stu.photo_url
-          ? `<div class="photo-filled"><img src="${stu.photo_url}" alt="Foto ${stu.name}" /></div>`
-          : `<div class="photo-box"><span>FOTO</span><span>3 x 4</span></div>`;
-
+    const rowsHtml = sorted
+      .map((sub, idx) => {
+        const stu = users.find((u) => u.id === sub.student_id);
+        const ex = exams.find((e) => e.id === sub.exam_id);
         return `
-          <div class="card">
-            <div class="card-header">
-              <img src="${logoFullUrl}" alt="Logo" class="logo" onerror="this.style.display='none'" />
-              <div class="header-text">
-                <div class="school-name">${cardConfig.schoolName || 'MTs SUBANUL YAUM'}</div>
-                <div class="exam-name">${cardConfig.examTitle || 'KARTU PESERTA UJIAN'}</div>
-                <div class="card-badge">KARTU PESERTA UJIAN ONLINE • NO. ${regNumber}</div>
-              </div>
-            </div>
-
-            <div class="card-body">
-              <table class="info-table">
-                <tr>
-                  <td class="lbl">Nama Peserta</td>
-                  <td class="sep">:</td>
-                  <td class="val"><strong>${stu.name}</strong></td>
-                </tr>
-                <tr>
-                  <td class="lbl">Kelas</td>
-                  <td class="sep">:</td>
-                  <td class="val">${stu.class_name || '-'}</td>
-                </tr>
-                <tr>
-                  <td class="lbl">Tanggal Ujian</td>
-                  <td class="sep">:</td>
-                  <td class="val">${cardConfig.examDate || '-'}</td>
-                </tr>
-                <tr>
-                  <td class="lbl">NISN / Username</td>
-                  <td class="sep">:</td>
-                  <td class="val"><span class="cred">${stu.username}</span></td>
-                </tr>
-                <tr>
-                  <td class="lbl">Password Ujian</td>
-                  <td class="sep">:</td>
-                  <td class="val"><span class="cred">${stu.password}</span></td>
-                </tr>
-              </table>
-
-              ${photoSection}
-            </div>
-
-            <div class="card-footer">
-              <div class="note">
-                <strong>Catatan:</strong><br/>
-                • Kartu wajib dibawa saat ujian.<br/>
-                • Jaga kerahasiaan password Anda.
-              </div>
-              <div class="sign-box">
-                <div>Kepala Sekolah,</div>
-                <div class="sign-area">
-                  ${
-                    cardConfig.signatureImg
-                      ? `<img src="${cardConfig.signatureImg}" alt="TTD" class="sign-img" />`
-                      : '<div style="height:36px;"></div>'
-                  }
-                </div>
-                <div class="principal-name"><u>${cardConfig.principalName || '....................................'}</u></div>
-                ${cardConfig.principalNip ? `<div class="principal-nip">NIP/NUPTK. ${cardConfig.principalNip}</div>` : ''}
-              </div>
-            </div>
-          </div>
+          <tr>
+            <td style="text-align:center;">${idx + 1}</td>
+            <td>${stu?.exam_number || stu?.username || '-'}</td>
+            <td>${stu?.name || '-'}</td>
+            <td style="text-align:center;">${stu?.class_name || '-'}</td>
+            <td>${ex?.subject || '-'}</td>
+            <td>${ex?.title || '-'}</td>
+            <td style="text-align:center;">${sub.pg_score}</td>
+            <td style="text-align:center;">${sub.essay_score}</td>
+            <td style="text-align:center; font-weight:bold;">${sub.total_score}</td>
+            <td style="text-align:center;">${sub.is_essay_graded ? 'Final' : 'Sementara'}</td>
+          </tr>
         `;
       })
       .join('');
@@ -348,188 +519,148 @@ export default function AdminDashboard({ users, exams, submissions, schedules = 
       <!DOCTYPE html>
       <html>
       <head>
-        <title>Kartu Peserta Ujian - ${cardConfig.selectedClass === 'ALL' ? 'Semua Kelas' : cardConfig.selectedClass}</title>
+        <title>Rekap Nilai Seluruh Mapel - Admin</title>
         <style>
-          * { box-sizing: border-box; }
-          body {
-            font-family: Arial, Helvetica, sans-serif;
-            margin: 0;
-            padding: 12mm;
-            background: #fff;
-            color: #0f172a;
-          }
-          .grid {
-            display: grid;
-            grid-template-columns: repeat(2, 1fr);
-            gap: 10mm 8mm;
-          }
-          .card {
-            border: 1.5px solid #1e293b;
-            border-radius: 8px;
-            padding: 10px 12px;
-            page-break-inside: avoid;
-            break-inside: avoid;
-            background: #ffffff;
-            display: flex;
-            flex-direction: column;
-            justify-content: space-between;
-          }
-          .card-header {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            border-bottom: 2px solid #1e293b;
-            padding-bottom: 7px;
-            margin-bottom: 8px;
-          }
-          .logo {
-            width: 42px;
-            height: 42px;
-            object-fit: contain;
-            flex-shrink: 0;
-          }
-          .header-text {
-            flex: 1;
-            text-align: center;
-          }
-          .school-name {
-            font-size: 12px;
-            font-weight: 800;
-            text-transform: uppercase;
-            letter-spacing: 0.4px;
-            color: #0f172a;
-          }
-          .exam-name {
-            font-size: 10px;
-            font-weight: 700;
-            color: #334155;
-            margin-top: 1px;
-            text-transform: uppercase;
-          }
-          .card-badge {
-            display: inline-block;
-            margin-top: 3px;
-            padding: 2px 8px;
-            background: #e0e7ff;
-            color: #1e1b4b;
-            font-size: 9px;
-            font-weight: 800;
-            border-radius: 4px;
-            letter-spacing: 0.3px;
-          }
-          .card-body {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 8px;
-          }
-          .photo-box {
-            width: 21mm;
-            height: 28mm;
-            border: 1.5px dashed #475569;
-            border-radius: 4px;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            text-align: center;
-            font-size: 8px;
-            font-weight: 700;
-            color: #475569;
-            background: #f8fafc;
-            flex-shrink: 0;
-          }
-          .photo-filled {
-            width: 21mm;
-            height: 28mm;
-            border: 1px solid #334155;
-            border-radius: 4px;
-            overflow: hidden;
-            flex-shrink: 0;
-            background: #f1f5f9;
-          }
-          .photo-filled img {
-            width: 100%;
-            height: 100%;
-            object-fit: cover;
-          }
-          .info-table {
-            width: 100%;
-            border-collapse: collapse;
-            font-size: 10.5px;
-          }
-          .info-table td {
-            padding: 2px 2px;
-            vertical-align: top;
-          }
-          .lbl { width: 88px; color: #334155; }
-          .sep { width: 8px; text-align: center; }
-          .val { color: #0f172a; }
-          .cred {
-            font-family: 'Courier New', Courier, monospace;
-            font-weight: 800;
-            font-size: 11px;
-            background: #f1f5f9;
-            padding: 1px 5px;
-            border: 1px solid #cbd5e1;
-            border-radius: 3px;
-          }
-          .card-footer {
-            margin-top: 8px;
-            padding-top: 6px;
-            border-top: 1px dashed #94a3b8;
-            display: flex;
-            justify-content: space-between;
-            align-items: flex-end;
-            font-size: 9.5px;
-          }
-          .note {
-            color: #475569;
-            line-height: 1.35;
-            max-width: 52%;
-          }
-          .sign-box {
-            text-align: center;
-            min-width: 135px;
-            line-height: 1.25;
-          }
-          .sign-area {
-            height: 36px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            margin: 2px 0;
-          }
-          .sign-img {
-            max-height: 36px;
-            max-width: 110px;
-            object-fit: contain;
-          }
-          .principal-name {
-            font-weight: 700;
-            font-size: 10px;
-          }
-          .principal-nip {
-            font-size: 8.5px;
-            color: #475569;
-          }
-          @media print {
-            @page { size: A4 portrait; margin: 10mm; }
-            body { padding: 0; }
-          }
+          body { font-family: Arial, Helvetica, sans-serif; padding: 24px; color: #1e293b; }
+          .header { text-align: center; border-bottom: 3px double #1e293b; padding-bottom: 10px; margin-bottom: 16px; }
+          .header h1 { margin: 0; font-size: 18px; text-transform: uppercase; }
+          .header p { margin: 4px 0 0 0; font-size: 12px; color: #475569; }
+          table { width: 100%; border-collapse: collapse; font-size: 11px; margin-bottom: 24px; }
+          th, td { border: 1px solid #94a3b8; padding: 6px 8px; }
+          th { background: #f1f5f9; text-align: center; }
+          .footer { display: flex; justify-content: flex-end; font-size: 12px; margin-top: 20px; }
+          .sign { text-align: center; width: 220px; }
+          @media print { @page { margin: 12mm; } }
         </style>
       </head>
       <body>
-        <div class="grid">
-          ${cardsHtml}
+        <div class="header">
+          <h1>MTs Subanul Yaum</h1>
+          <p>Rekapitulasi Nilai Ujian Online (Kelas: ${gradeClassFilter} | Mapel: ${gradeSubjectFilter})</p>
         </div>
-        <script>
-          window.onload = function() {
-            setTimeout(function() {
-              window.print();
-            }, 300);
-          };
-        </script>
+        <table>
+          <thead>
+            <tr>
+              <th>No</th>
+              <th>No. Peserta</th>
+              <th>Nama Siswa</th>
+              <th>Kelas</th>
+              <th>Mata Pelajaran</th>
+              <th>Judul Ujian</th>
+              <th>Auto</th>
+              <th>Esai</th>
+              <th>Nilai</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+        <div class="footer">
+          <div class="sign">
+            <p>Panitia Ujian Madrasah,</p>
+            <br/><br/><br/>
+            <p><strong><u>Administrator Ujian</u></strong></p>
+          </div>
+        </div>
+        <script>window.onload = function() { setTimeout(function() { window.print(); }, 250); };</script>
+      </body>
+      </html>
+    `);
+    printWindow.document.close();
+  };
+
+  const handlePrintStudentReportPDF = (studentId) => {
+    const stu = users.find((u) => u.id === studentId);
+    if (!stu) return;
+
+    const studentSubs = submissions.filter((s) => s.student_id === stu.id);
+    if (studentSubs.length === 0) {
+      showToast('Siswa ini belum memiliki riwayat ujian yang dikumpulkan.', 'error');
+      return;
+    }
+
+    const printWindow = window.open('', '_blank', 'width=900,height=700');
+    if (!printWindow) {
+      showToast('Pop-up diblokir browser.', 'error');
+      return;
+    }
+
+    const avgScore = Math.round(
+      studentSubs.reduce((acc, cur) => acc + (Number(cur.total_score) || 0), 0) / studentSubs.length
+    );
+
+    const rowsHtml = studentSubs
+      .map((sub, idx) => {
+        const ex = exams.find((e) => e.id === sub.exam_id);
+        return `
+          <tr>
+            <td style="text-align:center;">${idx + 1}</td>
+            <td>${ex?.subject || '-'}</td>
+            <td>${ex?.title || '-'}</td>
+            <td style="text-align:center;">${sub.pg_score}</td>
+            <td style="text-align:center;">${sub.essay_score}</td>
+            <td style="text-align:center; font-weight:bold;">${sub.total_score}</td>
+            <td style="text-align:center;">${sub.is_essay_graded ? 'Final' : 'Sementara'}</td>
+          </tr>
+        `;
+      })
+      .join('');
+
+    printWindow.document.write(`
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <title>Rapor Nilai Ujian - ${stu.name}</title>
+        <style>
+          body { font-family: Arial, Helvetica, sans-serif; padding: 28px; color: #1e293b; }
+          .header { text-align: center; border-bottom: 3px double #1e293b; padding-bottom: 12px; margin-bottom: 20px; }
+          .header h1 { margin: 0; font-size: 18px; text-transform: uppercase; }
+          .meta { width: 100%; margin-bottom: 18px; font-size: 13px; }
+          table.grades { width: 100%; border-collapse: collapse; font-size: 12px; margin-bottom: 20px; }
+          table.grades th, table.grades td { border: 1px solid #94a3b8; padding: 8px; }
+          table.grades th { background: #f1f5f9; }
+          .footer { display: flex; justify-content: flex-end; font-size: 12px; margin-top: 30px; }
+          .sign { text-align: center; width: 220px; }
+        </style>
+      </head>
+      <body>
+        <div class="header">
+          <h1>MTs Subanul Yaum</h1>
+          <p>Laporan Hasil Evaluasi / Ujian Online Siswa</p>
+        </div>
+        <table class="meta">
+          <tr>
+            <td><strong>Nama Siswa</strong>: ${stu.name}</td>
+            <td><strong>Kelas</strong>: ${stu.class_name || '-'}</td>
+          </tr>
+          <tr>
+            <td><strong>No. Peserta / NISN</strong>: ${stu.exam_number || stu.username}</td>
+            <td><strong>Tanggal Cetak</strong>: ${new Date().toLocaleDateString('id-ID', { dateStyle: 'long' })}</td>
+          </tr>
+        </table>
+        <table class="grades">
+          <thead>
+            <tr>
+              <th>No</th>
+              <th>Mata Pelajaran</th>
+              <th>Judul Ujian</th>
+              <th>Skor Auto</th>
+              <th>Skor Esai</th>
+              <th>Nilai Akhir</th>
+              <th>Keterangan</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+        <p style="text-align:right; font-size:14px;">Rata-Rata Nilai: <strong>${avgScore}</strong></p>
+        <div class="footer">
+          <div class="sign">
+            <p>Mengetahui,<br/>Panitia Ujian Madrasah</p>
+            <br/><br/><br/>
+            <p><strong><u>Administrator Ujian</u></strong></p>
+          </div>
+        </div>
+        <script>window.onload = function() { setTimeout(function() { window.print(); }, 250); };</script>
       </body>
       </html>
     `);
@@ -538,235 +669,264 @@ export default function AdminDashboard({ users, exams, submissions, schedules = 
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <StatCard icon={<Users className="w-5 h-5 text-indigo-600" />} label="Total Siswa" value={students.length} bg="bg-indigo-50" />
-        <StatCard icon={<BookOpen className="w-5 h-5 text-emerald-600" />} label="Total Guru" value={teachers.length} bg="bg-emerald-50" />
-        <StatCard icon={<Key className="w-5 h-5 text-amber-600" />} label="Paket Ujian" value={exams.length} bg="bg-amber-50" />
-        <StatCard
-          icon={<ShieldAlert className="w-5 h-5 text-rose-600" />}
-          label="Ujian Dihentikan"
-          value={terminatedSubs.length}
-          bg="bg-rose-50"
-        />
-      </div>
-
       <div className="flex overflow-x-auto gap-2 pb-1">
-        <TabButton active={tab === 'users'} onClick={() => setTab('users')} icon={<Users className="w-4 h-4" />} label="Kelola Akun" />
-        <TabButton active={tab === 'cards'} onClick={() => setTab('cards')} icon={<CreditCard className="w-4 h-4" />} label="Cetak Kartu Peserta" />
+        <TabButton active={tab === 'users'} onClick={() => setTab('users')} icon={<Users className="w-4 h-4" />} label={`Kelola Akun (${users.length})`} />
         <TabButton active={tab === 'schedules'} onClick={() => setTab('schedules')} icon={<Calendar className="w-4 h-4" />} label="Jadwal Ujian" />
+        <TabButton active={tab === 'tokens'} onClick={() => setTab('tokens')} icon={<KeyRound className="w-4 h-4" />} label={`Token & Paket Soal (${exams.length})`} />
+        <TabButton active={tab === 'retakes'} onClick={() => setTab('retakes')} icon={<RotateCcw className="w-4 h-4" />} label="Izin Ulang Ujian" />
+        <TabButton active={tab === 'grades'} onClick={() => setTab('grades')} icon={<Award className="w-4 h-4" />} label={`Lihat Nilai (${submissions.length})`} />
         <TabButton active={tab === 'live'} onClick={() => setTab('live')} icon={<Activity className="w-4 h-4" />} label="Live Monitoring" />
-        <TabButton active={tab === 'exams'} onClick={() => setTab('exams')} icon={<Key className="w-4 h-4" />} label="Token & Paket Soal" />
         <TabButton active={tab === 'berita_acara'} onClick={() => setTab('berita_acara')} icon={<FileText className="w-4 h-4" />} label="Berita Acara & Absensi" />
-        <TabButton
-          active={tab === 'retakes'}
-          onClick={() => setTab('retakes')}
-          icon={<ShieldAlert className="w-4 h-4" />}
-          label={`Izin Ujian Ulang (${terminatedSubs.length})`}
-        />
       </div>
 
-      {/* TAB 1: KELOLA AKUN & IMPORT/EXPORT EXCEL */}
+      {/* TAB 1: KELOLA AKUN */}
       {tab === 'users' && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="space-y-6">
-            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
-              <div className="flex items-center gap-2 text-emerald-700 font-bold">
-                <FileSpreadsheet className="w-5 h-5" />
-                <h2>Import Massal Siswa (Excel)</h2>
-              </div>
-              <p className="text-xs text-slate-500 leading-relaxed">
-                Unggah data hingga 500+ siswa sekaligus menggunakan file Excel (<code>.xlsx</code>). Kolom wajib:{' '}
-                <b>username, password, nama, kelas</b>.
-              </p>
-              <div className="flex flex-col gap-2.5">
+        <div className="space-y-6">
+          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="font-bold text-slate-800 flex items-center gap-2 text-base">
+                <UserPlus className="w-5 h-5 text-indigo-600" />
+                <span>{editingUserId ? 'Edit Data Akun Pengguna' : 'Tambah Akun Pengguna Baru'}</span>
+              </h2>
+              {editingUserId && (
                 <button
-                  onClick={downloadStudentTemplate}
-                  className="w-full py-2.5 px-4 rounded-xl border border-emerald-600 text-emerald-700 hover:bg-emerald-50 text-xs font-bold flex items-center justify-center gap-2 transition"
+                  type="button"
+                  onClick={() => {
+                    setEditingUserId(null);
+                    setForm({ name: '', username: '', password: '', role: 'siswa', class_name: '', exam_number: '' });
+                  }}
+                  className="text-xs font-bold text-rose-600 hover:underline"
                 >
-                  <Download className="w-4 h-4" />
-                  <span>1. Unduh Template Excel Siswa</span>
+                  Batal Edit
                 </button>
-                <label className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition">
-                  <Upload className="w-4 h-4" />
-                  <span>2. Upload File Excel (.xlsx)</span>
-                  <input type="file" accept=".xlsx, .xls" onChange={handleExcelUserUpload} className="hidden" />
-                </label>
-              </div>
+              )}
             </div>
 
-            <form onSubmit={handleCreateUser} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
-              <div className="flex items-center gap-2 text-indigo-700 font-bold">
-                <UserPlus className="w-5 h-5" />
-                <h2>Tambah Akun Satuan</h2>
-              </div>
+            <form onSubmit={handleSaveUser} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+              <input
+                type="text"
+                required
+                placeholder="Nama Lengkap"
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                className="px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
+              />
+              <input
+                type="text"
+                required
+                placeholder="Username / NISN"
+                value={form.username}
+                onChange={(e) => setForm({ ...form, username: e.target.value })}
+                className="px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
+              />
+              <input
+                type="text"
+                required
+                placeholder="Password"
+                value={form.password}
+                onChange={(e) => setForm({ ...form, password: e.target.value })}
+                className="px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
+              />
+              <select
+                value={form.role}
+                onChange={(e) => setForm({ ...form, role: e.target.value })}
+                className="px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white font-semibold"
+              >
+                <option value="siswa">Siswa</option>
+                <option value="guru">Guru</option>
+                <option value="kepsek">Kepala Sekolah</option>
+                <option value="admin">Admin</option>
+              </select>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Peran (Role)</label>
-                <select
-                  value={newUser.role}
-                  onChange={(e) => setNewUser({ ...newUser, role: e.target.value })}
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm"
-                >
-                  <option value="siswa">Siswa</option>
-                  <option value="guru">Guru</option>
-                  <option value="admin">Admin</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Nama Lengkap</label>
-                <input
-                  type="text"
-                  required
-                  value={newUser.name}
-                  onChange={(e) => setNewUser({ ...newUser, name: e.target.value })}
-                  placeholder="Contoh: Ahmad Fauzi"
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Username / NISN</label>
+              {form.role === 'siswa' ? (
+                <>
                   <input
                     type="text"
                     required
-                    value={newUser.username}
-                    onChange={(e) => setNewUser({ ...newUser, username: e.target.value })}
-                    placeholder="1001"
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm"
+                    placeholder="Kelas (cth: VII-A)"
+                    value={form.class_name}
+                    onChange={(e) => setForm({ ...form, class_name: e.target.value })}
+                    className="px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm uppercase"
                   />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Password</label>
                   <input
                     type="text"
-                    required
-                    value={newUser.password}
-                    onChange={(e) => setNewUser({ ...newUser, password: e.target.value })}
-                    placeholder="123456"
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm"
+                    placeholder="No. Peserta Ujian"
+                    value={form.exam_number}
+                    onChange={(e) => setForm({ ...form, exam_number: e.target.value })}
+                    className="px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
                   />
-                </div>
-              </div>
-
-              {newUser.role === 'siswa' && (
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Kelas (Harus sama dengan target ujian)</label>
-                  <input
-                    type="text"
-                    required
-                    value={newUser.class_name}
-                    onChange={(e) => setNewUser({ ...newUser, class_name: e.target.value })}
-                    placeholder="Contoh: VII-A"
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm uppercase"
-                  />
+                </>
+              ) : (
+                <div className="lg:col-span-2 flex items-center text-xs text-slate-400 px-2">
+                  *Kelas & No. Peserta khusus akun Siswa
                 </div>
               )}
 
-              <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-600">
-                  {newUser.role === 'siswa'
-                    ? 'Pas Foto Siswa 3×4 (Opsional — Tampil di Kartu & Top Bar)'
-                    : 'Foto Profil Akun (Opsional — Tampil di Top Bar)'}
-                </label>
-                <div className="flex items-center gap-3">
-                  <label className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-xs font-bold text-slate-700 cursor-pointer inline-flex items-center gap-1.5 transition">
-                    <Camera className="w-4 h-4 text-indigo-600" />
-                    <span>{newUser.photo_url ? 'Ganti Foto' : 'Pilih Foto'}</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={(e) => handleNewUserPhotoUpload(e.target.files[0])}
-                      className="hidden"
-                    />
-                  </label>
-                  {newUser.photo_url && (
-                    <div className="flex items-center gap-2">
-                      <img
-                        src={newUser.photo_url}
-                        alt="Preview Foto"
-                        className={`w-10 h-10 object-cover border border-slate-300 ${
-                          newUser.role === 'siswa' ? 'rounded' : 'rounded-full'
-                        }`}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setNewUser({ ...newUser, photo_url: null })}
-                        className="text-xs font-bold text-rose-600 hover:underline"
-                      >
-                        Hapus
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
-
               <button
                 type="submit"
-                disabled={submitting}
-                className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold rounded-xl transition"
+                disabled={submittingUser}
+                className="sm:col-span-2 lg:col-span-6 bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 text-white font-bold py-2.5 px-4 rounded-xl text-sm transition inline-flex items-center justify-center gap-2"
               >
-                {submitting ? 'Menyimpan...' : 'Simpan Akun'}
+                {submittingUser && <RefreshCw className="w-4 h-4 animate-spin" />}
+                <span>
+                  {submittingUser
+                    ? 'Menyimpan Data Akun...'
+                    : editingUserId
+                    ? 'Simpan Perubahan Akun'
+                    : 'Simpan Akun Baru'}
+                </span>
               </button>
             </form>
           </div>
 
-          <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
-            <div className="p-4 border-b border-slate-200 space-y-3">
-              <div className="flex flex-col sm:flex-row gap-2.5 justify-between">
-                <div className="relative flex-1">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-                  <input
-                    type="text"
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                    placeholder="Cari nama, username, atau kelas..."
-                    className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-sm"
-                  />
-                </div>
-                <select
-                  value={roleFilter}
-                  onChange={(e) => setRoleFilter(e.target.value)}
-                  className="px-3 py-2 rounded-xl border border-slate-300 text-sm font-semibold text-slate-700 bg-white"
-                >
-                  <option value="all">Semua Data ({users.length})</option>
-                  <option value="guru">Khusus Guru ({teachers.length})</option>
-                  <option value="siswa">Semua Siswa ({students.length})</option>
-                  <option value="admin">Khusus Admin ({users.filter((u) => u.role === 'admin').length})</option>
-                  {uniqueClasses.length > 0 && (
-                    <optgroup label="Siswa Per Kelas">
-                      {uniqueClasses.map((cls) => (
-                        <option key={cls} value={`CLASS:${cls}`}>
-                          Kelas {cls} ({students.filter((s) => s.class_name === cls).length} Siswa)
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
-                </select>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between gap-3">
+              <div>
+                <h3 className="font-bold text-slate-800 text-sm flex items-center gap-2">
+                  <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
+                  <span>Import Massal Akun via Excel (.xlsx)</span>
+                </h3>
+                <p className="text-xs text-slate-500 mt-1">
+                  Kolom template: <b>no_peserta_ujian</b>, <b>nama</b>, <b>username</b>, <b>password</b>, <b>role</b> (siswa/guru/kepsek/admin), dan <b>kelas</b>.
+                </p>
               </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 px-3.5 py-2.5 rounded-xl border border-slate-200">
-                <span className="text-xs text-slate-600">
-                  Menampilkan <b className="text-slate-900">{filteredUsers.length}</b> akun sesuai kategori terpilih
-                </span>
+              <div className="flex flex-wrap gap-2">
                 <button
-                  onClick={handleExportUsersExcel}
-                  className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg inline-flex items-center gap-1.5 shadow-sm transition"
+                  type="button"
+                  onClick={downloadExcelTemplate}
+                  className="px-3.5 py-2 rounded-xl border border-emerald-600 text-emerald-700 hover:bg-emerald-50 text-xs font-bold flex items-center gap-1.5"
                 >
-                  <FileSpreadsheet className="w-4 h-4" />
-                  <span>Download Excel Kategori Ini</span>
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Template Excel</span>
                 </button>
+                <label
+                  className={`px-3.5 py-2 rounded-xl text-white text-xs font-bold flex items-center gap-1.5 transition ${
+                    uploadingExcel
+                      ? 'bg-emerald-400 cursor-wait'
+                      : 'bg-emerald-600 hover:bg-emerald-700 cursor-pointer'
+                  }`}
+                >
+                  {uploadingExcel ? (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="w-3.5 h-3.5" />
+                  )}
+                  <span>{uploadingExcel ? 'Mengupload & Memproses...' : 'Upload File Excel'}</span>
+                  <input
+                    type="file"
+                    accept=".xlsx, .xls"
+                    disabled={uploadingExcel}
+                    onChange={handleExcelUpload}
+                    className="hidden"
+                  />
+                </label>
               </div>
             </div>
 
-            <div className="overflow-x-auto max-h-[540px]">
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between gap-3">
+              <div>
+                <h3 className="font-bold text-slate-800 text-sm flex items-center gap-2">
+                  <Camera className="w-4 h-4 text-indigo-600" />
+                  <span>Upload Massal Pas Foto Siswa / Guru</span>
+                </h3>
+                <p className="text-xs text-slate-500 mt-1">
+                  Beri nama file foto sesuai <b>username</b> atau <b>no_peserta_ujian</b> (misal: <code>0091234561.jpg</code>), lalu pilih banyak file sekaligus.
+                </p>
+              </div>
+              <div>
+                <label
+                  className={`px-4 py-2 rounded-xl text-white text-xs font-bold inline-flex items-center gap-1.5 transition ${
+                    uploadingPhotos
+                      ? 'bg-indigo-400 cursor-wait'
+                      : 'bg-indigo-600 hover:bg-indigo-700 cursor-pointer'
+                  }`}
+                >
+                  {uploadingPhotos ? (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Camera className="w-3.5 h-3.5" />
+                  )}
+                  <span>{uploadingPhotos ? 'Mengompresi & Mengupload Foto...' : 'Pilih Banyak File Foto'}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    disabled={uploadingPhotos}
+                    onChange={handleBulkPhotoUpload}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+            </div>
+          </div>
+
+          {/* Filter & Cetak Kartu Ujian */}
+          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={roleFilter}
+                onChange={(e) => setRoleFilter(e.target.value)}
+                className="px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 bg-white"
+              >
+                <option value="ALL">Semua Role ({users.length})</option>
+                <option value="siswa">Siswa</option>
+                <option value="guru">Guru</option>
+                <option value="kepsek">Kepala Sekolah</option>
+                <option value="admin">Admin</option>
+              </select>
+
+              <select
+                value={classFilter}
+                onChange={(e) => setClassFilter(e.target.value)}
+                className="px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 bg-white"
+              >
+                <option value="ALL">Semua Kelas</option>
+                {availableClasses.map((cls) => (
+                  <option key={cls} value={cls}>
+                    Kelas {cls}
+                  </option>
+                ))}
+              </select>
+
+              <input
+                type="text"
+                value={searchUser}
+                onChange={(e) => setSearchUser(e.target.value)}
+                placeholder="Cari nama / NISN / no. peserta..."
+                className="px-3 py-2 rounded-xl border border-slate-300 text-xs w-52"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                const targetStudents = filteredUsers.filter((u) => u.role === 'siswa');
+                if (targetStudents.length === 0) {
+                  showToast('Tidak ada akun siswa pada filter saat ini untuk dicetak kartunya.', 'error');
+                  return;
+                }
+                setExamCardModal({
+                  students: targetStudents,
+                  title: classFilter !== 'ALL' ? `Kelas ${classFilter}` : 'Semua Kelas Terfilter',
+                });
+              }}
+              className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-extrabold rounded-xl inline-flex items-center gap-1.5 shadow-sm"
+            >
+              <CreditCard className="w-4 h-4" />
+              <span>Cetak Kartu Ujian ({filteredUsers.filter((u) => u.role === 'siswa').length} Siswa)</span>
+            </button>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
-                <thead className="bg-slate-50 text-slate-600 text-xs uppercase sticky top-0 z-10">
+                <thead className="bg-slate-50 text-slate-600 text-xs uppercase">
                   <tr>
-                    <th className="px-4 py-3">Nama & Foto</th>
-                    <th className="px-4 py-3">Username / Pass</th>
-                    <th className="px-4 py-3">Role / Kelas</th>
+                    <th className="px-4 py-3">Nama & No. Peserta</th>
+                    <th className="px-4 py-3">Username</th>
+                    <th className="px-4 py-3">Password</th>
+                    <th className="px-4 py-3">Role</th>
+                    <th className="px-4 py-3">Kelas</th>
                     <th className="px-4 py-3 text-right">Aksi</th>
                   </tr>
                 </thead>
@@ -776,75 +936,81 @@ export default function AdminDashboard({ users, exams, submissions, schedules = 
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2.5">
                           {u.photo_url ? (
-                            <img
-                              src={u.photo_url}
-                              alt={u.name}
-                              className={`object-cover border border-slate-300 shrink-0 ${
-                                u.role === 'siswa' ? 'w-7 h-9 rounded' : 'w-8 h-8 rounded-full'
-                              }`}
-                            />
+                            <img src={u.photo_url} alt={u.name} className="w-8 h-8 rounded-full object-cover border" />
                           ) : (
-                            <div
-                              className={`border border-dashed border-slate-300 bg-slate-50 flex items-center justify-center text-[9px] font-bold text-slate-400 shrink-0 uppercase ${
-                                u.role === 'siswa' ? 'w-7 h-9 rounded' : 'w-8 h-8 rounded-full'
-                              }`}
-                            >
-                              {u.role === 'siswa' ? '3×4' : u.name?.charAt(0)}
+                            <div className="w-8 h-8 rounded-full bg-indigo-100 text-indigo-700 font-bold text-xs flex items-center justify-center">
+                              {u.name?.charAt(0)}
                             </div>
                           )}
-                          <span className="font-medium text-slate-800">{u.name}</span>
+                          <div>
+                            <p className="font-bold text-slate-800">{u.name}</p>
+                            {u.role === 'siswa' && (
+                              <p className="text-[11px] font-mono text-indigo-600">
+                                No. Peserta: {u.exam_number || '-'}
+                              </p>
+                            )}
+                          </div>
                         </div>
                       </td>
-                      <td className="px-4 py-3 text-xs font-mono">
-                        <span className="font-bold text-indigo-700">{u.username}</span> /{' '}
-                        <span className="text-slate-500">{u.password}</span>
-                      </td>
+                      <td className="px-4 py-3 font-mono text-xs">{u.username}</td>
+                      <td className="px-4 py-3 font-mono text-xs text-slate-500">{u.password}</td>
                       <td className="px-4 py-3">
                         <span
-                          className={`px-2 py-0.5 rounded-full text-[11px] font-bold uppercase ${
+                          className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase ${
                             u.role === 'admin'
+                              ? 'bg-rose-100 text-rose-700'
+                              : u.role === 'kepsek'
                               ? 'bg-purple-100 text-purple-700'
                               : u.role === 'guru'
-                              ? 'bg-emerald-100 text-emerald-700'
-                              : 'bg-blue-100 text-blue-700'
+                              ? 'bg-amber-100 text-amber-800'
+                              : 'bg-indigo-100 text-indigo-700'
                           }`}
                         >
-                          {u.role}
+                          {u.role === 'kepsek' ? 'Kepala Sekolah' : u.role}
                         </span>
-                        {u.class_name && <span className="ml-1.5 text-xs font-semibold text-slate-600">{u.class_name}</span>}
                       </td>
+                      <td className="px-4 py-3 text-xs font-bold">{u.class_name || '-'}</td>
                       <td className="px-4 py-3 text-right">
-                        <div className="inline-flex items-center justify-end gap-1">
-                          <label
-                            title={u.photo_url ? 'Ganti Foto Profil' : 'Upload Foto Profil'}
-                            className="px-2 py-1 text-[11px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-lg cursor-pointer inline-flex items-center gap-1 transition"
-                          >
-                            <Camera className="w-3.5 h-3.5" />
-                            <span>{u.photo_url ? 'Ganti' : '+ Foto'}</span>
-                            <input
-                              type="file"
-                              accept="image/*"
-                              onChange={(e) => handleQuickUserPhotoUpdate(u.id, u.name, e.target.files[0])}
-                              className="hidden"
-                            />
-                          </label>
-                          {u.username !== 'admin' && (
+                        <div className="inline-flex items-center gap-1">
+                          {u.role === 'siswa' && (
                             <button
-                              onClick={() => handleDeleteUser(u.id, u.name)}
-                              className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg transition"
-                              title="Hapus Akun"
+                              type="button"
+                              onClick={() => setExamCardModal({ students: [u], title: u.name })}
+                              title="Cetak Kartu Ujian Siswa Ini"
+                              className="p-1.5 text-amber-700 hover:bg-amber-50 rounded-lg"
                             >
-                              <Trash2 className="w-4 h-4" />
+                              <CreditCard className="w-4 h-4" />
                             </button>
                           )}
+                          <button
+                            type="button"
+                            onClick={() => handleEditUserClick(u)}
+                            title="Edit Akun"
+                            className="p-1.5 text-indigo-600 hover:bg-indigo-50 rounded-lg"
+                          >
+                            <Edit3 className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deletingUserId === u.id}
+                            onClick={() => handleDeleteUser(u.id, u.name)}
+                            title="Hapus Akun"
+                            className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg disabled:opacity-50"
+                          >
+                            {deletingUserId === u.id ? (
+                              <RefreshCw className="w-4 h-4 animate-spin" />
+                            ) : (
+                              <Trash2 className="w-4 h-4" />
+                            )}
+                          </button>
                         </div>
                       </td>
                     </tr>
                   ))}
                   {filteredUsers.length === 0 && (
                     <tr>
-                      <td colSpan="4" className="text-center py-8 text-slate-400 text-sm">
-                        Tidak ada data pengguna ditemukan.
+                      <td colSpan="6" className="text-center py-8 text-slate-400">
+                        Tidak ada akun yang cocok dengan filter.
                       </td>
                     </tr>
                   )}
@@ -855,262 +1021,556 @@ export default function AdminDashboard({ users, exams, submissions, schedules = 
         </div>
       )}
 
-      {/* TAB 2: CETAK KARTU PESERTA UJIAN */}
-      {tab === 'cards' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-5 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
-            <div className="flex items-center gap-2 text-indigo-700 font-bold border-b border-slate-100 pb-3">
-              <CreditCard className="w-5 h-5" />
-              <h2>Pengaturan Kartu Peserta Ujian</h2>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Pilih Target Peserta</label>
-              <select
-                value={cardConfig.selectedClass}
-                onChange={(e) => setCardConfig({ ...cardConfig, selectedClass: e.target.value })}
-                className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-bold text-slate-700"
-              >
-                <option value="ALL">Semua Siswa ({students.length} Peserta)</option>
-                {uniqueClasses.map((cls) => (
-                  <option key={cls} value={cls}>
-                    Kelas {cls} ({students.filter((s) => s.class_name === cls).length} Peserta)
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Nama Sekolah / Madrasah</label>
-              <input
-                type="text"
-                value={cardConfig.schoolName}
-                onChange={(e) => setCardConfig({ ...cardConfig, schoolName: e.target.value })}
-                placeholder="MTs SUBANUL YAUM"
-                className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm"
-              />
-            </div>
-
+      {/* TAB 2: JADWAL UJIAN */}
+      {tab === 'schedules' && (
+        <div className="space-y-6">
+          <form onSubmit={handleSaveSchedule} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+            <h2 className="font-bold text-slate-800 text-base">Tambah Jadwal Pelaksanaan Ujian</h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Nama Ujian</label>
-                <input
-                  type="text"
-                  value={cardConfig.examTitle}
-                  onChange={(e) => setCardConfig({ ...cardConfig, examTitle: e.target.value })}
-                  placeholder="PAS Ganjil 2026"
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm"
-                />
-              </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">Tanggal Ujian</label>
                 <input
-                  type="text"
-                  value={cardConfig.examDate}
-                  onChange={(e) => setCardConfig({ ...cardConfig, examDate: e.target.value })}
-                  placeholder="16 - 21 November 2026"
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Nama Kepala Sekolah</label>
-                <input
-                  type="text"
-                  value={cardConfig.principalName}
-                  onChange={(e) => setCardConfig({ ...cardConfig, principalName: e.target.value })}
-                  placeholder="H. Ahmad Fauzi, S.Pd.I"
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm"
+                  type="date"
+                  required
+                  value={scheduleDate}
+                  onChange={(e) => setScheduleDate(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">NIP / NUPTK (Opsional)</label>
-                <input
-                  type="text"
-                  value={cardConfig.principalNip}
-                  onChange={(e) => setCardConfig({ ...cardConfig, principalNip: e.target.value })}
-                  placeholder="197801012005011002"
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm"
-                />
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Jumlah Sesi Per Hari</label>
+                <select
+                  value={sessionsPerDay}
+                  onChange={(e) => handleSessionsCountChange(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white font-semibold"
+                >
+                  {[1, 2, 3, 4].map((n) => (
+                    <option key={n} value={n}>
+                      {n} Sesi
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 
-            <div className="space-y-2">
-              <label className="block text-xs font-semibold text-slate-600">
-                Upload Tanda Tangan Kepala Sekolah (Disarankan PNG transparan / latar putih)
-              </label>
-              <div className="flex items-center gap-3">
-                <label className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-xs font-bold text-slate-700 cursor-pointer inline-flex items-center gap-1.5 transition">
-                  <ImageIcon className="w-4 h-4 text-indigo-600" />
-                  <span>{cardConfig.signatureImg ? 'Ganti Gambar TTD' : 'Pilih Gambar TTD'}</span>
+            <div className="space-y-3">
+              {scheduleSlots.map((slot, idx) => (
+                <div key={idx} className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-6 gap-2.5 items-center">
+                  <div className="font-bold text-xs text-indigo-700">Sesi {idx + 1}</div>
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="time"
+                      required
+                      value={slot.start_time}
+                      onChange={(e) => updateSlot(idx, 'start_time', e.target.value)}
+                      className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+                    />
+                    <span className="text-xs">-</span>
+                    <input
+                      type="time"
+                      required
+                      value={slot.end_time}
+                      onChange={(e) => updateSlot(idx, 'end_time', e.target.value)}
+                      className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+                    />
+                  </div>
                   <input
-                    type="file"
-                    accept="image/*"
-                    onChange={(e) => handleSignatureUpload(e.target.files[0])}
-                    className="hidden"
+                    type="text"
+                    required
+                    placeholder="Mata Pelajaran"
+                    value={slot.subject}
+                    onChange={(e) => updateSlot(idx, 'subject', e.target.value)}
+                    className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
                   />
-                </label>
-                {cardConfig.signatureImg && (
-                  <button
-                    type="button"
-                    onClick={() => setCardConfig({ ...cardConfig, signatureImg: null })}
-                    className="text-xs font-bold text-rose-600 hover:underline"
+                  <input
+                    type="text"
+                    required
+                    placeholder="Kelas (cth: VII-A)"
+                    value={slot.class_name}
+                    onChange={(e) => updateSlot(idx, 'class_name', e.target.value)}
+                    className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs bg-white uppercase"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Ruang Ujian"
+                    value={slot.room}
+                    onChange={(e) => updateSlot(idx, 'room', e.target.value)}
+                    className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+                  />
+                  <select
+                    value={slot.proctor_name}
+                    onChange={(e) => updateSlot(idx, 'proctor_name', e.target.value)}
+                    className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
                   >
-                    Hapus TTD
-                  </button>
-                )}
-              </div>
-              {cardConfig.signatureImg && (
-                <div className="p-2 bg-slate-50 border border-slate-200 rounded-xl inline-block">
-                  <img src={cardConfig.signatureImg} alt="Preview TTD" className="h-12 object-contain" />
+                    <option value="">-- Pilih Pengawas --</option>
+                    {users
+                      .filter((u) => u.role === 'guru')
+                      .map((g) => (
+                        <option key={g.id} value={g.name}>
+                          {g.name}
+                        </option>
+                      ))}
+                  </select>
                 </div>
-              )}
+              ))}
             </div>
 
             <button
-              type="button"
-              onClick={handlePrintParticipantCards}
-              className="w-full py-3.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold rounded-xl shadow-lg shadow-indigo-200 flex items-center justify-center gap-2 transition"
+              type="submit"
+              disabled={savingSchedule}
+              className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 text-white text-xs font-bold rounded-xl inline-flex items-center gap-2"
             >
-              <Printer className="w-4 h-4" />
-              <span>Print / Simpan PDF ({cardTargetStudents.length} Kartu)</span>
+              {savingSchedule && <RefreshCw className="w-4 h-4 animate-spin" />}
+              <span>{savingSchedule ? 'Menyimpan Jadwal...' : 'Simpan Jadwal Ujian'}</span>
             </button>
-          </div>
+          </form>
 
-          <div className="lg:col-span-7 space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="font-bold text-slate-800 text-sm">
-                Pratinjau Desain Kartu Peserta ({cardTargetStudents.length} Siswa Siap Cetak)
-              </h3>
-              <span className="text-xs text-slate-500">Format Cetak: A4 (2 Kartu / Baris)</span>
-            </div>
-
-            {cardTargetStudents.length > 0 ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-h-[600px] overflow-y-auto p-1">
-                {cardTargetStudents.slice(0, 6).map((stu, idx) => (
-                  <div
-                    key={stu.id}
-                    className="bg-white border-2 border-slate-800 rounded-xl p-3.5 shadow-sm flex flex-col justify-between text-xs"
+          <div className="space-y-3">
+            {schedules.map((sch) => (
+              <div key={sch.id} className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div className="bg-slate-800 text-white px-5 py-3 flex items-center justify-between">
+                  <span className="font-bold text-sm">
+                    {new Date(`${sch.exam_date}T00:00:00`).toLocaleDateString('id-ID', {
+                      weekday: 'long',
+                      day: 'numeric',
+                      month: 'long',
+                      year: 'numeric',
+                    })}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={deletingScheduleId === sch.id}
+                    onClick={() => handleDeleteSchedule(sch.id)}
+                    className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 rounded-lg text-xs font-bold inline-flex items-center gap-1 disabled:opacity-50"
                   >
-                    <div className="flex items-center gap-2.5 border-b-2 border-slate-800 pb-2 mb-2.5">
-                      <img src="/logo.png" alt="Logo" className="w-10 h-10 object-contain shrink-0" />
-                      <div className="flex-1 text-center">
-                        <p className="font-extrabold text-xs uppercase text-slate-900 leading-tight">
-                          {cardConfig.schoolName || 'MTs SUBANUL YAUM'}
-                        </p>
-                        <p className="font-bold text-[10px] uppercase text-slate-600 mt-0.5">
-                          {cardConfig.examTitle || 'KARTU PESERTA UJIAN'}
-                        </p>
-                        <span className="inline-block mt-1 px-2 py-0.5 bg-indigo-100 text-indigo-950 font-extrabold text-[9px] rounded">
-                          KARTU PESERTA • NO. {String(idx + 1).padStart(4, '0')}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-2">
-                      <table className="w-full text-[11px]">
-                        <tbody>
-                          <tr>
-                            <td className="py-0.5 text-slate-500 w-24">Nama Peserta</td>
-                            <td className="py-0.5 w-3 text-center">:</td>
-                            <td className="py-0.5 font-bold text-slate-900">{stu.name}</td>
-                          </tr>
-                          <tr>
-                            <td className="py-0.5 text-slate-500">Kelas</td>
-                            <td className="py-0.5 text-center">:</td>
-                            <td className="py-0.5 font-semibold text-slate-800">{stu.class_name || '-'}</td>
-                          </tr>
-                          <tr>
-                            <td className="py-0.5 text-slate-500">Tanggal Ujian</td>
-                            <td className="py-0.5 text-center">:</td>
-                            <td className="py-0.5 text-slate-800">{cardConfig.examDate || '-'}</td>
-                          </tr>
-                          <tr>
-                            <td className="py-0.5 text-slate-500">NISN / User</td>
-                            <td className="py-0.5 text-center">:</td>
-                            <td className="py-0.5">
-                              <span className="font-mono font-bold bg-slate-100 border border-slate-300 px-1.5 py-0.5 rounded text-slate-900">
-                                {stu.username}
-                              </span>
-                            </td>
-                          </tr>
-                          <tr>
-                            <td className="py-0.5 text-slate-500">Password</td>
-                            <td className="py-0.5 text-center">:</td>
-                            <td className="py-0.5">
-                              <span className="font-mono font-bold bg-slate-100 border border-slate-300 px-1.5 py-0.5 rounded text-slate-900">
-                                {stu.password}
-                              </span>
-                            </td>
-                          </tr>
-                        </tbody>
-                      </table>
-
-                      {stu.photo_url ? (
-                        <div className="w-16 h-20 border border-slate-400 rounded-md overflow-hidden bg-slate-100 shrink-0">
-                          <img src={stu.photo_url} alt={stu.name} className="w-full h-full object-cover" />
-                        </div>
-                      ) : (
-                        <div className="w-16 h-20 border-2 border-dashed border-slate-400 rounded-md bg-slate-50 flex flex-col items-center justify-center text-center text-[9px] font-bold text-slate-500 shrink-0">
-                          <span>FOTO</span>
-                          <span>3 × 4</span>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="mt-2.5 pt-2 border-t border-dashed border-slate-400 flex items-end justify-between text-[9.5px]">
-                      <div className="text-slate-500 leading-snug max-w-[50%]">
-                        <b className="text-slate-700">Catatan:</b>
-                        <br />• Wajib dibawa saat ujian.
-                        <br />• Jaga kerahasiaan akun.
-                      </div>
-                      <div className="text-center min-w-[120px]">
-                        <p className="text-slate-700">Kepala Sekolah,</p>
-                        <div className="h-9 flex items-center justify-center my-0.5">
-                          {cardConfig.signatureImg && (
-                            <img src={cardConfig.signatureImg} alt="TTD" className="max-h-9 object-contain" />
-                          )}
-                        </div>
-                        <p className="font-bold underline text-slate-900">
-                          {cardConfig.principalName || '................................'}
-                        </p>
-                        {cardConfig.principalNip && (
-                          <p className="text-[8.5px] text-slate-500">NIP. {cardConfig.principalNip}</p>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                ))}
+                    {deletingScheduleId === sch.id ? (
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Trash2 className="w-3.5 h-3.5" />
+                    )}
+                    <span>{deletingScheduleId === sch.id ? 'Menghapus...' : 'Hapus'}</span>
+                  </button>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 text-slate-600 uppercase border-b">
+                      <tr>
+                        <th className="px-4 py-2">Sesi & Waktu</th>
+                        <th className="px-4 py-2">Mata Pelajaran</th>
+                        <th className="px-4 py-2">Kelas</th>
+                        <th className="px-4 py-2">Ruang</th>
+                        <th className="px-4 py-2">Pengawas</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {(sch.slots || []).map((sl, i) => (
+                        <tr key={i}>
+                          <td className="px-4 py-2.5 font-bold text-indigo-700">
+                            Sesi {sl.session || i + 1} ({sl.start_time} - {sl.end_time})
+                          </td>
+                          <td className="px-4 py-2.5 font-semibold">{sl.subject}</td>
+                          <td className="px-4 py-2.5">{sl.class_name}</td>
+                          <td className="px-4 py-2.5">{sl.room || '-'}</td>
+                          <td className="px-4 py-2.5">{sl.proctor_name || '-'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
-            ) : (
-              <div className="bg-white p-10 rounded-2xl border border-dashed border-slate-300 text-center text-slate-400 text-sm">
-                Belum ada data siswa untuk dicetak kartunya. Silakan upload atau tambahkan akun siswa di tab Kelola Akun.
-              </div>
-            )}
-            {cardTargetStudents.length > 6 && (
-              <p className="text-xs text-slate-500 text-center">
-                Menampilkan 6 contoh pratinjau pertama. Klik tombol <b>Print / Simpan PDF</b> untuk mencetak seluruh{' '}
-                <b>{cardTargetStudents.length} kartu peserta</b>.
-              </p>
-            )}
+            ))}
           </div>
         </div>
       )}
 
-      {/* TAB 3: PENJADWALAN UJIAN & CETAK PDF JADWAL + TOKEN */}
-      {tab === 'schedules' && (
-        <AdminScheduleManager
-          exams={exams}
-          users={users}
-          schedules={schedules}
-          refreshData={refreshData}
-          showToast={showToast}
-        />
+      {/* TAB 3: TOKEN & PAKET SOAL */}
+      {tab === 'tokens' && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {exams.map((ex) => {
+            const teacher = users.find((u) => u.id === ex.teacher_id);
+            return (
+              <div key={ex.id} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-start justify-between gap-3">
+                <div>
+                  <span className="px-2.5 py-0.5 bg-indigo-50 text-indigo-700 font-bold text-xs rounded-lg">
+                    Kelas {ex.target_class} • {ex.subject}
+                  </span>
+                  <h3 className="font-bold text-slate-800 text-base mt-1.5">{ex.title}</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Guru: {teacher?.name || '-'} • {ex.duration_minutes} Menit • {ex.questions?.length || 0} Soal
+                  </p>
+                </div>
+                <div className="flex flex-col items-end gap-2 shrink-0">
+                  <span className="px-3 py-1 bg-amber-100 text-amber-950 font-mono font-extrabold rounded-lg text-sm">
+                    {ex.token}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setCloningExam(ex)}
+                      className="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white rounded-lg text-xs font-bold inline-flex items-center gap-1"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Duplikat</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deletingExamId === ex.id}
+                      onClick={() => handleDeleteExam(ex)}
+                      className="px-2.5 py-1 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white rounded-lg text-xs font-bold inline-flex items-center gap-1 disabled:opacity-50"
+                    >
+                      {deletingExamId === ex.id ? (
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Trash2 className="w-3.5 h-3.5" />
+                      )}
+                      <span>{deletingExamId === ex.id ? 'Menghapus...' : 'Hapus'}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
       )}
 
-      {/* TAB 4: LIVE MONITORING & TAMBAHAN WAKTU */}
+      {/* TAB 4: IZIN ULANG UJIAN (DENGAN DROPDOWN MAPEL) */}
+      {tab === 'retakes' && (
+        <div className="space-y-4">
+          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[11px] font-bold text-slate-500 mb-1">Filter Mata Pelajaran Ujian</label>
+              <select
+                value={retakeSubjectFilter}
+                onChange={(e) => setRetakeSubjectFilter(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 bg-white"
+              >
+                <option value="ALL">Semua Mata Pelajaran ({submissions.length})</option>
+                {availableSubjects.map((subj) => (
+                  <option key={subj} value={subj}>
+                    {subj}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-500 mb-1">Filter Kelas Siswa</label>
+              <select
+                value={retakeClassFilter}
+                onChange={(e) => setRetakeClassFilter(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 bg-white"
+              >
+                <option value="ALL">Semua Kelas</option>
+                {availableClasses.map((cls) => (
+                  <option key={cls} value={cls}>
+                    Kelas {cls}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-slate-50 text-slate-600 text-xs uppercase">
+                  <tr>
+                    <th className="px-4 py-3">Siswa & Kelas</th>
+                    <th className="px-4 py-3">Mata Pelajaran & Paket</th>
+                    <th className="px-4 py-3">Nilai</th>
+                    <th className="px-4 py-3">Status Ujian</th>
+                    <th className="px-4 py-3 text-right">Izin Ulang / Reset</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredRetakeSubmissions.map((sub) => {
+                    const stu = users.find((u) => u.id === sub.student_id);
+                    const ex = exams.find((e) => e.id === sub.exam_id);
+                    return (
+                      <tr key={sub.id} className="hover:bg-slate-50">
+                        <td className="px-4 py-3">
+                          <p className="font-bold text-slate-800">{stu?.name || '-'}</p>
+                          <p className="text-xs text-slate-500">
+                            {stu?.class_name || '-'} {stu?.exam_number ? `• No. ${stu.exam_number}` : ''}
+                          </p>
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className="text-[11px] font-bold text-indigo-600 uppercase block">{ex?.subject || '-'}</span>
+                          <span className="text-xs text-slate-700">{ex?.title || '-'}</span>
+                        </td>
+                        <td className="px-4 py-3 font-extrabold text-indigo-700">{sub.total_score}</td>
+                        <td className="px-4 py-3">
+                          {sub.status === 'terminated' ? (
+                            <span className="px-2 py-0.5 bg-rose-100 text-rose-700 rounded-full text-[11px] font-bold">
+                              Dihentikan ({sub.violations?.length || 3}x)
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 bg-emerald-100 text-emerald-700 rounded-full text-[11px] font-bold">
+                              Selesai
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={togglingRetakeId === sub.id}
+                              onClick={() => handleToggleRetake(sub)}
+                              className={`px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition ${
+                                sub.allow_retake
+                                  ? 'bg-emerald-600 text-white'
+                                  : 'bg-amber-100 hover:bg-amber-200 text-amber-900'
+                              }`}
+                            >
+                              {togglingRetakeId === sub.id ? (
+                                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <RotateCcw className="w-3.5 h-3.5" />
+                              )}
+                              <span>
+                                {togglingRetakeId === sub.id
+                                  ? 'Memproses...'
+                                  : sub.allow_retake
+                                  ? 'Izin Aktif ✓'
+                                  : 'Izinkan Ulang'}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={deletingSubId === sub.id}
+                              onClick={() => handleDeleteSubmission(sub.id, stu?.name || 'Siswa')}
+                              className="p-1.5 bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white rounded-lg"
+                              title="Hapus Riwayat Nilai"
+                            >
+                              {deletingSubId === sub.id ? (
+                                <RefreshCw className="w-4 h-4 animate-spin" />
+                              ) : (
+                                <Trash2 className="w-4 h-4" />
+                              )}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {filteredRetakeSubmissions.length === 0 && (
+                    <tr>
+                      <td colSpan="5" className="text-center py-8 text-slate-400">
+                        Tidak ada data ujian pada filter mata pelajaran/kelas ini.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 5: LIHAT NILAI SELURUH MAPEL & PRINT PDF */}
+      {tab === 'grades' && (
+        <div className="space-y-4">
+          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-bold text-slate-800 text-sm">Lihat Nilai Seluruh Mata Pelajaran</h2>
+                <p className="text-xs text-slate-500">Filter berdasarkan kelas, mata pelajaran, atau judul paket ujian.</p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={handlePrintRecapPDF}
+                  className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl inline-flex items-center gap-1.5"
+                >
+                  <Printer className="w-4 h-4" />
+                  <span>Cetak PDF Rekap</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={exportAllGradesToExcel}
+                  className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl inline-flex items-center gap-1.5"
+                >
+                  <FileSpreadsheet className="w-4 h-4" />
+                  <span>Download Excel ({filteredGradeSubmissions.length})</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">Filter Kelas</label>
+                <select
+                  value={gradeClassFilter}
+                  onChange={(e) => setGradeClassFilter(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 bg-white"
+                >
+                  <option value="ALL">Semua Kelas</option>
+                  {availableClasses.map((cls) => (
+                    <option key={cls} value={cls}>
+                      Kelas {cls}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">Filter Mata Pelajaran</label>
+                <select
+                  value={gradeSubjectFilter}
+                  onChange={(e) => setGradeSubjectFilter(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 bg-white"
+                >
+                  <option value="ALL">Semua Mata Pelajaran</option>
+                  {availableSubjects.map((subj) => (
+                    <option key={subj} value={subj}>
+                      {subj}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">Filter Paket Ujian</label>
+                <select
+                  value={gradeExamFilter}
+                  onChange={(e) => setGradeExamFilter(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 bg-white"
+                >
+                  <option value="ALL">Semua Paket Ujian</option>
+                  {exams.map((ex) => (
+                    <option key={ex.id} value={ex.id}>
+                      {ex.title} ({ex.target_class})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-indigo-50/70 border border-indigo-200 p-4 rounded-2xl flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div>
+              <h3 className="font-bold text-indigo-950 text-sm flex items-center gap-1.5">
+                <Printer className="w-4 h-4 text-indigo-600" />
+                <span>Cetak Rapor Nilai Per Siswa (PDF)</span>
+              </h3>
+              <p className="text-xs text-indigo-700 mt-0.5">Cetak lembar rapor nilai seluruh mata pelajaran milik satu siswa.</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={reportClassFilter}
+                onChange={(e) => {
+                  setReportClassFilter(e.target.value);
+                  setReportStudentId('');
+                }}
+                className="px-3 py-2 rounded-xl border border-indigo-300 bg-white text-xs font-bold text-slate-700"
+              >
+                <option value="">-- Pilih Kelas --</option>
+                {availableClasses.map((cls) => (
+                  <option key={cls} value={cls}>
+                    Kelas {cls}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={reportStudentId}
+                onChange={(e) => setReportStudentId(e.target.value)}
+                className="px-3 py-2 rounded-xl border border-indigo-300 bg-white text-xs font-bold text-slate-700 min-w-[180px]"
+              >
+                <option value="">-- Pilih Nama Siswa --</option>
+                {users
+                  .filter((u) => u.role === 'siswa' && (!reportClassFilter || u.class_name === reportClassFilter))
+                  .sort((a, b) => a.name.localeCompare(b.name))
+                  .map((stu) => (
+                    <option key={stu.id} value={stu.id}>
+                      {stu.name} ({stu.class_name})
+                    </option>
+                  ))}
+              </select>
+
+              <button
+                type="button"
+                disabled={!reportStudentId}
+                onClick={() => handlePrintStudentReportPDF(reportStudentId)}
+                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 text-white text-xs font-bold rounded-xl inline-flex items-center gap-1.5"
+              >
+                <Printer className="w-4 h-4" />
+                <span>Cetak PDF Siswa</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-slate-50 text-slate-600 text-xs uppercase">
+                  <tr>
+                    <th className="px-4 py-3">Siswa & No. Peserta</th>
+                    <th className="px-4 py-3">Kelas</th>
+                    <th className="px-4 py-3">Mata Pelajaran & Ujian</th>
+                    <th className="px-4 py-3">Skor Auto / Esai</th>
+                    <th className="px-4 py-3">Nilai Akhir</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3 text-right">PDF</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredGradeSubmissions.map((sub) => {
+                    const stu = users.find((u) => u.id === sub.student_id);
+                    const ex = exams.find((e) => e.id === sub.exam_id);
+                    return (
+                      <tr key={sub.id} className="hover:bg-slate-50">
+                        <td className="px-4 py-3.5">
+                          <p className="font-bold text-slate-800">{stu?.name || '-'}</p>
+                          <p className="text-[11px] text-slate-500">No. Peserta: {stu?.exam_number || stu?.username || '-'}</p>
+                        </td>
+                        <td className="px-4 py-3.5 text-xs font-bold text-slate-700">{stu?.class_name || '-'}</td>
+                        <td className="px-4 py-3.5">
+                          <span className="text-[11px] font-bold text-indigo-600 uppercase block">{ex?.subject}</span>
+                          <span className="text-slate-700 text-xs">{ex?.title}</span>
+                        </td>
+                        <td className="px-4 py-3.5 text-xs">
+                          Auto: <b>{sub.pg_score}</b> | Esai: <b>{sub.essay_score}</b>
+                        </td>
+                        <td className="px-4 py-3.5 font-extrabold text-indigo-700 text-base">{sub.total_score}</td>
+                        <td className="px-4 py-3.5">
+                          {sub.is_essay_graded ? (
+                            <span className="px-2 py-0.5 bg-emerald-100 text-emerald-700 rounded-full text-[11px] font-bold">
+                              Final
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 bg-amber-100 text-amber-800 rounded-full text-[11px] font-bold">
+                              Sementara
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3.5 text-right">
+                          <button
+                            type="button"
+                            onClick={() => handlePrintStudentReportPDF(sub.student_id)}
+                            className="p-1.5 bg-slate-100 hover:bg-indigo-100 text-slate-700 hover:text-indigo-700 rounded-lg"
+                            title="Cetak PDF Rapor Siswa"
+                          >
+                            <Printer className="w-4 h-4" />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {filteredGradeSubmissions.length === 0 && (
+                    <tr>
+                      <td colSpan="7" className="text-center py-8 text-slate-400">
+                        Tidak ada data nilai ujian pada filter yang dipilih.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 6: LIVE MONITORING */}
       {tab === 'live' && (
         <LiveMonitoringPanel
           exams={exams}
@@ -1121,153 +1581,28 @@ export default function AdminDashboard({ users, exams, submissions, schedules = 
         />
       )}
 
-      {/* TAB 5: PANTAU GURU & TOKEN UJIAN */}
-      {tab === 'exams' && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-          <div className="p-5 border-b border-slate-200">
-            <h2 className="font-bold text-slate-800">Daftar Paket Soal & Token Ujian Aktif</h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Pantau guru yang telah mengumpulkan soal dan bagikan Token 6 digit kepada pengawas ruang.
-            </p>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 text-slate-600 text-xs uppercase">
-                <tr>
-                  <th className="px-4 py-3">Judul Ujian & Mapel</th>
-                  <th className="px-4 py-3">Guru Pembuat</th>
-                  <th className="px-4 py-3">Target Kelas</th>
-                  <th className="px-4 py-3">Jumlah Soal</th>
-                  <th className="px-4 py-3">Token Ujian</th>
-                  <th className="px-4 py-3 text-right">Aksi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {exams.map((ex) => {
-                  const teacher = users.find((u) => u.id === ex.teacher_id);
-                  return (
-                    <tr key={ex.id} className="hover:bg-slate-50">
-                      <td className="px-4 py-3.5">
-                        <p className="font-bold text-slate-800">{ex.title}</p>
-                        <p className="text-xs text-slate-500">
-                          {ex.subject} • {ex.duration_minutes} Menit
-                        </p>
-                      </td>
-                      <td className="px-4 py-3.5 text-slate-700 font-medium">{teacher?.name || 'Guru'}</td>
-                      <td className="px-4 py-3.5">
-                        <span className="px-2.5 py-1 bg-indigo-50 text-indigo-700 font-bold rounded-lg text-xs">
-                          {ex.target_class}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3.5 text-xs text-slate-600">{ex.questions?.length || 0} Butir</td>
-                      <td className="px-4 py-3.5">
-                        <span className="px-3 py-1.5 bg-amber-100 border border-amber-300 text-amber-900 font-mono font-extrabold tracking-widest rounded-xl text-sm">
-                          {ex.token}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3.5 text-right">
-                        <button
-                          type="button"
-                          onClick={() => setCloningExam(ex)}
-                          className="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-600 text-indigo-700 hover:text-white rounded-xl text-xs font-bold inline-flex items-center gap-1 transition"
-                          title="Duplikat Paket Ujian ke Kelas Lain / Susulan"
-                        >
-                          <Copy className="w-3.5 h-3.5" />
-                          <span>Duplikat</span>
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-                {exams.length === 0 && (
-                  <tr>
-                    <td colSpan="6" className="text-center py-8 text-slate-400">
-                      Belum ada guru yang mengunggah paket soal.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* TAB BERITA ACARA & ABSENSI OTOMATIS */}
+      {/* TAB 7: BERITA ACARA */}
       {tab === 'berita_acara' && (
         <BeritaAcaraAttendancePanel
           exams={exams}
           users={users}
           submissions={submissions}
           schedules={schedules}
+          defaultProctorName="Panitia Ujian"
           showToast={showToast}
         />
       )}
 
-      {/* TAB 6: IZIN UJIAN ULANG BAGI PELANGGAR (AUTO-TERMINATED) */}
-      {tab === 'retakes' && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-          <div className="p-5 border-b border-slate-200">
-            <h2 className="font-bold text-slate-800">Kontrol Ujian Dihentikan Paksa (Pelanggaran 3x)</h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Siswa di bawah ini ujiannya dihentikan otomatis oleh sistem. Jika tidak diberi izin, nilai mereka bersifat permanen.
-            </p>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 text-slate-600 text-xs uppercase">
-                <tr>
-                  <th className="px-4 py-3">Siswa & Kelas</th>
-                  <th className="px-4 py-3">Ujian</th>
-                  <th className="px-4 py-3">Alasan Penghentian</th>
-                  <th className="px-4 py-3">Nilai Saat Ini</th>
-                  <th className="px-4 py-3 text-right">Kewenangan Admin</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {terminatedSubs.map((sub) => {
-                  const student = users.find((u) => u.id === sub.student_id);
-                  const exam = exams.find((e) => e.id === sub.exam_id);
-                  return (
-                    <tr key={sub.id} className="hover:bg-slate-50">
-                      <td className="px-4 py-3.5">
-                        <p className="font-bold text-slate-800">{student?.name || 'Siswa'}</p>
-                        <p className="text-xs text-slate-500">{student?.class_name}</p>
-                      </td>
-                      <td className="px-4 py-3.5 font-medium text-slate-700">{exam?.title || '-'}</td>
-                      <td className="px-4 py-3.5">
-                        <span className="text-xs text-rose-700 bg-rose-50 px-2.5 py-1 rounded-lg font-medium block max-w-xs">
-                          {sub.termination_reason}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3.5 font-bold text-slate-800">{sub.total_score}</td>
-                      <td className="px-4 py-3.5 text-right">
-                        <button
-                          onClick={() => toggleRetakePermission(sub)}
-                          className={`px-3.5 py-2 rounded-xl text-xs font-bold transition ${
-                            sub.allow_retake
-                              ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                              : 'bg-slate-200 hover:bg-indigo-600 hover:text-white text-slate-700'
-                          }`}
-                        >
-                          {sub.allow_retake ? '✓ Diizinkan Ujian Ulang' : 'Beri Izin Ujian Ulang'}
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-                {terminatedSubs.length === 0 && (
-                  <tr>
-                    <td colSpan="5" className="text-center py-8 text-slate-400">
-                      Belum ada siswa yang dihentikan paksa ujiannya.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+      {/* MODAL CETAK KARTU UJIAN */}
+      {examCardModal && (
+        <ExamCardModal
+          students={examCardModal.students}
+          title={examCardModal.title}
+          onClose={() => setExamCardModal(null)}
+        />
       )}
 
+      {/* MODAL DUPLIKAT PAKET SOAL */}
       {cloningExam && (
         <CloneExamModal
           sourceExam={cloningExam}

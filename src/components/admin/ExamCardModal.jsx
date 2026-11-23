@@ -104,10 +104,10 @@ export default function ExamCardModal({ students = [], title = '', onClose }) {
   return (
     <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
       <div className="bg-white w-full max-w-3xl rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-        <div className="p-5 bg-sky-600-950 text-white flex items-center justify-between">
+        <div className="p-5 bg-sky-950 text-white flex items-center justify-between">
           <div>
             <h3 className="font-bold text-base">Pratinjau Kartu Peserta Ujian ({students.length} Siswa)</h3>
-            <p className="text-xs text-sky-600-300">{title}</p>
+            <p className="text-xs text-sky-300">{title}</p>
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -131,7 +131,7 @@ export default function ExamCardModal({ students = [], title = '', onClose }) {
                 <img src="/logo.png" alt="Logo" className="w-7 h-7 object-contain" />
                 <div>
                   <p className="font-extrabold text-xs text-slate-900">SMA IT Rijalul God</p>
-                  <p className="text-[10px] font-bold text-sky-600-600">KARTU PESERTA UJIAN ONLINE</p>
+                  <p className="text-[10px] font-bold text-sky-600">KARTU PESERTA UJIAN ONLINE</p>
                 </div>
               </div>
               <div className="flex items-center gap-3">
@@ -149,7 +149,7 @@ export default function ExamCardModal({ students = [], title = '', onClose }) {
                 <div className="text-xs space-y-1">
                   <p>
                     <span className="text-slate-500">No. Peserta:</span>{' '}
-                    <b className="text-sky-600-700 font-mono">{stu.exam_number || '-'}</b>
+                    <b className="text-sky-700 font-mono">{stu.exam_number || '-'}</b>
                   </p>
                   <p>
                     <span className="text-slate-500">Nama:</span> <b>{stu.name}</b>

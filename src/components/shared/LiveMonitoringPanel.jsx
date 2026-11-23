@@ -264,9 +264,9 @@ export default function LiveMonitoringPanel({ exams, users, submissions, refresh
             <span className="text-[11px] font-bold text-amber-700 block">🟡 Sinyal Terputus / Diam</span>
             <span className="text-xl font-extrabold text-amber-900">{idleCount} Siswa</span>
           </div>
-          <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200">
-            <span className="text-[11px] font-bold text-indigo-700 block">✅ Sudah Selesai</span>
-            <span className="text-xl font-extrabold text-indigo-900">{submittedCount} Siswa</span>
+          <div className="p-3 rounded-xl bg-sky-600-50 border border-sky-600-200">
+            <span className="text-[11px] font-bold text-sky-600-700 block">✅ Sudah Selesai</span>
+            <span className="text-xl font-extrabold text-sky-600-900">{submittedCount} Siswa</span>
           </div>
           <div className="p-3 rounded-xl bg-slate-100 border border-slate-200">
             <span className="text-[11px] font-bold text-slate-600 block">⚪ Belum Masuk</span>
@@ -274,10 +274,10 @@ export default function LiveMonitoringPanel({ exams, users, submissions, refresh
           </div>
         </div>
 
-        <div className="bg-indigo-50/70 border border-indigo-200 p-3.5 rounded-xl flex flex-wrap items-center justify-between gap-3">
-          <div className="text-xs text-indigo-950">
+        <div className="bg-sky-600-50/70 border border-sky-600-200 p-3.5 rounded-xl flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs text-sky-600-950">
             <span className="font-bold block">⏱️ Tambahan Waktu Massal (Seluruh Peserta Aktif):</span>
-            <span className="text-indigo-700">
+            <span className="text-sky-600-700">
               Menambah menit sekaligus untuk semua siswa yang sedang mengerjakan ujian ini.
             </span>
           </div>
@@ -288,13 +288,13 @@ export default function LiveMonitoringPanel({ exams, users, submissions, refresh
                 type="button"
                 disabled={updatingTimeId === 'ALL'}
                 onClick={() => handleAddTimeAllWorking(m)}
-                className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 text-white text-xs font-bold rounded-lg inline-flex items-center gap-1 transition"
+                className="px-3 py-1.5 bg-sky-600-600 hover:bg-sky-600-700 disabled:bg-sky-600-400 text-white text-xs font-bold rounded-lg inline-flex items-center gap-1 transition"
               >
                 <PlusCircle className="w-3.5 h-3.5" />
                 <span>+{m} Menit Semua</span>
               </button>
             ))}
-            <div className="flex items-center gap-1 bg-white border border-indigo-300 rounded-lg px-2 py-1">
+            <div className="flex items-center gap-1 bg-white border border-sky-600-300 rounded-lg px-2 py-1">
               <input
                 type="number"
                 min="1"
@@ -351,7 +351,7 @@ export default function LiveMonitoringPanel({ exams, users, submissions, refresh
                         ⛔ Dihentikan (Nilai: {sub.total_score})
                       </span>
                     ) : (
-                      <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-100 text-indigo-700">
+                      <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-sky-600-100 text-sky-600-700">
                         ✅ Selesai (Nilai: {sub.total_score})
                       </span>
                     );
@@ -430,7 +430,7 @@ export default function LiveMonitoringPanel({ exams, users, submissions, refresh
                             type="button"
                             disabled={updatingTimeId === stu.id}
                             onClick={() => handleAddTimeStudent(stu, 5)}
-                            className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-600 text-indigo-700 hover:text-white border border-indigo-200 rounded-lg text-[11px] font-bold transition"
+                            className="px-2.5 py-1 bg-sky-600-50 hover:bg-sky-600-600 text-sky-600-700 hover:text-white border border-sky-600-200 rounded-lg text-[11px] font-bold transition"
                             title="Tambah 5 Menit"
                           >
                             +5m
@@ -439,7 +439,7 @@ export default function LiveMonitoringPanel({ exams, users, submissions, refresh
                             type="button"
                             disabled={updatingTimeId === stu.id}
                             onClick={() => handleAddTimeStudent(stu, 10)}
-                            className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-600 text-indigo-700 hover:text-white border border-indigo-200 rounded-lg text-[11px] font-bold transition"
+                            className="px-2.5 py-1 bg-sky-600-50 hover:bg-sky-600-600 text-sky-600-700 hover:text-white border border-sky-600-200 rounded-lg text-[11px] font-bold transition"
                             title="Tambah 10 Menit"
                           >
                             +10m

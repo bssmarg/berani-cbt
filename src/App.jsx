@@ -6,6 +6,7 @@ import AdminDashboard from './components/admin/AdminDashboard';
 import TeacherDashboard from './components/teacher/TeacherDashboard';
 import StudentDashboard from './components/student/StudentDashboard';
 import StudentExamRoom from './components/student/StudentExamRoom';
+import PrincipalDashboard from './components/kepsek/PrincipalDashboard';
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState(null);
@@ -92,6 +93,11 @@ export default function App() {
     localStorage.removeItem('ujianguard_user');
   };
 
+  const getRoleLabel = (role) => {
+    if (role === 'kepsek') return 'Portal Kepala Sekolah';
+    return `Portal ${role}`;
+  };
+
   if (!currentUser) {
     return (
       <>
@@ -129,7 +135,7 @@ export default function App() {
             <div>
               <h1 className="font-bold text-base sm:text-lg leading-tight">Ujian Online MTs Subanul Yaum</h1>
               <p className="text-[11px] text-indigo-300 uppercase tracking-wider font-semibold">
-                Portal {currentUser.role}
+                {getRoleLabel(currentUser.role)}
               </p>
             </div>
           </div>
@@ -173,6 +179,18 @@ export default function App() {
           />
         )}
 
+        {currentUser.role === 'kepsek' && (
+          <PrincipalDashboard
+            currentUser={currentUser}
+            users={users}
+            exams={exams}
+            submissions={submissions}
+            schedules={schedules}
+            refreshData={fetchAllData}
+            showToast={showToast}
+          />
+        )}
+
         {currentUser.role === 'guru' && (
           <TeacherDashboard
             currentUser={currentUser}
@@ -190,6 +208,7 @@ export default function App() {
             currentUser={currentUser}
             exams={exams}
             submissions={submissions}
+            schedules={schedules}
             onStartExam={(exam) => setActiveExam(exam)}
             showToast={showToast}
           />

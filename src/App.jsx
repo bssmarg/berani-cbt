@@ -129,13 +129,13 @@ export default function App() {
     <div className="min-h-screen bg-slate-100 text-slate-800 flex flex-col">
       {toast && <ToastBanner toast={toast} />}
 
-      <header className="bg-sky-600-950 text-white shadow-md sticky top-0 z-30">
+      <header className="bg-sky-950 text-white shadow-md sticky top-0 z-30">
         <div className="max-w-6xl mx-auto px-4 py-3.5 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <img src="/logo.png" alt="Logo" className="w-9 h-9 object-contain" />
             <div>
               <h1 className="font-bold text-base sm:text-lg leading-tight">Ujian Online SMA IT Rijalul God</h1>
-              <p className="text-[11px] text-sky-600-300 uppercase tracking-wider font-semibold">
+              <p className="text-[11px] text-sky-300 uppercase tracking-wider font-semibold">
                 {getRoleLabel(currentUser.role)}
               </p>
             </div>
@@ -144,7 +144,7 @@ export default function App() {
           <div className="flex items-center gap-3">
             <div className="hidden sm:block text-right">
               <p className="text-sm font-semibold">{currentUser.name}</p>
-              <p className="text-xs text-sky-600-300">
+              <p className="text-xs text-sky-300">
                 {currentUser.role === 'siswa' ? `Kelas ${currentUser.class_name || '-'}` : `@${currentUser.username}`}
               </p>
             </div>
@@ -152,7 +152,7 @@ export default function App() {
               <img
                 src={currentUser.photo_url}
                 alt={currentUser.name}
-                className={`object-cover border border-sky-600-300 shrink-0 ${
+                className={`object-cover border border-sky-300 shrink-0 ${
                   currentUser.role === 'siswa' ? 'w-8 h-10 rounded-md' : 'w-9 h-9 rounded-full'
                 }`}
               />

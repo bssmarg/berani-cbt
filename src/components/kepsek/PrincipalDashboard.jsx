@@ -330,12 +330,12 @@ export default function PrincipalDashboard({ currentUser, users, exams, submissi
 
   return (
     <div className="space-y-6">
-      <div className="bg-sky-600-900 text-white p-4 rounded-2xl flex flex-wrap items-center justify-between gap-2 shadow-sm">
+      <div className="bg-sky-900 text-white p-4 rounded-2xl flex flex-wrap items-center justify-between gap-2 shadow-sm">
         <div className="flex items-center gap-2.5">
           <Eye className="w-5 h-5 text-amber-300 shrink-0" />
           <div>
             <p className="font-bold text-sm">Mode Monitoring Kepala Sekolah (Hanya Lihat & Cetak Laporan)</p>
-            <p className="text-xs text-sky-600-200">
+            <p className="text-xs text-sky-200">
               Pantau jadwal ujian, aktivitas peserta secara langsung, token soal, dan rekapitulasi nilai.
             </p>
           </div>
@@ -427,7 +427,7 @@ export default function PrincipalDashboard({ currentUser, users, exams, submissi
                   <tbody className="divide-y divide-slate-100">
                     {(sch.slots || []).map((slot, i) => (
                       <tr key={i} className="hover:bg-slate-50">
-                        <td className="px-4 py-3 font-bold text-sky-600-700">
+                        <td className="px-4 py-3 font-bold text-sky-700">
                           Sesi {slot.session || i + 1} ({slot.start_time || '-'} - {slot.end_time || '-'})
                         </td>
                         <td className="px-4 py-3 font-semibold text-slate-800">{slot.subject || '-'}</td>
@@ -472,7 +472,7 @@ export default function PrincipalDashboard({ currentUser, users, exams, submissi
               type="button"
               disabled={loadingLive}
               onClick={fetchLiveSessions}
-              className="px-3.5 py-2 rounded-xl bg-sky-600-50 hover:bg-sky-600-100 text-sky-600-700 text-xs font-bold inline-flex items-center gap-1.5"
+              className="px-3.5 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 text-xs font-bold inline-flex items-center gap-1.5"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loadingLive ? 'animate-spin' : ''}`} />
               <span>{loadingLive ? 'Memuat...' : 'Segarkan Data'}</span>
@@ -502,7 +502,7 @@ export default function PrincipalDashboard({ currentUser, users, exams, submissi
                           <p className="text-slate-500">{sess.class_name}</p>
                         </td>
                         <td className="px-4 py-3 font-medium text-slate-700">{ex?.title || '-'}</td>
-                        <td className="px-4 py-3 font-bold text-sky-600-700">
+                        <td className="px-4 py-3 font-bold text-sky-700">
                           {sess.answered_count || 0} / {sess.total_questions || 0} Soal
                         </td>
                         <td className="px-4 py-3 font-mono font-bold">{mins} Menit</td>
@@ -580,7 +580,7 @@ export default function PrincipalDashboard({ currentUser, users, exams, submissi
               return (
                 <div key={ex.id} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center justify-between gap-3">
                   <div>
-                    <span className="px-2.5 py-0.5 bg-sky-600-50 text-sky-600-700 font-bold text-xs rounded-lg">
+                    <span className="px-2.5 py-0.5 bg-sky-50 text-sky-700 font-bold text-xs rounded-lg">
                       Kelas {ex.target_class} • {ex.subject}
                     </span>
                     <h3 className="font-bold text-slate-800 text-base mt-1.5">{ex.title}</h3>
@@ -614,7 +614,7 @@ export default function PrincipalDashboard({ currentUser, users, exams, submissi
                 <button
                   type="button"
                   onClick={handlePrintClassGradesPDF}
-                  className="px-3.5 py-2 bg-sky-600-600 hover:bg-sky-600-700 text-white text-xs font-bold rounded-xl inline-flex items-center gap-1.5"
+                  className="px-3.5 py-2 bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold rounded-xl inline-flex items-center gap-1.5"
                 >
                   <Printer className="w-4 h-4" />
                   <span>Cetak PDF Rekap</span>
@@ -681,13 +681,13 @@ export default function PrincipalDashboard({ currentUser, users, exams, submissi
             </div>
           </div>
 
-          <div className="bg-sky-600-50/70 border border-sky-600-200 p-4 rounded-2xl flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="bg-sky-50/70 border border-sky-200 p-4 rounded-2xl flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div>
-              <h3 className="font-bold text-sky-600-950 text-sm flex items-center gap-1.5">
-                <Printer className="w-4 h-4 text-sky-600-600" />
+              <h3 className="font-bold text-sky-950 text-sm flex items-center gap-1.5">
+                <Printer className="w-4 h-4 text-sky-600" />
                 <span>Cetak Rapor Nilai Per Siswa (PDF)</span>
               </h3>
-              <p className="text-xs text-sky-600-700 mt-0.5">Cetak lembar hasil ujian individu siswa untuk seluruh mata pelajaran.</p>
+              <p className="text-xs text-sky-700 mt-0.5">Cetak lembar hasil ujian individu siswa untuk seluruh mata pelajaran.</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <select
@@ -696,7 +696,7 @@ export default function PrincipalDashboard({ currentUser, users, exams, submissi
                   setReportClassFilter(e.target.value);
                   setReportStudentId('');
                 }}
-                className="px-3 py-2 rounded-xl border border-sky-600-300 bg-white text-xs font-bold text-slate-700"
+                className="px-3 py-2 rounded-xl border border-sky-300 bg-white text-xs font-bold text-slate-700"
               >
                 <option value="">-- Pilih Kelas --</option>
                 {availableClasses.map((cls) => (
@@ -709,7 +709,7 @@ export default function PrincipalDashboard({ currentUser, users, exams, submissi
               <select
                 value={reportStudentId}
                 onChange={(e) => setReportStudentId(e.target.value)}
-                className="px-3 py-2 rounded-xl border border-sky-600-300 bg-white text-xs font-bold text-slate-700 min-w-[180px]"
+                className="px-3 py-2 rounded-xl border border-sky-300 bg-white text-xs font-bold text-slate-700 min-w-[180px]"
               >
                 <option value="">-- Pilih Nama Siswa --</option>
                 {users
@@ -726,7 +726,7 @@ export default function PrincipalDashboard({ currentUser, users, exams, submissi
                 type="button"
                 disabled={!reportStudentId}
                 onClick={() => handlePrintStudentReportPDF(reportStudentId)}
-                className="px-4 py-2 bg-sky-600-600 hover:bg-sky-600-700 disabled:bg-slate-300 text-white text-xs font-bold rounded-xl inline-flex items-center gap-1.5"
+                className="px-4 py-2 bg-sky-600 hover:bg-sky-700 disabled:bg-slate-300 text-white text-xs font-bold rounded-xl inline-flex items-center gap-1.5"
               >
                 <Printer className="w-4 h-4" />
                 <span>Cetak PDF Siswa</span>
@@ -760,13 +760,13 @@ export default function PrincipalDashboard({ currentUser, users, exams, submissi
                         </td>
                         <td className="px-4 py-3.5 text-xs font-bold text-slate-700">{stu?.class_name || '-'}</td>
                         <td className="px-4 py-3.5">
-                          <span className="text-[11px] font-bold text-sky-600-600 uppercase block">{ex?.subject}</span>
+                          <span className="text-[11px] font-bold text-sky-600 uppercase block">{ex?.subject}</span>
                           <span className="text-slate-700 text-xs">{ex?.title}</span>
                         </td>
                         <td className="px-4 py-3.5 text-xs">
                           Auto: <b>{sub.pg_score}</b> | Esai: <b>{sub.essay_score}</b>
                         </td>
-                        <td className="px-4 py-3.5 font-extrabold text-sky-600-700 text-base">{sub.total_score}</td>
+                        <td className="px-4 py-3.5 font-extrabold text-sky-700 text-base">{sub.total_score}</td>
                         <td className="px-4 py-3.5">
                           {sub.is_essay_graded ? (
                             <span className="px-2 py-0.5 bg-emerald-100 text-emerald-700 rounded-full text-[11px] font-bold">
@@ -782,7 +782,7 @@ export default function PrincipalDashboard({ currentUser, users, exams, submissi
                           <button
                             type="button"
                             onClick={() => handlePrintStudentReportPDF(sub.student_id)}
-                            className="p-1.5 bg-slate-100 hover:bg-sky-600-100 text-slate-700 hover:text-sky-600-700 rounded-lg"
+                            className="p-1.5 bg-slate-100 hover:bg-sky-100 text-slate-700 hover:text-sky-700 rounded-lg"
                             title="Cetak PDF Rapor Siswa"
                           >
                             <Printer className="w-4 h-4" />

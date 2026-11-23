@@ -1243,13 +1243,26 @@ export default function AdminDashboard({ users, exams, submissions, schedules = 
                 <thead className="bg-slate-50 text-slate-600 text-xs uppercase">
                   <tr>
                     <th className="px-4 py-3 w-10 text-center">
-                      <input
-                        type="checkbox"
-                        checked={allFilteredSelected}
-                        onChange={toggleSelectAllUsers}
-                        title="Pilih Semua Akun di Halaman Ini"
-                        className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
-                      />
+                     <label className="inline-flex items-center justify-center cursor-pointer relative">
+                        <input
+                          type="checkbox"
+                          checked={allFilteredSelected}
+                          onChange={toggleSelectAllUsers}
+                          title="Pilih Semua Akun di Halaman Ini"
+                          className="peer appearance-none w-[18px] h-[18px] rounded-[6px] border-[1.5px] border-slate-400 bg-white checked:bg-indigo-600 checked:border-indigo-600 hover:border-indigo-500 transition-all cursor-pointer"
+                        />
+                        <svg
+                          className="w-3 h-3 text-white pointer-events-none hidden peer-checked:block absolute"
+                          viewBox="0 0 16 16"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <polyline points="3.5 8.5 6.5 11.5 12.5 4.5" />
+                        </svg>
+                      </label>
                     </th>
                     <th className="px-4 py-3">Nama & No. Peserta</th>
                     <th className="px-4 py-3">Username</th>
@@ -1265,12 +1278,25 @@ export default function AdminDashboard({ users, exams, submissions, schedules = 
                     return (
                       <tr key={u.id} className={isChecked ? 'bg-rose-50/50' : 'hover:bg-slate-50'}>
                         <td className="px-4 py-3 text-center">
-                          <input
-                            type="checkbox"
-                            checked={isChecked}
-                            onChange={() => toggleSelectSingleUser(u.id)}
-                            className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
-                          />
+                         <label className="inline-flex items-center justify-center cursor-pointer relative">
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={() => toggleSelectSingleUser(u.id)}
+                              className="peer appearance-none w-[18px] h-[18px] rounded-[6px] border-[1.5px] border-slate-300 bg-white checked:bg-indigo-600 checked:border-indigo-600 hover:border-indigo-400 transition-all cursor-pointer"
+                            />
+                            <svg
+                              className="w-3 h-3 text-white pointer-events-none hidden peer-checked:block absolute"
+                              viewBox="0 0 16 16"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2.5"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            >
+                              <polyline points="3.5 8.5 6.5 11.5 12.5 4.5" />
+                            </svg>
+                          </label>
                         </td>
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-2.5">

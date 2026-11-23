@@ -7,6 +7,7 @@ import TeacherDashboard from './components/teacher/TeacherDashboard';
 import StudentDashboard from './components/student/StudentDashboard';
 import StudentExamRoom from './components/student/StudentExamRoom';
 import PrincipalDashboard from './components/kepsek/PrincipalDashboard';
+import Footer from './components/common/Footer';
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState(null);
@@ -214,6 +215,7 @@ export default function App() {
           />
         )}
       </main>
+      <Footer />
     </div>
   );
 }

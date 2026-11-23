@@ -12,12 +12,12 @@ export default function LoginPage({ onLogin, loading }) {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-sky-600-950 via-slate-900 to-sky-600-900 flex items-center justify-center p-4">
+    <div className="min-h-screen bg-gradient-to-br from-sky-950 via-slate-900 to-sky-900 flex items-center justify-center p-4">
       <div className="w-full max-w-md bg-white rounded-3xl shadow-2xl overflow-hidden">
-        <div className="bg-sky-600-600 p-6 sm:p-8 text-center text-white">
+        <div className="bg-sky-600 p-6 sm:p-8 text-center text-white">
           <img src="/logo.png" alt="Logo" className="w-20 h-20 object-contain mx-auto mb-4" />
           <h1 className="text-2xl font-extrabold tracking-tight">Ujian Online SMA IT Rijalul God</h1>
-          <p className="text-sky-600-100 text-sm mt-1">Sistem Ujian Online Berbasis Pengawasan Aktif</p>
+          <p className="text-sky-100 text-sm mt-1">Sistem Ujian Online Berbasis Pengawasan Aktif</p>
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 sm:p-8 space-y-5">
@@ -31,7 +31,7 @@ export default function LoginPage({ onLogin, loading }) {
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               placeholder="Masukkan username Anda"
-              className="w-full px-4 py-3 rounded-xl border border-slate-300 focus:ring-2 focus:ring-sky-600-600 focus:border-sky-600-600 outline-none text-sm"
+              className="w-full px-4 py-3 rounded-xl border border-slate-300 focus:ring-2 focus:ring-sky-600 focus:border-sky-600 outline-none text-sm"
             />
           </div>
 
@@ -45,14 +45,14 @@ export default function LoginPage({ onLogin, loading }) {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
-              className="w-full px-4 py-3 rounded-xl border border-slate-300 focus:ring-2 focus:ring-sky-600-600 focus:border-sky-600-600 outline-none text-sm"
+              className="w-full px-4 py-3 rounded-xl border border-slate-300 focus:ring-2 focus:ring-sky-600 focus:border-sky-600 outline-none text-sm"
             />
           </div>
 
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-3.5 bg-sky-600-600 hover:bg-sky-600-700 disabled:bg-sky-600-400 text-white font-bold rounded-xl shadow-lg shadow-sky-600-200 transition flex items-center justify-center gap-2"
+            className="w-full py-3.5 bg-sky-600 hover:bg-sky-700 disabled:bg-sky-400 text-white font-bold rounded-xl shadow-lg shadow-sky-200 transition flex items-center justify-center gap-2"
           >
             <Lock className="w-4 h-4" />
             <span>{loading ? 'Memeriksa Akun...' : 'Masuk ke Ruang Ujian'}</span>

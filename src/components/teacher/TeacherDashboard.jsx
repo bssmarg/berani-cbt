@@ -29,6 +29,7 @@ export default function TeacherDashboard({ currentUser, exams, submissions, user
 
   const [gradingSubmission, setGradingSubmission] = useState(null);
   const [essayScoresInput, setEssayScoresInput] = useState({});
+  const [savingEssay, setSavingEssay] = useState(false);
 
   const [gradeClassFilter, setGradeClassFilter] = useState('ALL');
   const [gradeSubjectFilter, setGradeSubjectFilter] = useState('ALL');
@@ -421,8 +422,6 @@ export default function TeacherDashboard({ currentUser, exams, submissions, user
     setEssayScoresInput(initialScores);
     setGradingSubmission({ sub, exam: examObj });
   };
-
-  const [savingEssay, setSavingEssay] = useState(false);
 
   const handleSaveEssayGrades = async () => {
     if (!gradingSubmission || savingEssay) return;
@@ -1546,7 +1545,7 @@ export default function TeacherDashboard({ currentUser, exams, submissions, user
               >
                 Batal
               </button>
-            <button
+              <button
                 type="button"
                 disabled={savingEssay}
                 onClick={handleSaveEssayGrades}

@@ -983,7 +983,7 @@ export default function AdminDashboard({ users, exams, submissions, schedules = 
           <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="font-bold text-slate-800 flex items-center gap-2 text-base">
-                <UserPlus className="w-5 h-5 text-sky-600-600" />
+                <UserPlus className="w-5 h-5 text-sky-600" />
                 <span>{editingUserId ? 'Edit Data Akun Pengguna' : 'Tambah Akun Pengguna Baru'}</span>
               </h2>
               {editingUserId && (
@@ -1063,7 +1063,7 @@ export default function AdminDashboard({ users, exams, submissions, schedules = 
               <button
                 type="submit"
                 disabled={submittingUser}
-                className="sm:col-span-2 lg:col-span-6 bg-sky-600-600 hover:bg-sky-600-700 disabled:bg-sky-600-400 text-white font-bold py-2.5 px-4 rounded-xl text-sm transition inline-flex items-center justify-center gap-2"
+                className="sm:col-span-2 lg:col-span-6 bg-sky-600 hover:bg-sky-700 disabled:bg-sky-400 text-white font-bold py-2.5 px-4 rounded-xl text-sm transition inline-flex items-center justify-center gap-2"
               >
                 {submittingUser && <RefreshCw className="w-4 h-4 animate-spin" />}
                 <span>
@@ -1124,7 +1124,7 @@ export default function AdminDashboard({ users, exams, submissions, schedules = 
             <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between gap-3">
               <div>
                 <h3 className="font-bold text-slate-800 text-sm flex items-center gap-2">
-                  <Camera className="w-4 h-4 text-sky-600-600" />
+                  <Camera className="w-4 h-4 text-sky-600" />
                   <span>Upload Massal Pas Foto Siswa / Guru</span>
                 </h3>
                 <p className="text-xs text-slate-500 mt-1">
@@ -1135,8 +1135,8 @@ export default function AdminDashboard({ users, exams, submissions, schedules = 
                 <label
                   className={`px-4 py-2 rounded-xl text-white text-xs font-bold inline-flex items-center gap-1.5 transition ${
                     uploadingPhotos
-                      ? 'bg-sky-600-400 cursor-wait'
-                      : 'bg-sky-600-600 hover:bg-sky-600-700 cursor-pointer'
+                      ? 'bg-sky-400 cursor-wait'
+                      : 'bg-sky-600 hover:bg-sky-700 cursor-pointer'
                   }`}
                 >
                   {uploadingPhotos ? (
@@ -1249,7 +1249,7 @@ export default function AdminDashboard({ users, exams, submissions, schedules = 
                           checked={allFilteredSelected}
                           onChange={toggleSelectAllUsers}
                           title="Pilih Semua Akun di Halaman Ini"
-                          className="peer appearance-none w-[18px] h-[18px] rounded-[6px] border-[1.5px] border-slate-400 bg-white checked:bg-sky-600-600 checked:border-sky-600-600 hover:border-sky-600-500 transition-all cursor-pointer"
+                          className="peer appearance-none w-[18px] h-[18px] rounded-[6px] border-[1.5px] border-slate-400 bg-white checked:bg-sky-600 checked:border-sky-600 hover:border-sky-500 transition-all cursor-pointer"
                         />
                         <svg
                           className="w-3 h-3 text-white pointer-events-none hidden peer-checked:block absolute"
@@ -1283,7 +1283,7 @@ export default function AdminDashboard({ users, exams, submissions, schedules = 
                               type="checkbox"
                               checked={isChecked}
                               onChange={() => toggleSelectSingleUser(u.id)}
-                              className="peer appearance-none w-[18px] h-[18px] rounded-[6px] border-[1.5px] border-slate-300 bg-white checked:bg-sky-600-600 checked:border-sky-600-600 hover:border-sky-600-400 transition-all cursor-pointer"
+                              className="peer appearance-none w-[18px] h-[18px] rounded-[6px] border-[1.5px] border-slate-300 bg-white checked:bg-sky-600 checked:border-sky-600 hover:border-sky-400 transition-all cursor-pointer"
                             />
                             <svg
                               className="w-3 h-3 text-white pointer-events-none hidden peer-checked:block absolute"
@@ -1303,14 +1303,14 @@ export default function AdminDashboard({ users, exams, submissions, schedules = 
                             {u.photo_url ? (
                               <img src={u.photo_url} alt={u.name} className="w-8 h-8 rounded-full object-cover border" />
                             ) : (
-                              <div className="w-8 h-8 rounded-full bg-sky-600-100 text-sky-600-700 font-bold text-xs flex items-center justify-center">
+                              <div className="w-8 h-8 rounded-full bg-sky-100 text-sky-700 font-bold text-xs flex items-center justify-center">
                                 {u.name?.charAt(0)}
                               </div>
                             )}
                             <div>
                               <p className="font-bold text-slate-800">{u.name}</p>
                               {u.role === 'siswa' && (
-                                <p className="text-[11px] font-mono text-sky-600-600">
+                                <p className="text-[11px] font-mono text-sky-600">
                                   No. Peserta: {u.exam_number || '-'}
                                 </p>
                               )}
@@ -1328,7 +1328,7 @@ export default function AdminDashboard({ users, exams, submissions, schedules = 
                                 ? 'bg-purple-100 text-purple-700'
                                 : u.role === 'guru'
                                 ? 'bg-amber-100 text-amber-800'
-                                : 'bg-sky-600-100 text-sky-600-700'
+                                : 'bg-sky-100 text-sky-700'
                             }`}
                           >
                             {u.role === 'kepsek' ? 'Kepala Sekolah' : u.role}
@@ -1351,7 +1351,7 @@ export default function AdminDashboard({ users, exams, submissions, schedules = 
                               type="button"
                               onClick={() => handleEditUserClick(u)}
                               title="Edit Akun"
-                              className="p-1.5 text-sky-600-600 hover:bg-sky-600-50 rounded-lg"
+                              className="p-1.5 text-sky-600 hover:bg-sky-50 rounded-lg"
                             >
                               <Edit3 className="w-4 h-4" />
                             </button>
@@ -1397,7 +1397,7 @@ export default function AdminDashboard({ users, exams, submissions, schedules = 
                 <button
                   type="button"
                   onClick={() => handlePrintSchedulesPDF(schedules)}
-                  className="px-3.5 py-2 bg-sky-600-600 hover:bg-sky-600-700 text-white text-xs font-bold rounded-xl inline-flex items-center gap-1.5 shadow-sm"
+                  className="px-3.5 py-2 bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold rounded-xl inline-flex items-center gap-1.5 shadow-sm"
                 >
                   <Printer className="w-4 h-4" />
                   <span>Cetak PDF Semua Jadwal</span>
@@ -1435,7 +1435,7 @@ export default function AdminDashboard({ users, exams, submissions, schedules = 
             <div className="space-y-3">
               {scheduleSlots.map((slot, idx) => (
                 <div key={idx} className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-6 gap-2.5 items-center">
-                  <div className="font-bold text-xs text-sky-600-700">Sesi {idx + 1}</div>
+                  <div className="font-bold text-xs text-sky-700">Sesi {idx + 1}</div>
                   <div className="flex items-center gap-1">
                     <input
                       type="time"
@@ -1497,7 +1497,7 @@ export default function AdminDashboard({ users, exams, submissions, schedules = 
             <button
               type="submit"
               disabled={savingSchedule}
-              className="px-5 py-2.5 bg-sky-600-600 hover:bg-sky-600-700 disabled:bg-sky-600-400 text-white text-xs font-bold rounded-xl inline-flex items-center gap-2"
+              className="px-5 py-2.5 bg-sky-600 hover:bg-sky-700 disabled:bg-sky-400 text-white text-xs font-bold rounded-xl inline-flex items-center gap-2"
             >
               {savingSchedule && <RefreshCw className="w-4 h-4 animate-spin" />}
               <span>{savingSchedule ? 'Menyimpan Jadwal...' : 'Simpan Jadwal Ujian'}</span>
@@ -1513,7 +1513,7 @@ export default function AdminDashboard({ users, exams, submissions, schedules = 
                     <button
                       type="button"
                       onClick={() => handlePrintSchedulesPDF([sch])}
-                      className="px-2.5 py-1 bg-sky-600-600 hover:bg-sky-600-500 rounded-lg text-xs font-bold inline-flex items-center gap-1"
+                      className="px-2.5 py-1 bg-sky-600 hover:bg-sky-500 rounded-lg text-xs font-bold inline-flex items-center gap-1"
                     >
                       <Printer className="w-3.5 h-3.5" />
                       <span>Cetak PDF</span>
@@ -1547,7 +1547,7 @@ export default function AdminDashboard({ users, exams, submissions, schedules = 
                     <tbody className="divide-y divide-slate-100">
                       {(sch.slots || []).map((sl, i) => (
                         <tr key={i}>
-                          <td className="px-4 py-2.5 font-bold text-sky-600-700">
+                          <td className="px-4 py-2.5 font-bold text-sky-700">
                             Sesi {sl.session || i + 1} ({sl.start_time} - {sl.end_time})
                           </td>
                           <td className="px-4 py-2.5 font-semibold">{sl.subject}</td>
@@ -1579,7 +1579,7 @@ export default function AdminDashboard({ users, exams, submissions, schedules = 
               <button
                 type="button"
                 onClick={handlePrintTokenListPDF}
-                className="px-4 py-2 bg-sky-600-600 hover:bg-sky-600-700 text-white text-xs font-bold rounded-xl inline-flex items-center gap-1.5 shadow-sm"
+                className="px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold rounded-xl inline-flex items-center gap-1.5 shadow-sm"
               >
                 <Printer className="w-4 h-4" />
                 <span>Cetak PDF Daftar Token ({filteredTokenExams.length})</span>
@@ -1660,11 +1660,11 @@ export default function AdminDashboard({ users, exams, submissions, schedules = 
                       <tr key={ex.id} className="hover:bg-slate-50">
                         <td className="px-4 py-3 text-center text-xs font-bold text-slate-500">{idx + 1}</td>
                         <td className="px-4 py-3">
-                          <span className="text-[11px] font-bold text-sky-600-600 uppercase block">{ex.subject}</span>
+                          <span className="text-[11px] font-bold text-sky-600 uppercase block">{ex.subject}</span>
                           <span className="font-bold text-slate-800 text-xs sm:text-sm">{ex.title}</span>
                         </td>
                         <td className="px-4 py-3">
-                          <span className="px-2.5 py-0.5 bg-sky-600-50 text-sky-600-700 font-bold text-xs rounded-lg">
+                          <span className="px-2.5 py-0.5 bg-sky-50 text-sky-700 font-bold text-xs rounded-lg">
                             {ex.target_class}
                           </span>
                         </td>
@@ -1673,7 +1673,7 @@ export default function AdminDashboard({ users, exams, submissions, schedules = 
                           {ex.scheduleMatch ? (
                             <div>
                               <p className="font-bold text-slate-800">{formatIndoDate(ex.scheduleMatch.exam_date)}</p>
-                              <p className="text-sky-600-600 font-semibold">
+                              <p className="text-sky-600 font-semibold">
                                 Sesi {ex.scheduleMatch.session} ({ex.scheduleMatch.start_time} - {ex.scheduleMatch.end_time})
                               </p>
                             </div>
@@ -1793,10 +1793,10 @@ export default function AdminDashboard({ users, exams, submissions, schedules = 
                           </p>
                         </td>
                         <td className="px-4 py-3">
-                          <span className="text-[11px] font-bold text-sky-600-600 uppercase block">{ex?.subject || '-'}</span>
+                          <span className="text-[11px] font-bold text-sky-600 uppercase block">{ex?.subject || '-'}</span>
                           <span className="text-xs text-slate-700">{ex?.title || '-'}</span>
                         </td>
-                        <td className="px-4 py-3 font-extrabold text-sky-600-700">{sub.total_score}</td>
+                        <td className="px-4 py-3 font-extrabold text-sky-700">{sub.total_score}</td>
                         <td className="px-4 py-3">
                           {sub.status === 'terminated' ? (
                             <span className="px-2 py-0.5 bg-rose-100 text-rose-700 rounded-full text-[11px] font-bold">
@@ -1878,7 +1878,7 @@ export default function AdminDashboard({ users, exams, submissions, schedules = 
                 <button
                   type="button"
                   onClick={handlePrintRecapPDF}
-                  className="px-3.5 py-2 bg-sky-600-600 hover:bg-sky-600-700 text-white text-xs font-bold rounded-xl inline-flex items-center gap-1.5"
+                  className="px-3.5 py-2 bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold rounded-xl inline-flex items-center gap-1.5"
                 >
                   <Printer className="w-4 h-4" />
                   <span>Cetak PDF Rekap</span>
@@ -1945,13 +1945,13 @@ export default function AdminDashboard({ users, exams, submissions, schedules = 
             </div>
           </div>
 
-          <div className="bg-sky-600-50/70 border border-sky-600-200 p-4 rounded-2xl flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="bg-sky-50/70 border border-sky-200 p-4 rounded-2xl flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div>
-              <h3 className="font-bold text-sky-600-950 text-sm flex items-center gap-1.5">
-                <Printer className="w-4 h-4 text-sky-600-600" />
+              <h3 className="font-bold text-sky-950 text-sm flex items-center gap-1.5">
+                <Printer className="w-4 h-4 text-sky-600" />
                 <span>Cetak Rapor Nilai Per Siswa (PDF)</span>
               </h3>
-              <p className="text-xs text-sky-600-700 mt-0.5">Cetak lembar rapor nilai seluruh mata pelajaran milik satu siswa.</p>
+              <p className="text-xs text-sky-700 mt-0.5">Cetak lembar rapor nilai seluruh mata pelajaran milik satu siswa.</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <select
@@ -1960,7 +1960,7 @@ export default function AdminDashboard({ users, exams, submissions, schedules = 
                   setReportClassFilter(e.target.value);
                   setReportStudentId('');
                 }}
-                className="px-3 py-2 rounded-xl border border-sky-600-300 bg-white text-xs font-bold text-slate-700"
+                className="px-3 py-2 rounded-xl border border-sky-300 bg-white text-xs font-bold text-slate-700"
               >
                 <option value="">-- Pilih Kelas --</option>
                 {availableClasses.map((cls) => (
@@ -1973,7 +1973,7 @@ export default function AdminDashboard({ users, exams, submissions, schedules = 
               <select
                 value={reportStudentId}
                 onChange={(e) => setReportStudentId(e.target.value)}
-                className="px-3 py-2 rounded-xl border border-sky-600-300 bg-white text-xs font-bold text-slate-700 min-w-[180px]"
+                className="px-3 py-2 rounded-xl border border-sky-300 bg-white text-xs font-bold text-slate-700 min-w-[180px]"
               >
                 <option value="">-- Pilih Nama Siswa --</option>
                 {users
@@ -1990,7 +1990,7 @@ export default function AdminDashboard({ users, exams, submissions, schedules = 
                 type="button"
                 disabled={!reportStudentId}
                 onClick={() => handlePrintStudentReportPDF(reportStudentId)}
-                className="px-4 py-2 bg-sky-600-600 hover:bg-sky-600-700 disabled:bg-slate-300 text-white text-xs font-bold rounded-xl inline-flex items-center gap-1.5"
+                className="px-4 py-2 bg-sky-600 hover:bg-sky-700 disabled:bg-slate-300 text-white text-xs font-bold rounded-xl inline-flex items-center gap-1.5"
               >
                 <Printer className="w-4 h-4" />
                 <span>Cetak PDF Siswa</span>
@@ -2024,13 +2024,13 @@ export default function AdminDashboard({ users, exams, submissions, schedules = 
                         </td>
                         <td className="px-4 py-3.5 text-xs font-bold text-slate-700">{stu?.class_name || '-'}</td>
                         <td className="px-4 py-3.5">
-                          <span className="text-[11px] font-bold text-sky-600-600 uppercase block">{ex?.subject}</span>
+                          <span className="text-[11px] font-bold text-sky-600 uppercase block">{ex?.subject}</span>
                           <span className="text-slate-700 text-xs">{ex?.title}</span>
                         </td>
                         <td className="px-4 py-3.5 text-xs">
                           Auto: <b>{sub.pg_score}</b> | Esai: <b>{sub.essay_score}</b>
                         </td>
-                        <td className="px-4 py-3.5 font-extrabold text-sky-600-700 text-base">{sub.total_score}</td>
+                        <td className="px-4 py-3.5 font-extrabold text-sky-700 text-base">{sub.total_score}</td>
                         <td className="px-4 py-3.5">
                           {sub.is_essay_graded ? (
                             <span className="px-2 py-0.5 bg-emerald-100 text-emerald-700 rounded-full text-[11px] font-bold">
@@ -2046,7 +2046,7 @@ export default function AdminDashboard({ users, exams, submissions, schedules = 
                           <button
                             type="button"
                             onClick={() => handlePrintStudentReportPDF(sub.student_id)}
-                            className="p-1.5 bg-slate-100 hover:bg-sky-600-100 text-slate-700 hover:text-sky-600-700 rounded-lg"
+                            className="p-1.5 bg-slate-100 hover:bg-sky-100 text-slate-700 hover:text-sky-700 rounded-lg"
                             title="Cetak PDF Rapor Siswa"
                           >
                             <Printer className="w-4 h-4" />

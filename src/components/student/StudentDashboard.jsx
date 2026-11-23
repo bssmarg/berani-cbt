@@ -132,13 +132,13 @@ export default function StudentDashboard({ currentUser, exams, submissions, sche
   return (
     <div className="space-y-6">
       {/* Kartu Identitas Siswa */}
-      <div className="bg-gradient-to-r from-indigo-900 to-indigo-800 text-white p-5 rounded-3xl shadow-md flex flex-wrap items-center justify-between gap-4">
+      <div className="bg-gradient-to-r from-sky-600-900 to-sky-600-800 text-white p-5 rounded-3xl shadow-md flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
           {currentUser.photo_url ? (
             <img
               src={currentUser.photo_url}
               alt={currentUser.name}
-              className="w-12 h-14 rounded-xl object-cover border-2 border-indigo-300 shrink-0"
+              className="w-12 h-14 rounded-xl object-cover border-2 border-sky-600-300 shrink-0"
             />
           ) : (
             <div className="w-12 h-12 rounded-2xl bg-white/15 flex items-center justify-center font-extrabold text-lg">
@@ -147,7 +147,7 @@ export default function StudentDashboard({ currentUser, exams, submissions, sche
           )}
           <div>
             <h2 className="font-extrabold text-base sm:text-lg">{currentUser.name}</h2>
-            <p className="text-xs text-indigo-200">
+            <p className="text-xs text-sky-600-200">
               Kelas <b>{currentUser.class_name || '-'}</b>
               {currentUser.exam_number ? ` • No. Peserta: ${currentUser.exam_number}` : ` • NISN: ${currentUser.username}`}
             </p>
@@ -155,11 +155,11 @@ export default function StudentDashboard({ currentUser, exams, submissions, sche
         </div>
         <div className="flex gap-3 text-center">
           <div className="bg-white/10 px-3.5 py-2 rounded-2xl">
-            <span className="text-[10px] uppercase text-indigo-200 block">Tersedia</span>
+            <span className="text-[10px] uppercase text-sky-600-200 block">Tersedia</span>
             <span className="font-extrabold text-base">{availableExamsList.length}</span>
           </div>
           <div className="bg-white/10 px-3.5 py-2 rounded-2xl">
-            <span className="text-[10px] uppercase text-indigo-200 block">Selesai</span>
+            <span className="text-[10px] uppercase text-sky-600-200 block">Selesai</span>
             <span className="font-extrabold text-base">{mySubmissions.length}</span>
           </div>
         </div>
@@ -230,7 +230,7 @@ export default function StudentDashboard({ currentUser, exams, submissions, sche
               <div key={exam.id} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between gap-4">
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <span className="px-2.5 py-0.5 bg-indigo-50 text-indigo-700 font-bold text-xs rounded-lg">
+                    <span className="px-2.5 py-0.5 bg-sky-600-50 text-sky-600-700 font-bold text-xs rounded-lg">
                       {exam.subject}
                     </span>
                     {submission?.allow_retake && (
@@ -245,7 +245,7 @@ export default function StudentDashboard({ currentUser, exams, submissions, sche
                       Durasi: <b>{exam.duration_minutes} Menit</b> • Jumlah Soal: <b>{exam.questions?.length || 0} Butir</b>
                     </p>
                     {scheduleInfo && (
-                      <p className="text-indigo-700 font-medium">
+                      <p className="text-sky-600-700 font-medium">
                         Jadwal: {formatIndoDate(scheduleInfo.exam_date)} ({scheduleInfo.start_time} - {scheduleInfo.end_time})
                       </p>
                     )}
@@ -267,7 +267,7 @@ export default function StudentDashboard({ currentUser, exams, submissions, sche
                     type="button"
                     disabled={startingExamId === exam.id}
                     onClick={() => handleEnterExam(exam)}
-                    className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 text-white text-xs font-bold rounded-xl inline-flex items-center gap-1.5 shrink-0 shadow-sm"
+                    className="px-4 py-2.5 bg-sky-600-600 hover:bg-sky-600-700 disabled:bg-sky-600-400 text-white text-xs font-bold rounded-xl inline-flex items-center gap-1.5 shrink-0 shadow-sm"
                   >
                     {startingExamId === exam.id ? (
                       <RefreshCw className="w-4 h-4 animate-spin" />
@@ -327,7 +327,7 @@ export default function StudentDashboard({ currentUser, exams, submissions, sche
 
           {filteredMySchedules.map((sch) => (
             <div key={sch.id} className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-              <div className="bg-indigo-950 text-white px-5 py-3 flex items-center justify-between">
+              <div className="bg-sky-600-950 text-white px-5 py-3 flex items-center justify-between">
                 <span className="font-bold text-sm">{formatIndoDate(sch.exam_date)}</span>
                 <span className="text-xs bg-white/15 px-2.5 py-0.5 rounded-lg">Kelas {myClass}</span>
               </div>
@@ -344,7 +344,7 @@ export default function StudentDashboard({ currentUser, exams, submissions, sche
                   <tbody className="divide-y divide-slate-100">
                     {sch.matchedSlots.map((slot, i) => (
                       <tr key={i} className="hover:bg-slate-50">
-                        <td className="px-4 py-3 font-bold text-indigo-700">
+                        <td className="px-4 py-3 font-bold text-sky-600-700">
                           Sesi {slot.session || i + 1} ({slot.start_time || '-'} - {slot.end_time || '-'})
                         </td>
                         <td className="px-4 py-3 font-semibold text-slate-800">{slot.subject || '-'}</td>
@@ -379,7 +379,7 @@ export default function StudentDashboard({ currentUser, exams, submissions, sche
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="px-2.5 py-0.5 bg-indigo-50 text-indigo-700 font-bold text-xs rounded-lg">
+                      <span className="px-2.5 py-0.5 bg-sky-600-50 text-sky-600-700 font-bold text-xs rounded-lg">
                         {ex?.subject || 'Mata Pelajaran'}
                       </span>
                       {sub.is_essay_graded ? (
@@ -407,7 +407,7 @@ export default function StudentDashboard({ currentUser, exams, submissions, sche
                     <span className="text-[10px] font-bold uppercase text-slate-500 block">
                       {sub.is_essay_graded ? 'Nilai Akhir' : 'Nilai Sementara'}
                     </span>
-                    <span className="text-2xl font-extrabold text-indigo-700">{sub.total_score}</span>
+                    <span className="text-2xl font-extrabold text-sky-600-700">{sub.total_score}</span>
                     <span className="text-[11px] text-slate-500 block">
                       Auto: <b>{sub.pg_score}</b> | Esai: <b>{sub.essay_score}</b>
                     </span>

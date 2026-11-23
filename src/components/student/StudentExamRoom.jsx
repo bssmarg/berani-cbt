@@ -367,7 +367,7 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
             type="button"
             disabled={submitting}
             onClick={() => retrySubmitPayload(failedSubmitPayload)}
-            className="w-full py-3.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 text-white font-bold rounded-xl text-sm shadow-lg"
+            className="w-full py-3.5 bg-sky-600-600 hover:bg-sky-600-700 disabled:bg-sky-600-400 text-white font-bold rounded-xl text-sm shadow-lg"
           >
             {submitting ? 'Mencoba Mengirim...' : '🔄 Kirim Ulang Jawaban Sekarang'}
           </button>
@@ -405,7 +405,7 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
               <span className="text-xs font-bold uppercase text-slate-500">
                 {finalReport.hasEssay ? 'Nilai Sementara (Koreksi Otomatis)' : 'Nilai Akhir Anda'}
               </span>
-              <p className="text-4xl font-extrabold text-indigo-700 mt-1">{finalReport.total_score}</p>
+              <p className="text-4xl font-extrabold text-sky-600-700 mt-1">{finalReport.total_score}</p>
               {finalReport.hasEssay && (
                 <p className="text-[11px] text-amber-700 font-semibold mt-1">
                   *Soal esai akan diperiksa manual oleh Guru.
@@ -428,7 +428,7 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
 
             <button
               onClick={onFinish}
-              className="w-full py-3.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-sm transition"
+              className="w-full py-3.5 bg-sky-600-600 hover:bg-sky-600-700 text-white font-bold rounded-xl text-sm transition"
             >
               Kembali ke Halaman Utama
             </button>
@@ -502,7 +502,7 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
             </button>
             <div
               className={`px-3 py-1.5 rounded-xl font-mono font-extrabold text-sm sm:text-base flex items-center gap-1.5 ${
-                timeLeft < 300 ? 'bg-rose-600 text-white animate-pulse' : 'bg-indigo-600 text-white'
+                timeLeft < 300 ? 'bg-rose-600 text-white animate-pulse' : 'bg-sky-600-600 text-white'
               }`}
             >
               <Clock className="w-4 h-4" />
@@ -525,7 +525,7 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
                 onClick={() => setCurrentIndex(idx)}
                 className={`w-9 h-9 rounded-xl font-bold text-xs shrink-0 transition ${
                   isCurrent
-                    ? 'bg-indigo-600 text-white ring-2 ring-indigo-300'
+                    ? 'bg-sky-600-600 text-white ring-2 ring-sky-600-300'
                     : answered
                     ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
                     : 'bg-slate-100 text-slate-600'
@@ -539,7 +539,7 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
 
         <div className="bg-white p-5 sm:p-7 rounded-3xl border border-slate-200 shadow-sm space-y-5">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-            <span className="px-3 py-1 bg-indigo-50 text-indigo-700 text-xs font-bold rounded-full">
+            <span className="px-3 py-1 bg-sky-600-50 text-sky-600-700 text-xs font-bold rounded-full">
               {isGroupedBSTable && bsGroupStart !== bsGroupEnd
                 ? `Soal Nomor ${bsGroupStart + 1} – ${bsGroupEnd + 1} dari ${exam.questions.length}`
                 : `Soal ${currentIndex + 1} dari ${exam.questions.length}`}
@@ -592,13 +592,13 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
                       onClick={() => handleAnswerChange({ ...answers, [currentQuestion.id]: opt })}
                       className={`w-full text-left p-3.5 sm:p-4 rounded-2xl border-2 transition flex items-start gap-3 ${
                         selected
-                          ? 'border-indigo-600 bg-indigo-50/70 text-indigo-950'
+                          ? 'border-sky-600-600 bg-sky-600-50/70 text-sky-600-950'
                           : 'border-slate-200 hover:border-slate-300 bg-white text-slate-700'
                       }`}
                     >
                       <span
                         className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs shrink-0 ${
-                          selected ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600'
+                          selected ? 'bg-sky-600-600 text-white' : 'bg-slate-100 text-slate-600'
                         }`}
                       >
                         {opt}
@@ -639,9 +639,9 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
                         <tr
                           key={bsQ.id}
                           onClick={() => setCurrentIndex(realIdx)}
-                          className={`transition ${isRowFocused ? 'bg-indigo-50/40' : 'hover:bg-slate-50/80'}`}
+                          className={`transition ${isRowFocused ? 'bg-sky-600-50/40' : 'hover:bg-slate-50/80'}`}
                         >
-                          <td className="py-3.5 px-2.5 text-center font-extrabold text-indigo-700 border-r border-slate-200">
+                          <td className="py-3.5 px-2.5 text-center font-extrabold text-sky-600-700 border-r border-slate-200">
                             {realIdx + 1}
                           </td>
                           <td className="py-3.5 px-4 font-medium text-slate-800 border-r border-slate-200 leading-snug space-y-2">
@@ -857,7 +857,7 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
                     triggerViolation('Mencoba melakukan Paste pada kolom esai');
                   }}
                   placeholder="Tuliskan jawaban lengkap Anda di sini..."
-                  className="w-full p-4 rounded-2xl border-2 border-slate-300 focus:border-indigo-600 outline-none text-sm sm:text-base"
+                  className="w-full p-4 rounded-2xl border-2 border-slate-300 focus:border-sky-600-600 outline-none text-sm sm:text-base"
                 />
               </div>
             </>
@@ -888,7 +888,7 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
                     : Math.min(exam.questions.length - 1, prev + 1)
                 )
               }
-              className="px-5 py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold"
+              className="px-5 py-3 rounded-2xl bg-sky-600-600 hover:bg-sky-600-700 text-white text-sm font-bold"
             >
               Selanjutnya →
             </button>

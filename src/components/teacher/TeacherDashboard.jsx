@@ -14,7 +14,7 @@ import LiveMonitoringPanel from '../shared/LiveMonitoringPanel';
 import BeritaAcaraAttendancePanel from '../shared/BeritaAcaraAttendancePanel';
 
 export default function TeacherDashboard({ currentUser, exams, submissions, users, schedules = [], refreshData, showToast }) {
-  const [tab, setTab] = useState('create'); // create | my_exams | schedules | live | grades | berita_acara
+  const [tab, setTab] = useState('create'); // create | my_exams | all_schedules | proctor_schedules | live | grades | berita_acara
   const [editingExamId, setEditingExamId] = useState(null);
   const [cloningExam, setCloningExam] = useState(null);
   const [examMeta, setExamMeta] = useState({
@@ -29,14 +29,15 @@ export default function TeacherDashboard({ currentUser, exams, submissions, user
 
   // Loading states untuk aksi upload & hapus
   const [uploadingExcelQ, setUploadingExcelQ] = useState(false);
-  const [uploadingMediaQId, setUploadingMediaQId] = useState(null); // { id, type: 'image'|'audio' }
+  const [uploadingMediaQId, setUploadingMediaQId] = useState(null);
   const [deletingExamId, setDeletingExamId] = useState(null);
   const [deletingSubId, setDeletingSubId] = useState(null);
 
-  // State Filter Jadwal Ujian & Mengawas
-  const [scheduleDateFilter, setScheduleDateFilter] = useState('ALL');
-  const [scheduleDayFilter, setScheduleDayFilter] = useState('ALL');
-  const [onlyMyProctorFilter, setOnlyMyProctorFilter] = useState(false);
+  // State Filter Jadwal Seluruh Ujian & Jadwal Mengawas Saya
+  const [allSchedDateFilter, setAllSchedDateFilter] = useState('ALL');
+  const [allSchedDayFilter, setAllSchedDayFilter] = useState('ALL');
+  const [proctorDateFilter, setProctorDateFilter] = useState('ALL');
+  const [proctorDayFilter, setProctorDayFilter] = useState('ALL');
 
   const [gradingSubmission, setGradingSubmission] = useState(null);
   const [essayScoresInput, setEssayScoresInput] = useState({});
@@ -409,7 +410,7 @@ export default function TeacherDashboard({ currentUser, exams, submissions, user
   const myExams = exams.filter((e) => e.teacher_id === currentUser.id || currentUser.role === 'admin');
   const mySubmissions = submissions.filter((s) => myExams.some((e) => e.id === s.exam_id));
 
-  // Helpers Jadwal Ujian & Jadwal Mengawas
+  // Helpers Jadwal Seluruh Ujian & Jadwal Mengawas Saya
   const formatIndoDate = (dateStr) => {
     if (!dateStr) return '-';
     const d = new Date(`${dateStr}T00:00:00`);
@@ -438,23 +439,27 @@ export default function TeacherDashboard({ currentUser, exams, submissions, user
     return Boolean(proctor && myName && (proctor === myName || proctor.includes(myName) || myName.includes(proctor)));
   };
 
-  const filteredSchedules = schedules
-    .filter((sch) => {
-      if (scheduleDateFilter !== 'ALL' && sch.exam_date !== scheduleDateFilter) return false;
-      if (scheduleDayFilter !== 'ALL' && getDayName(sch.exam_date) !== scheduleDayFilter) return false;
-      if (onlyMyProctorFilter) {
-        return (sch.slots || []).some((sl) => isMyProctorSlot(sl));
-      }
-      return true;
-    })
+  // 1. Jadwal Seluruh Ujian (tanpa filter guru)
+  const filteredAllSchedules = schedules.filter((sch) => {
+    if (allSchedDateFilter !== 'ALL' && sch.exam_date !== allSchedDateFilter) return false;
+    if (allSchedDayFilter !== 'ALL' && getDayName(sch.exam_date) !== allSchedDayFilter) return false;
+    return true;
+  });
+
+  // 2. Jadwal Mengawas Saya (otomatis difilter hanya untuk guru yang login)
+  const myProctorSchedules = schedules
     .map((sch) => ({
       ...sch,
-      filteredSlots: onlyMyProctorFilter
-        ? (sch.slots || []).filter((sl) => isMyProctorSlot(sl))
-        : sch.slots || [],
-    }));
+      mySlots: (sch.slots || []).filter((sl) => isMyProctorSlot(sl)),
+    }))
+    .filter((sch) => sch.mySlots.length > 0)
+    .filter((sch) => {
+      if (proctorDateFilter !== 'ALL' && sch.exam_date !== proctorDateFilter) return false;
+      if (proctorDayFilter !== 'ALL' && getDayName(sch.exam_date) !== proctorDayFilter) return false;
+      return true;
+    });
 
-  const myProctorCount = schedules.reduce(
+  const myProctorTotalSessions = schedules.reduce(
     (sum, sch) => sum + (sch.slots || []).filter((sl) => isMyProctorSlot(sl)).length,
     0
   );
@@ -771,10 +776,16 @@ export default function TeacherDashboard({ currentUser, exams, submissions, user
         />
         <TabButton active={tab === 'my_exams'} onClick={() => setTab('my_exams')} icon={<BookOpen className="w-4 h-4" />} label={`Bank Soal Saya (${myExams.length})`} />
         <TabButton
-          active={tab === 'schedules'}
-          onClick={() => setTab('schedules')}
+          active={tab === 'all_schedules'}
+          onClick={() => setTab('all_schedules')}
           icon={<Calendar className="w-4 h-4" />}
-          label={`Jadwal Ujian & Mengawas (${myProctorCount})`}
+          label={`Jadwal Seluruh Ujian (${schedules.length})`}
+        />
+        <TabButton
+          active={tab === 'proctor_schedules'}
+          onClick={() => setTab('proctor_schedules')}
+          icon={<ShieldCheck className="w-4 h-4" />}
+          label={`Jadwal Mengawas Saya (${myProctorTotalSessions})`}
         />
         <TabButton active={tab === 'live'} onClick={() => setTab('live')} icon={<Activity className="w-4 h-4" />} label="Live Monitoring" />
         <TabButton
@@ -1376,37 +1387,20 @@ export default function TeacherDashboard({ currentUser, exams, submissions, user
         </div>
       )}
 
-      {/* TAB 3: JADWAL UJIAN & JADWAL MENGAWAS */}
-      {tab === 'schedules' && (
+      {/* TAB 3: JADWAL SELURUH UJIAN (TANPA FILTER GURU) */}
+      {tab === 'all_schedules' && (
         <div className="space-y-4">
           <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="font-bold text-slate-800 text-sm">Jadwal Pelaksanaan Ujian & Tugas Mengawas</h2>
-                <p className="text-xs text-slate-500">
-                  Anda terjadwal mengawas pada <b>{myProctorCount} sesi</b>. Gunakan filter di bawah untuk melihat jadwal spesifik.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setOnlyMyProctorFilter((prev) => !prev)}
-                className={`px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border transition ${
-                  onlyMyProctorFilter
-                    ? 'bg-indigo-600 text-white border-indigo-600'
-                    : 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
-                }`}
-              >
-                <ShieldCheck className="w-4 h-4" />
-                <span>{onlyMyProctorFilter ? 'Menampilkan Jadwal Mengawas Saya ✓' : 'Filter Khusus Jadwal Mengawas Saya'}</span>
-              </button>
+            <div>
+              <h2 className="font-bold text-slate-800 text-sm">Jadwal Seluruh Pelaksanaan Ujian</h2>
+              <p className="text-xs text-slate-500">Menampilkan seluruh jadwal ujian semua mata pelajaran dan kelas.</p>
             </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-[11px] font-bold text-slate-500 mb-1">Filter Hari</label>
                 <select
-                  value={scheduleDayFilter}
-                  onChange={(e) => setScheduleDayFilter(e.target.value)}
+                  value={allSchedDayFilter}
+                  onChange={(e) => setAllSchedDayFilter(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 bg-white"
                 >
                   <option value="ALL">Semua Hari</option>
@@ -1420,8 +1414,8 @@ export default function TeacherDashboard({ currentUser, exams, submissions, user
               <div>
                 <label className="block text-[11px] font-bold text-slate-500 mb-1">Filter Tanggal Pelaksanaan</label>
                 <select
-                  value={scheduleDateFilter}
-                  onChange={(e) => setScheduleDateFilter(e.target.value)}
+                  value={allSchedDateFilter}
+                  onChange={(e) => setAllSchedDateFilter(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 bg-white"
                 >
                   <option value="ALL">Semua Tanggal</option>
@@ -1435,12 +1429,12 @@ export default function TeacherDashboard({ currentUser, exams, submissions, user
             </div>
           </div>
 
-          {filteredSchedules.map((sch) => (
+          {filteredAllSchedules.map((sch) => (
             <div key={sch.id} className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-              <div className="bg-indigo-950 text-white px-5 py-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="bg-slate-800 text-white px-5 py-3 flex flex-wrap items-center justify-between gap-2">
                 <span className="font-bold text-sm">{formatIndoDate(sch.exam_date)}</span>
                 <span className="text-xs bg-white/15 px-2.5 py-1 rounded-lg">
-                  {sch.filteredSlots.length} Sesi Ditampilkan
+                  {(sch.slots || []).length} Sesi Ujian
                 </span>
               </div>
               <div className="overflow-x-auto">
@@ -1455,42 +1449,121 @@ export default function TeacherDashboard({ currentUser, exams, submissions, user
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {sch.filteredSlots.map((slot, i) => {
-                      const mine = isMyProctorSlot(slot);
-                      return (
-                        <tr key={i} className={mine ? 'bg-amber-50/70' : 'hover:bg-slate-50'}>
-                          <td className="px-4 py-3 font-bold text-indigo-700">
-                            Sesi {slot.session || i + 1} ({slot.start_time || '-'} - {slot.end_time || '-'})
-                          </td>
-                          <td className="px-4 py-3 font-semibold text-slate-800">{slot.subject || '-'}</td>
-                          <td className="px-4 py-3 font-bold">{slot.class_name || slot.target_class || '-'}</td>
-                          <td className="px-4 py-3">{slot.room || '-'}</td>
-                          <td className="px-4 py-3">
-                            <span className="font-medium text-slate-700">{slot.proctor_name || '-'}</span>
-                            {mine && (
-                              <span className="ml-2 px-2 py-0.5 bg-amber-200 text-amber-950 rounded-full text-[10px] font-extrabold">
-                                Tugas Anda
-                              </span>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
+                    {(sch.slots || []).map((slot, i) => (
+                      <tr key={i} className="hover:bg-slate-50">
+                        <td className="px-4 py-3 font-bold text-indigo-700">
+                          Sesi {slot.session || i + 1} ({slot.start_time || '-'} - {slot.end_time || '-'})
+                        </td>
+                        <td className="px-4 py-3 font-semibold text-slate-800">{slot.subject || '-'}</td>
+                        <td className="px-4 py-3 font-bold">{slot.class_name || slot.target_class || '-'}</td>
+                        <td className="px-4 py-3">{slot.room || '-'}</td>
+                        <td className="px-4 py-3 font-medium text-slate-700">{slot.proctor_name || '-'}</td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
               </div>
             </div>
           ))}
 
-          {filteredSchedules.length === 0 && (
+          {filteredAllSchedules.length === 0 && (
             <div className="bg-white p-10 rounded-2xl border border-dashed border-slate-300 text-center text-slate-400 text-sm">
-              Tidak ada jadwal ujian / mengawas pada filter hari atau tanggal yang dipilih.
+              Belum ada jadwal ujian pada filter hari atau tanggal yang dipilih.
             </div>
           )}
         </div>
       )}
 
-      {/* TAB 4: LIVE MONITORING */}
+      {/* TAB 4: JADWAL MENGAWAS SAYA (KHUSUS GURU YANG LOGIN) */}
+      {tab === 'proctor_schedules' && (
+        <div className="space-y-4">
+          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+            <div>
+              <h2 className="font-bold text-slate-800 text-sm">Jadwal Mengawas Khusus: {currentUser.name}</h2>
+              <p className="text-xs text-slate-500">
+                Menampilkan sesi ujian di mana Anda bertugas sebagai pengawas ruang ({myProctorTotalSessions} sesi).
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-500 mb-1">Filter Hari Mengawas</label>
+                <select
+                  value={proctorDayFilter}
+                  onChange={(e) => setProctorDayFilter(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 bg-white"
+                >
+                  <option value="ALL">Semua Hari</option>
+                  {availableScheduleDays.map((day) => (
+                    <option key={day} value={day}>
+                      {day}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-500 mb-1">Filter Tanggal Mengawas</label>
+                <select
+                  value={proctorDateFilter}
+                  onChange={(e) => setProctorDateFilter(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 bg-white"
+                >
+                  <option value="ALL">Semua Tanggal</option>
+                  {availableScheduleDates.map((dt) => (
+                    <option key={dt} value={dt}>
+                      {formatIndoDate(dt)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </div>
+
+          {myProctorSchedules.map((sch) => (
+            <div key={sch.id} className="bg-white rounded-2xl border border-amber-300 shadow-sm overflow-hidden">
+              <div className="bg-indigo-950 text-white px-5 py-3 flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold text-sm">{formatIndoDate(sch.exam_date)}</span>
+                <span className="text-xs bg-amber-400 text-slate-950 font-extrabold px-2.5 py-0.5 rounded-lg">
+                  {sch.mySlots.length} Sesi Mengawas
+                </span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-amber-50 text-amber-950 uppercase border-b border-amber-200">
+                    <tr>
+                      <th className="px-4 py-2.5">Sesi & Waktu</th>
+                      <th className="px-4 py-2.5">Mata Pelajaran</th>
+                      <th className="px-4 py-2.5">Kelas</th>
+                      <th className="px-4 py-2.5">Ruang Tugas</th>
+                      <th className="px-4 py-2.5">Pengawas</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {sch.mySlots.map((slot, i) => (
+                      <tr key={i} className="bg-amber-50/30 hover:bg-amber-50/70">
+                        <td className="px-4 py-3 font-bold text-indigo-700">
+                          Sesi {slot.session || i + 1} ({slot.start_time || '-'} - {slot.end_time || '-'})
+                        </td>
+                        <td className="px-4 py-3 font-semibold text-slate-800">{slot.subject || '-'}</td>
+                        <td className="px-4 py-3 font-bold">{slot.class_name || slot.target_class || '-'}</td>
+                        <td className="px-4 py-3 font-bold text-emerald-700">{slot.room || '-'}</td>
+                        <td className="px-4 py-3 font-bold text-slate-800">{slot.proctor_name || currentUser.name}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ))}
+
+          {myProctorSchedules.length === 0 && (
+            <div className="bg-white p-10 rounded-2xl border border-dashed border-slate-300 text-center text-slate-400 text-sm">
+              Tidak ada jadwal mengawas atas nama <b>{currentUser.name}</b> pada filter yang dipilih.
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 5: LIVE MONITORING */}
       {tab === 'live' && (
         <LiveMonitoringPanel
           exams={myExams}
@@ -1501,7 +1574,7 @@ export default function TeacherDashboard({ currentUser, exams, submissions, user
         />
       )}
 
-      {/* TAB 5: NILAI & KOREKSI ESAI */}
+      {/* TAB 6: NILAI & KOREKSI ESAI */}
       {tab === 'grades' && (
         <div className="space-y-4">
           <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
@@ -1730,7 +1803,7 @@ export default function TeacherDashboard({ currentUser, exams, submissions, user
         </div>
       )}
 
-      {/* TAB 6: BERITA ACARA */}
+      {/* TAB 7: BERITA ACARA */}
       {tab === 'berita_acara' && (
         <BeritaAcaraAttendancePanel
           exams={myExams}

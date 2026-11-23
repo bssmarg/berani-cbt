@@ -1,218 +1,462 @@
-import React, { useState, useEffect } from 'react';
-import { Clock, Play, Key } from 'lucide-react';
-import { supabase } from '../../lib/supabase';
+import React, { useState } from 'react';
+import {
+  Play, KeyRound, Calendar, Award, CheckCircle2, ShieldAlert,
+  Clock, BookOpen, AlertTriangle, RotateCcw, RefreshCw
+} from 'lucide-react';
+import TabButton from '../common/TabButton';
 
-export default function StudentDashboard({ currentUser, exams, submissions, onStartExam, showToast }) {
-  const [tokenModalExam, setTokenModalExam] = useState(null);
-  const [inputToken, setInputToken] = useState('');
-  const [activeSessionsMap, setActiveSessionsMap] = useState({});
+export default function StudentDashboard({ currentUser, exams, submissions, schedules = [], onStartExam, showToast }) {
+  const [tab, setTab] = useState('available'); // available | schedule | completed
+  const [tokenInputs, setTokenInputs] = useState({});
+  const [startingExamId, setStartingExamId] = useState(null);
 
+  // Filter Hari & Tanggal
+  const [availDayFilter, setAvailDayFilter] = useState('ALL');
+  const [availDateFilter, setAvailDateFilter] = useState('ALL');
+  const [schedDayFilter, setSchedDayFilter] = useState('ALL');
+  const [schedDateFilter, setSchedDateFilter] = useState('ALL');
+
+  const myClass = String(currentUser.class_name || '').trim().toUpperCase();
   const classExams = exams.filter(
-    (e) => e.target_class?.toUpperCase() === currentUser.class_name?.toUpperCase()
+    (ex) => String(ex.target_class || '').trim().toUpperCase() === myClass
   );
+  const mySubmissions = submissions.filter((sub) => sub.student_id === currentUser.id);
 
-  useEffect(() => {
-    const checkSavedSessions = async () => {
-      if (!currentUser?.id) return;
-      const { data } = await supabase
-        .from('exam_sessions')
-        .select('*')
-        .eq('student_id', currentUser.id)
-        .eq('status', 'working');
+  const formatIndoDate = (dateStr) => {
+    if (!dateStr) return '-';
+    const d = new Date(`${dateStr}T00:00:00`);
+    if (Number.isNaN(d.getTime())) return dateStr;
+    return d.toLocaleDateString('id-ID', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
+  };
 
-      if (data) {
-        const map = {};
-        data.forEach((s) => {
-          map[s.exam_id] = s;
-        });
-        setActiveSessionsMap(map);
+  const getDayName = (dateStr) => {
+    if (!dateStr) return '';
+    const d = new Date(`${dateStr}T00:00:00`);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleDateString('id-ID', { weekday: 'long' });
+  };
+
+  // Jadwal yang relevan dengan kelas siswa
+  const mySchedules = schedules
+    .map((sch) => {
+      const matchedSlots = (sch.slots || []).filter((sl) => {
+        const slotCls = String(sl.class_name || sl.target_class || '').trim().toUpperCase();
+        return !slotCls || slotCls === myClass;
+      });
+      return { ...sch, matchedSlots };
+    })
+    .filter((sch) => sch.matchedSlots.length > 0);
+
+  // Mencocokkan ujian kelas dengan jadwal ujian untuk filter hari & tanggal pada tab Ujian Tersedia
+  const findExamScheduleInfo = (ex) => {
+    const subjLower = String(ex.subject || '').trim().toLowerCase();
+    for (const sch of mySchedules) {
+      const slot = sch.matchedSlots.find(
+        (sl) => String(sl.subject || '').trim().toLowerCase() === subjLower
+      );
+      if (slot) {
+        return {
+          exam_date: sch.exam_date,
+          day_name: getDayName(sch.exam_date),
+          start_time: slot.start_time,
+          end_time: slot.end_time,
+          room: slot.room,
+        };
       }
-    };
-    checkSavedSessions();
-  }, [currentUser?.id, exams]);
+    }
+    return null;
+  };
 
-  const handleVerifyToken = (e) => {
-    e.preventDefault();
-    if (!tokenModalExam) return;
+  const availableExamsList = classExams
+    .map((ex) => {
+      const sub = mySubmissions.find((s) => s.exam_id === ex.id);
+      const isAvailable = !sub || Boolean(sub.allow_retake);
+      const scheduleInfo = findExamScheduleInfo(ex);
+      return { exam: ex, submission: sub, isAvailable, scheduleInfo };
+    })
+    .filter((item) => item.isAvailable);
 
-    if (inputToken.trim().toUpperCase() !== tokenModalExam.token.toUpperCase()) {
-      showToast('Token ujian salah! Periksa kembali kode dari pengawas.', 'error');
+  const filteredAvailableExams = availableExamsList.filter((item) => {
+    if (availDateFilter !== 'ALL') {
+      if (item.scheduleInfo?.exam_date !== availDateFilter) return false;
+    }
+    if (availDayFilter !== 'ALL') {
+      if (item.scheduleInfo?.day_name !== availDayFilter) return false;
+    }
+    return true;
+  });
+
+  const filteredMySchedules = mySchedules.filter((sch) => {
+    if (schedDateFilter !== 'ALL' && sch.exam_date !== schedDateFilter) return false;
+    if (schedDayFilter !== 'ALL' && getDayName(sch.exam_date) !== schedDayFilter) return false;
+    return true;
+  });
+
+  const availableScheduleDates = [...new Set(mySchedules.map((s) => s.exam_date).filter(Boolean))].sort();
+  const availableScheduleDays = [...new Set(mySchedules.map((s) => getDayName(s.exam_date)).filter(Boolean))];
+
+  const handleEnterExam = (exam) => {
+    const enteredToken = String(tokenInputs[exam.id] || '').trim().toUpperCase();
+    const validToken = String(exam.token || '').trim().toUpperCase();
+
+    if (!enteredToken) {
+      showToast('Masukkan Token Ujian terlebih dahulu!', 'error');
+      return;
+    }
+    if (enteredToken !== validToken) {
+      showToast('Token Ujian tidak sesuai! Periksa kembali token dari pengawas.', 'error');
       return;
     }
 
+    setStartingExamId(exam.id);
     try {
       const elem = document.documentElement;
-      if (elem.requestFullscreen) elem.requestFullscreen();
-      else if (elem.webkitRequestFullscreen) elem.webkitRequestFullscreen();
-    } catch (err) {}
+      if (elem.requestFullscreen) {
+        elem.requestFullscreen().catch(() => {});
+      } else if (elem.webkitRequestFullscreen) {
+        elem.webkitRequestFullscreen();
+      }
+    } catch (e) {}
 
-    const examToStart = tokenModalExam;
-    setTokenModalExam(null);
-    setInputToken('');
-    onStartExam(examToStart);
+    setTimeout(() => {
+      setStartingExamId(null);
+      onStartExam(exam);
+    }, 250);
   };
 
   return (
     <div className="space-y-6">
-      <div className="bg-indigo-900 text-white p-5 rounded-3xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <span className="px-3 py-1 bg-indigo-700 rounded-full text-xs font-bold">
-            Kelas {currentUser.class_name || 'Umum'}
-          </span>
-          <h2 className="text-xl font-bold mt-2">Halo, {currentUser.name}</h2>
-          <p className="text-xs text-indigo-200 mt-1">
-            Jawaban Anda tersimpan otomatis ke server setiap saat. Tetap tenang jika koneksi sempat terganggu.
-          </p>
+      {/* Kartu Identitas Siswa */}
+      <div className="bg-gradient-to-r from-indigo-900 to-indigo-800 text-white p-5 rounded-3xl shadow-md flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          {currentUser.photo_url ? (
+            <img
+              src={currentUser.photo_url}
+              alt={currentUser.name}
+              className="w-12 h-14 rounded-xl object-cover border-2 border-indigo-300 shrink-0"
+            />
+          ) : (
+            <div className="w-12 h-12 rounded-2xl bg-white/15 flex items-center justify-center font-extrabold text-lg">
+              {currentUser.name?.charAt(0)}
+            </div>
+          )}
+          <div>
+            <h2 className="font-extrabold text-base sm:text-lg">{currentUser.name}</h2>
+            <p className="text-xs text-indigo-200">
+              Kelas <b>{currentUser.class_name || '-'}</b>
+              {currentUser.exam_number ? ` • No. Peserta: ${currentUser.exam_number}` : ` • NISN: ${currentUser.username}`}
+            </p>
+          </div>
+        </div>
+        <div className="flex gap-3 text-center">
+          <div className="bg-white/10 px-3.5 py-2 rounded-2xl">
+            <span className="text-[10px] uppercase text-indigo-200 block">Tersedia</span>
+            <span className="font-extrabold text-base">{availableExamsList.length}</span>
+          </div>
+          <div className="bg-white/10 px-3.5 py-2 rounded-2xl">
+            <span className="text-[10px] uppercase text-indigo-200 block">Selesai</span>
+            <span className="font-extrabold text-base">{mySubmissions.length}</span>
+          </div>
         </div>
       </div>
 
-      <div className="space-y-3">
-        <h3 className="font-bold text-slate-800 text-base">Daftar Ujian Kelas Anda</h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {classExams.map((ex) => {
-            const mySub = submissions.find((s) => s.exam_id === ex.id && s.student_id === currentUser.id);
-            const savedSess = activeSessionsMap[ex.id];
-            const hasEssay = ex.questions?.some((q) => q.type === 'ESAI');
-            const canTakeExam = !mySub || (mySub.status === 'terminated' && mySub.allow_retake);
+      {/* Sub Menu Siswa */}
+      <div className="flex overflow-x-auto gap-2 pb-1">
+        <TabButton
+          active={tab === 'available'}
+          onClick={() => setTab('available')}
+          icon={<BookOpen className="w-4 h-4" />}
+          label={`Ujian Tersedia (${availableExamsList.length})`}
+        />
+        <TabButton
+          active={tab === 'schedule'}
+          onClick={() => setTab('schedule')}
+          icon={<Calendar className="w-4 h-4" />}
+          label={`Jadwal Ujian (${mySchedules.length})`}
+        />
+        <TabButton
+          active={tab === 'completed'}
+          onClick={() => setTab('completed')}
+          icon={<Award className="w-4 h-4" />}
+          label={`Ujian Selesai & Nilai (${mySubmissions.length})`}
+        />
+      </div>
 
-            return (
-              <div key={ex.id} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between gap-4">
-                <div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-indigo-600 uppercase">{ex.subject}</span>
-                    <span className="text-xs text-slate-500 flex items-center gap-1">
-                      <Clock className="w-3.5 h-3.5" /> {ex.duration_minutes} Menit
+      {/* TAB 1: UJIAN TERSEDIA (FILTER HARI / TANGGAL) */}
+      {tab === 'available' && (
+        <div className="space-y-4">
+          {availableScheduleDates.length > 0 && (
+            <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-500 mb-1">Filter Hari Ujian</label>
+                <select
+                  value={availDayFilter}
+                  onChange={(e) => setAvailDayFilter(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 bg-white"
+                >
+                  <option value="ALL">Semua Hari</option>
+                  {availableScheduleDays.map((day) => (
+                    <option key={day} value={day}>
+                      {day}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-500 mb-1">Filter Tanggal Ujian</label>
+                <select
+                  value={availDateFilter}
+                  onChange={(e) => setAvailDateFilter(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 bg-white"
+                >
+                  <option value="ALL">Semua Tanggal</option>
+                  {availableScheduleDates.map((dt) => (
+                    <option key={dt} value={dt}>
+                      {formatIndoDate(dt)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {filteredAvailableExams.map(({ exam, submission, scheduleInfo }) => (
+              <div key={exam.id} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between gap-4">
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="px-2.5 py-0.5 bg-indigo-50 text-indigo-700 font-bold text-xs rounded-lg">
+                      {exam.subject}
                     </span>
-                  </div>
-                  <h4 className="font-bold text-lg text-slate-800 mt-1">{ex.title}</h4>
-                  <p className="text-xs text-slate-500 mt-1">{ex.questions?.length || 0} Butir Soal</p>
-                </div>
-
-                {canTakeExam && savedSess && savedSess.answered_count > 0 && (
-                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center justify-between gap-2">
-                    <div>
-                      <p className="font-bold">☁️ Sesi Auto-Save Ditemukan</p>
-                      <p className="text-[11px]">
-                        {savedSess.answered_count} dari {ex.questions?.length || 0} soal terjawab siap dilanjutkan.
-                      </p>
-                    </div>
-                  </div>
-                )}
-
-                {mySub && (
-                  <div
-                    className={`p-3.5 rounded-xl border text-xs space-y-1.5 ${
-                      mySub.status === 'terminated'
-                        ? 'bg-rose-50 border-rose-200 text-rose-900'
-                        : 'bg-slate-50 border-slate-200 text-slate-800'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold">
-                        {mySub.status === 'terminated' ? '⛔ Ujian Dihentikan Paksa' : '✅ Ujian Selesai'}
+                    {submission?.allow_retake && (
+                      <span className="px-2.5 py-0.5 bg-amber-100 text-amber-900 font-bold text-[11px] rounded-full inline-flex items-center gap-1">
+                        <RotateCcw className="w-3 h-3" /> Izin Ujian Ulang Aktif
                       </span>
-                      <span className="text-base font-extrabold text-indigo-700">Nilai: {mySub.total_score}</span>
-                    </div>
-
-                    {mySub.status === 'terminated' && (
-                      <p className="text-[11px] text-rose-700 font-medium">
-                        Alasan: {mySub.termination_reason}
+                    )}
+                  </div>
+                  <h3 className="font-extrabold text-slate-800 text-base">{exam.title}</h3>
+                  <div className="text-xs text-slate-500 space-y-0.5">
+                    <p>
+                      Durasi: <b>{exam.duration_minutes} Menit</b> • Jumlah Soal: <b>{exam.questions?.length || 0} Butir</b>
+                    </p>
+                    {scheduleInfo && (
+                      <p className="text-indigo-700 font-medium">
+                        Jadwal: {formatIndoDate(scheduleInfo.exam_date)} ({scheduleInfo.start_time} - {scheduleInfo.end_time})
                       </p>
                     )}
+                  </div>
+                </div>
 
-                    <div className="pt-1 flex items-center justify-between text-[11px]">
-                      {!hasEssay ? (
-                        <span className="text-emerald-700 font-semibold">Nilai Final (Koreksi Otomatis)</span>
-                      ) : mySub.is_essay_graded ? (
-                        <span className="text-emerald-700 font-semibold">✓ Esai Sudah Diperiksa Guru</span>
+                <div className="pt-2 border-t border-slate-100 flex items-center gap-2">
+                  <div className="relative flex-1">
+                    <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      placeholder="Masukkan Token..."
+                      value={tokenInputs[exam.id] || ''}
+                      onChange={(e) => setTokenInputs({ ...tokenInputs, [exam.id]: e.target.value.toUpperCase() })}
+                      className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-300 font-mono text-xs uppercase font-bold"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={startingExamId === exam.id}
+                    onClick={() => handleEnterExam(exam)}
+                    className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 text-white text-xs font-bold rounded-xl inline-flex items-center gap-1.5 shrink-0 shadow-sm"
+                  >
+                    {startingExamId === exam.id ? (
+                      <RefreshCw className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Play className="w-4 h-4" />
+                    )}
+                    <span>{startingExamId === exam.id ? 'Memuat...' : 'Mulai Ujian'}</span>
+                  </button>
+                </div>
+              </div>
+            ))}
+
+            {filteredAvailableExams.length === 0 && (
+              <div className="col-span-full bg-white p-10 rounded-2xl border border-dashed border-slate-300 text-center text-slate-400 text-sm">
+                Tidak ada ujian yang tersedia untuk kelas Anda pada filter saat ini.
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: JADWAL UJIAN */}
+      {tab === 'schedule' && (
+        <div className="space-y-4">
+          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[11px] font-bold text-slate-500 mb-1">Filter Hari</label>
+              <select
+                value={schedDayFilter}
+                onChange={(e) => setSchedDayFilter(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 bg-white"
+              >
+                <option value="ALL">Semua Hari</option>
+                {availableScheduleDays.map((day) => (
+                  <option key={day} value={day}>
+                    {day}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-500 mb-1">Filter Tanggal</label>
+              <select
+                value={schedDateFilter}
+                onChange={(e) => setSchedDateFilter(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 bg-white"
+              >
+                <option value="ALL">Semua Tanggal</option>
+                {availableScheduleDates.map((dt) => (
+                  <option key={dt} value={dt}>
+                    {formatIndoDate(dt)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {filteredMySchedules.map((sch) => (
+            <div key={sch.id} className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div className="bg-indigo-950 text-white px-5 py-3 flex items-center justify-between">
+                <span className="font-bold text-sm">{formatIndoDate(sch.exam_date)}</span>
+                <span className="text-xs bg-white/15 px-2.5 py-0.5 rounded-lg">Kelas {myClass}</span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
+                    <tr>
+                      <th className="px-4 py-2.5">Sesi & Waktu</th>
+                      <th className="px-4 py-2.5">Mata Pelajaran</th>
+                      <th className="px-4 py-2.5">Ruang</th>
+                      <th className="px-4 py-2.5">Pengawas</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {sch.matchedSlots.map((slot, i) => (
+                      <tr key={i} className="hover:bg-slate-50">
+                        <td className="px-4 py-3 font-bold text-indigo-700">
+                          Sesi {slot.session || i + 1} ({slot.start_time || '-'} - {slot.end_time || '-'})
+                        </td>
+                        <td className="px-4 py-3 font-semibold text-slate-800">{slot.subject || '-'}</td>
+                        <td className="px-4 py-3">{slot.room || '-'}</td>
+                        <td className="px-4 py-3 text-slate-600">{slot.proctor_name || '-'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ))}
+
+          {filteredMySchedules.length === 0 && (
+            <div className="bg-white p-10 rounded-2xl border border-dashed border-slate-300 text-center text-slate-400 text-sm">
+              Belum ada jadwal ujian untuk kelas Anda pada filter ini.
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 3: UJIAN SELESAI, NILAI (SEMENTARA / FINAL) & CATATAN PELANGGARAN */}
+      {tab === 'completed' && (
+        <div className="space-y-4">
+          {mySubmissions.map((sub) => {
+            const ex = exams.find((e) => e.id === sub.exam_id);
+            const violationList = Array.isArray(sub.violations) ? sub.violations : [];
+            const isTerminated = sub.status === 'terminated';
+
+            return (
+              <div key={sub.id} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="px-2.5 py-0.5 bg-indigo-50 text-indigo-700 font-bold text-xs rounded-lg">
+                        {ex?.subject || 'Mata Pelajaran'}
+                      </span>
+                      {sub.is_essay_graded ? (
+                        <span className="px-2.5 py-0.5 bg-emerald-100 text-emerald-800 font-bold text-[11px] rounded-full inline-flex items-center gap-1">
+                          <CheckCircle2 className="w-3 h-3" /> Nilai Final
+                        </span>
                       ) : (
-                        <span className="text-amber-700 font-bold">⏳ Nilai Sementara (Esai Belum Diperiksa)</span>
+                        <span className="px-2.5 py-0.5 bg-amber-100 text-amber-900 font-bold text-[11px] rounded-full inline-flex items-center gap-1">
+                          <Clock className="w-3 h-3" /> Nilai Sementara (Menunggu Koreksi Esai)
+                        </span>
+                      )}
+                      {isTerminated && (
+                        <span className="px-2.5 py-0.5 bg-rose-100 text-rose-700 font-bold text-[11px] rounded-full inline-flex items-center gap-1">
+                          <ShieldAlert className="w-3 h-3" /> Dihentikan Paksa
+                        </span>
                       )}
                     </div>
+                    <h3 className="font-extrabold text-slate-800 text-base mt-1.5">{ex?.title || 'Paket Ujian'}</h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Dikumpulkan: {sub.submitted_at ? new Date(sub.submitted_at).toLocaleString('id-ID') : '-'}
+                    </p>
                   </div>
-                )}
 
-                {canTakeExam ? (
-                  <button
-                    onClick={() => setTokenModalExam(ex)}
-                    className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold rounded-xl flex items-center justify-center gap-2 transition"
-                  >
-                    <Play className="w-4 h-4" />
-                    <span>
-                      {mySub?.allow_retake
-                        ? 'Kerjakan Ujian Ulang (Diizinkan Admin)'
-                        : savedSess && savedSess.answered_count > 0
-                        ? 'Lanjutkan Ujian (Auto-Save)'
-                        : 'Mulai Kerjakan Ujian'}
+                  <div className="bg-slate-50 border border-slate-200 px-4 py-2.5 rounded-2xl text-right shrink-0">
+                    <span className="text-[10px] font-bold uppercase text-slate-500 block">
+                      {sub.is_essay_graded ? 'Nilai Akhir' : 'Nilai Sementara'}
                     </span>
-                  </button>
-                ) : (
-                  <div className="w-full py-2.5 bg-slate-100 text-slate-500 text-xs font-bold rounded-xl text-center">
-                    {mySub?.status === 'terminated'
-                      ? 'Terkunci Permanen (Hubungi Admin untuk Izin Ulang)'
-                      : 'Anda Sudah Menyelesaikan Ujian Ini'}
+                    <span className="text-2xl font-extrabold text-indigo-700">{sub.total_score}</span>
+                    <span className="text-[11px] text-slate-500 block">
+                      Auto: <b>{sub.pg_score}</b> | Esai: <b>{sub.essay_score}</b>
+                    </span>
                   </div>
-                )}
+                </div>
+
+                {/* Catatan Pelanggaran Siswa Selama Ujian */}
+                <div
+                  className={`p-3.5 rounded-xl border text-xs ${
+                    violationList.length > 0
+                      ? 'bg-rose-50/70 border-rose-200 text-rose-900'
+                      : 'bg-emerald-50/60 border-emerald-200 text-emerald-800'
+                  }`}
+                >
+                  {violationList.length === 0 ? (
+                    <p className="font-semibold flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <span>Bersih — Tidak ada pelanggaran tercatat selama ujian berlangsung.</span>
+                    </p>
+                  ) : (
+                    <div className="space-y-1.5">
+                      <p className="font-bold flex items-center gap-1.5 text-rose-800">
+                        <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                        <span>Catatan Pelanggaran Selama Ujian ({violationList.length}x Pelanggaran):</span>
+                      </p>
+                      {sub.termination_reason && (
+                        <p className="text-[11px] font-semibold bg-rose-100 px-2.5 py-1 rounded-lg">
+                          {sub.termination_reason}
+                        </p>
+                      )}
+                      <ul className="list-disc pl-5 space-y-0.5 text-[11px] text-rose-800">
+                        {violationList.map((v, idx) => (
+                          <li key={idx}>
+                            <b>[{v.time || '-'}]</b> {v.reason || 'Pelanggaran tata tertib ujian'}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
               </div>
             );
           })}
 
-          {classExams.length === 0 && (
-            <div className="col-span-full bg-white p-10 rounded-2xl border border-dashed border-slate-300 text-center text-slate-500 text-sm">
-              Belum ada jadwal ujian untuk kelas <b>{currentUser.class_name}</b>.
+          {mySubmissions.length === 0 && (
+            <div className="bg-white p-10 rounded-2xl border border-dashed border-slate-300 text-center text-slate-400 text-sm">
+              Anda belum memiliki riwayat ujian yang telah selesai dikerjakan.
             </div>
           )}
-        </div>
-      </div>
-
-      {tokenModalExam && (
-        <div className="fixed inset-0 bg-slate-900/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <form onSubmit={handleVerifyToken} className="bg-white w-full max-w-sm rounded-3xl p-6 space-y-4 shadow-2xl">
-            <div className="text-center">
-              <div className="w-12 h-12 bg-amber-100 text-amber-700 rounded-2xl flex items-center justify-center mx-auto mb-3">
-                <Key className="w-6 h-6" />
-              </div>
-              <h3 className="font-bold text-lg text-slate-800">Masukkan Token Ujian</h3>
-              <p className="text-xs text-slate-500 mt-1">{tokenModalExam.title}</p>
-            </div>
-
-            <input
-              type="text"
-              maxLength={6}
-              required
-              autoFocus
-              value={inputToken}
-              onChange={(e) => setInputToken(e.target.value.toUpperCase())}
-              placeholder="XXXXXX"
-              className="w-full py-3 text-center font-mono text-2xl font-extrabold tracking-[0.4em] uppercase rounded-2xl border-2 border-indigo-300 focus:border-indigo-600 outline-none"
-            />
-
-            <div className="bg-amber-50 border border-amber-200 p-3 rounded-xl text-[11px] text-amber-900 space-y-1">
-              <p className="font-bold">⚠️ Aturan Ketertiban Ujian:</p>
-              <p>• Layar otomatis masuk mode <b>Fullscreen</b>.</p>
-              <p>• Dilarang pindah tab, keluar aplikasi, split-screen, atau copy-paste.</p>
-              <p>• <b>3x Peringatan = Ujian Dihentikan Paksa!</b></p>
-            </div>
-
-            <div className="flex gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setTokenModalExam(null);
-                  setInputToken('');
-                }}
-                className="flex-1 py-2.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-600"
-              >
-                Batal
-              </button>
-              <button
-                type="submit"
-                className="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold"
-              >
-                Masuk Ruang Ujian
-              </button>
-            </div>
-          </form>
         </div>
       )}
     </div>

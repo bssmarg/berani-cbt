@@ -1546,12 +1546,14 @@ export default function TeacherDashboard({ currentUser, exams, submissions, user
               >
                 Batal
               </button>
-              <button
+            <button
+                type="button"
+                disabled={savingEssay}
                 onClick={handleSaveEssayGrades}
-                className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5"
+                className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-400 text-white text-xs font-bold flex items-center gap-1.5"
               >
                 <CheckCircle2 className="w-4 h-4" />
-                <span>Simpan Nilai Final</span>
+                <span>{savingEssay ? 'Menyimpan...' : 'Simpan Nilai Final'}</span>
               </button>
             </div>
           </div>

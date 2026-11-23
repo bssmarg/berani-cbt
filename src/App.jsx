@@ -126,7 +126,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col">
+    <div className="min-h-screen bg-slate-100 text-slate-800 flex flex-col">
       {toast && <ToastBanner toast={toast} />}
 
       <header className="bg-indigo-950 text-white shadow-md sticky top-0 z-30">

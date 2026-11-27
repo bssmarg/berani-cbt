@@ -602,6 +602,9 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
               <div className="space-y-2.5 pt-2">
                 {['A', 'B', 'C', 'D'].map((opt) => {
                   const selected = answers[currentQuestion.id] === opt;
+                  const optText = currentQuestion.options?.[opt];
+                  const optImg = currentQuestion.optionImages?.[opt];
+
                   return (
                     <button
                       key={opt}
@@ -620,9 +623,22 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
                       >
                         {opt}
                       </span>
-                      <span className="text-sm sm:text-base pt-0.5">
-                        <MathText text={currentQuestion.options?.[opt]} />
-                      </span>
+                      <div className="flex-1 space-y-2 pt-0.5">
+                        {optText && (
+                          <span className="text-sm sm:text-base block">
+                            <MathText text={optText} />
+                          </span>
+                        )}
+                        {optImg && (
+                          <div className="bg-white p-2 rounded-xl border border-slate-200 inline-block">
+                            <img
+                              src={optImg}
+                              alt={`Pilihan ${opt}`}
+                              className="max-h-44 w-auto rounded-lg object-contain"
+                            />
+                          </div>
+                        )}
+                      </div>
                     </button>
                   );
                 })}

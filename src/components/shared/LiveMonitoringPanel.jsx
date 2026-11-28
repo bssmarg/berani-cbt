@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Activity, RefreshCw, PlusCircle, WifiOff, RotateCcw } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
+import LiveMonitoringExamSelector from '../common/LiveMonitoringExamSelector';
 
-export default function LiveMonitoringPanel({ exams, users, submissions, refreshData, showToast }) {
+export default function LiveMonitoringPanel({ exams = [], schedules = [], users = [], submissions = [], currentUser, refreshData, showToast }) {
   const [selectedExamId, setSelectedExamId] = useState(exams[0]?.id || '');
   const [sessions, setSessions] = useState([]);
   const [loadingSessions, setLoadingSessions] = useState(false);
@@ -229,17 +230,11 @@ export default function LiveMonitoringPanel({ exams, users, submissions, refresh
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={selectedExamId}
-              onChange={(e) => setSelectedExamId(e.target.value)}
-              className="px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-bold text-slate-700 bg-white max-w-xs sm:max-w-md"
-            >
-              {exams.map((ex) => (
-                <option key={ex.id} value={ex.id}>
-                  [{ex.target_class}] {ex.subject} — {ex.title} (Token: {ex.token})
-                </option>
-              ))}
-            </select>
+            {activeExam?.token && (
+              <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-900">
+                Token: <span className="font-mono font-extrabold tracking-wider">{activeExam.token}</span>
+              </div>
+            )}
 
             <button
               type="button"
@@ -255,6 +250,15 @@ export default function LiveMonitoringPanel({ exams, users, submissions, refresh
           </div>
         </div>
 
+        <LiveMonitoringExamSelector
+          exams={exams}
+          schedules={schedules}
+          users={users}
+          currentUser={currentUser}
+          selectedExamId={selectedExamId}
+          onSelectExam={(id) => setSelectedExamId(id)}
+        />
+
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
             <span className="text-[11px] font-bold text-emerald-700 block">🟢 Sedang Mengerjakan</span>
@@ -264,9 +268,9 @@ export default function LiveMonitoringPanel({ exams, users, submissions, refresh
             <span className="text-[11px] font-bold text-amber-700 block">🟡 Sinyal Terputus / Diam</span>
             <span className="text-xl font-extrabold text-amber-900">{idleCount} Siswa</span>
           </div>
-          <div className="p-3 rounded-xl bg-sky-50 border border-sky-200">
-            <span className="text-[11px] font-bold text-sky-700 block">✅ Sudah Selesai</span>
-            <span className="text-xl font-extrabold text-sky-900">{submittedCount} Siswa</span>
+          <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200">
+            <span className="text-[11px] font-bold text-indigo-700 block">✅ Sudah Selesai</span>
+            <span className="text-xl font-extrabold text-indigo-900">{submittedCount} Siswa</span>
           </div>
           <div className="p-3 rounded-xl bg-slate-100 border border-slate-200">
             <span className="text-[11px] font-bold text-slate-600 block">⚪ Belum Masuk</span>
@@ -274,10 +278,10 @@ export default function LiveMonitoringPanel({ exams, users, submissions, refresh
           </div>
         </div>
 
-        <div className="bg-sky-50/70 border border-sky-200 p-3.5 rounded-xl flex flex-wrap items-center justify-between gap-3">
-          <div className="text-xs text-sky-950">
+        <div className="bg-indigo-50/70 border border-indigo-200 p-3.5 rounded-xl flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs text-indigo-950">
             <span className="font-bold block">⏱️ Tambahan Waktu Massal (Seluruh Peserta Aktif):</span>
-            <span className="text-sky-700">
+            <span className="text-indigo-700">
               Menambah menit sekaligus untuk semua siswa yang sedang mengerjakan ujian ini.
             </span>
           </div>
@@ -288,13 +292,13 @@ export default function LiveMonitoringPanel({ exams, users, submissions, refresh
                 type="button"
                 disabled={updatingTimeId === 'ALL'}
                 onClick={() => handleAddTimeAllWorking(m)}
-                className="px-3 py-1.5 bg-sky-600 hover:bg-sky-700 disabled:bg-sky-400 text-white text-xs font-bold rounded-lg inline-flex items-center gap-1 transition"
+                className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 text-white text-xs font-bold rounded-lg inline-flex items-center gap-1 transition"
               >
                 <PlusCircle className="w-3.5 h-3.5" />
                 <span>+{m} Menit Semua</span>
               </button>
             ))}
-            <div className="flex items-center gap-1 bg-white border border-sky-300 rounded-lg px-2 py-1">
+            <div className="flex items-center gap-1 bg-white border border-indigo-300 rounded-lg px-2 py-1">
               <input
                 type="number"
                 min="1"
@@ -333,7 +337,7 @@ export default function LiveMonitoringPanel({ exams, users, submissions, refresh
               {targetStudents.map((stu, idx) => {
                 const sub = examSubmissions.find((s) => s.student_id === stu.id);
                 const sess = sessions.find((s) => s.student_id === stu.id);
-                const totalQ = activeExam?.questions?.length || 0;
+                const totalQ = activeExam?.questions?.length || sess?.total_questions || 0;
                 const answeredQ = sess?.answered_count || 0;
                 const pct = totalQ > 0 ? Math.min(100, Math.round((answeredQ / totalQ) * 100)) : 0;
 
@@ -351,7 +355,7 @@ export default function LiveMonitoringPanel({ exams, users, submissions, refresh
                         ⛔ Dihentikan (Nilai: {sub.total_score})
                       </span>
                     ) : (
-                      <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-sky-100 text-sky-700">
+                      <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-100 text-indigo-700">
                         ✅ Selesai (Nilai: {sub.total_score})
                       </span>
                     );
@@ -430,7 +434,7 @@ export default function LiveMonitoringPanel({ exams, users, submissions, refresh
                             type="button"
                             disabled={updatingTimeId === stu.id}
                             onClick={() => handleAddTimeStudent(stu, 5)}
-                            className="px-2.5 py-1 bg-sky-50 hover:bg-sky-600 text-sky-700 hover:text-white border border-sky-200 rounded-lg text-[11px] font-bold transition"
+                            className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-600 text-indigo-700 hover:text-white border border-indigo-200 rounded-lg text-[11px] font-bold transition"
                             title="Tambah 5 Menit"
                           >
                             +5m
@@ -439,7 +443,7 @@ export default function LiveMonitoringPanel({ exams, users, submissions, refresh
                             type="button"
                             disabled={updatingTimeId === stu.id}
                             onClick={() => handleAddTimeStudent(stu, 10)}
-                            className="px-2.5 py-1 bg-sky-50 hover:bg-sky-600 text-sky-700 hover:text-white border border-sky-200 rounded-lg text-[11px] font-bold transition"
+                            className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-600 text-indigo-700 hover:text-white border border-indigo-200 rounded-lg text-[11px] font-bold transition"
                             title="Tambah 10 Menit"
                           >
                             +10m

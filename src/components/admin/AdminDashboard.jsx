@@ -2565,7 +2565,22 @@ export default function AdminDashboard({
                           <div className="inline-flex items-center gap-1">
                             <button
                               type="button"
-                              onClick={() => setCloningExam(ex)}
+                              onClick={async () => {
+                                if (Array.isArray(ex.questions)) {
+                                  setCloningExam(ex);
+                                  return;
+                                }
+                                const { data, error } = await supabase
+                                  .from('exams')
+                                  .select('*')
+                                  .eq('id', ex.id)
+                                  .single();
+                                if (error || !data) {
+                                  showToast('Gagal memuat butir soal untuk diduplikat.', 'error');
+                                  return;
+                                }
+                                setCloningExam(data);
+                              }}
                               title="Duplikat Paket Ujian"
                               className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white rounded-lg text-xs font-bold inline-flex items-center gap-1"
                             >
@@ -2945,8 +2960,10 @@ export default function AdminDashboard({
       {tab === 'live' && (
         <LiveMonitoringPanel
           exams={exams}
+          schedules={schedules}
           users={users}
           submissions={submissions}
+          currentUser={currentUser}
           refreshData={refreshData}
           showToast={showToast}
         />

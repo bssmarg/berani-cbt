@@ -4,6 +4,9 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 
+// Cache metadata ringan di memori browser agar pindah tab/mapel instan
+let cachedMeta = null;
+
 export default function TeacherReportGradebookPanel({
   currentUser,
   users = [],
@@ -11,28 +14,24 @@ export default function TeacherReportGradebookPanel({
   submissions = [],
   showToast,
 }) {
-  const [settings, setSettings] = useState(null);
-  const [subjects, setSubjects] = useState([]);
+  const [settings, setSettings] = useState(cachedMeta?.settings || null);
+  const [subjects, setSubjects] = useState(cachedMeta?.subjects || []);
   const [selectedClass, setSelectedClass] = useState('');
   const [selectedSubjectId, setSelectedSubjectId] = useState('');
 
-  // Daftar TP & Nilai Siswa
   const [tps, setTps] = useState([]);
   const [newTpCode, setNewTpCode] = useState('');
   const [newTpDesc, setNewTpDesc] = useState('');
   const [addingTp, setAddingTp] = useState(false);
 
-  // State nilai per student_id: { slm_scores: { [tpId]: val }, sts_score, sas_score, final_score, highest_desc, lowest_desc, manualDesc: bool }
   const [gradeRows, setGradeRows] = useState({});
   const [loadingData, setLoadingData] = useState(false);
   const [savingGrades, setSavingGrades] = useState(false);
 
-  // Modal Tarik Nilai CBT
   const [cbtModalOpen, setCbtModalOpen] = useState(false);
   const [selectedCbtExamId, setSelectedCbtExamId] = useState('');
-  const [targetScoreColumn, setTargetScoreColumn] = useState('STS'); // 'STS' | 'SAS' | tp.id
+  const [targetScoreColumn, setTargetScoreColumn] = useState('STS');
 
-  // Daftar kelas dari data siswa
   const availableClasses = useMemo(() => {
     const set = new Set();
     users.forEach((u) => {
@@ -59,20 +58,35 @@ export default function TeacherReportGradebookPanel({
     [subjects, selectedSubjectId]
   );
 
-  // Muat Pengaturan Rapor & Daftar Mapel
+  // Muat Pengaturan & Mapel secara paralel dan simpan di cache
   useEffect(() => {
+    let active = true;
     const initMeta = async () => {
-      const [{ data: cfg }, { data: subjs }] = await Promise.all([
-        supabase.from('report_settings').select('*').eq('id', 1).single(),
-        supabase.from('report_subjects').select('*').order('sort_order', { ascending: true }),
+      const [cfgRes, subjsRes] = await Promise.all([
+        supabase
+          .from('report_settings')
+          .select('academic_year,semester,weight_slm,weight_sts,weight_sas')
+          .eq('id', 1)
+          .maybeSingle(),
+        supabase
+          .from('report_subjects')
+          .select('id,code,name,kktp,sort_order,is_active')
+          .eq('is_active', true)
+          .order('sort_order', { ascending: true }),
       ]);
-      if (cfg) setSettings(cfg);
-      if (subjs) setSubjects(subjs);
+      if (!active) return;
+      const nextCfg = cfgRes.data || { academic_year: '2026/2027', semester: '1', weight_slm: 50, weight_sts: 25, weight_sas: 25 };
+      const nextSubjs = subjsRes.data || [];
+      cachedMeta = { settings: nextCfg, subjects: nextSubjs };
+      setSettings(nextCfg);
+      setSubjects(nextSubjs);
     };
     initMeta();
+    return () => {
+      active = false;
+    };
   }, []);
 
-  // Fungsi hitung nilai akhir & generator deskripsi Kurikulum Merdeka otomatis
   const computeStudentSummary = (row, tpList, cfg) => {
     const wSlm = Number(cfg?.weight_slm ?? 50);
     const wSts = Number(cfg?.weight_sts ?? 25);
@@ -100,7 +114,6 @@ export default function TeacherReportGradebookPanel({
         ? null
         : Number(row.sas_score);
 
-    // Hitung rata-rata tertimbang secara proporsional terhadap komponen yang sudah terisi
     let weightedSum = 0;
     let totalWeightUsed = 0;
 
@@ -120,7 +133,6 @@ export default function TeacherReportGradebookPanel({
     const finalScore =
       totalWeightUsed > 0 ? Math.round((weightedSum / totalWeightUsed) * 100) / 100 : null;
 
-    // Auto-deskripsi berdasarkan TP tertinggi & terendah
     let highestDesc = row.highest_desc || '';
     let lowestDesc = row.lowest_desc || '';
 
@@ -143,71 +155,77 @@ export default function TeacherReportGradebookPanel({
     return { finalScore, highestDesc, lowestDesc };
   };
 
-  // Muat TP & Nilai tersimpan saat Kelas & Mapel dipilih
-  const loadGradebook = async () => {
-    if (!selectedClass || !selectedSubjectId || !settings) return;
-    setLoadingData(true);
-    try {
-      const ay = settings.academic_year || '2025/2026';
-      const sem = settings.semester || 'Ganjil';
-
-      const [{ data: tpData, error: tpErr }, { data: gradeData, error: grErr }] = await Promise.all([
-        supabase
-          .from('report_tps')
-          .select('*')
-          .eq('academic_year', ay)
-          .eq('semester', sem)
-          .eq('class_name', selectedClass)
-          .eq('subject_id', selectedSubjectId)
-          .order('sort_order', { ascending: true }),
-        supabase
-          .from('report_grades')
-          .select('*')
-          .eq('academic_year', ay)
-          .eq('semester', sem)
-          .eq('class_name', selectedClass)
-          .eq('subject_id', selectedSubjectId),
-      ]);
-
-      if (tpErr) showToast(`Gagal memuat TP: ${tpErr.message}`, 'error');
-      if (grErr) showToast(`Gagal memuat nilai: ${grErr.message}`, 'error');
-
-      const loadedTps = tpData || [];
-      setTps(loadedTps);
-      setNewTpCode(`TP ${loadedTps.length + 1}`);
-
-      const existingMap = {};
-      (gradeData || []).forEach((g) => {
-        existingMap[String(g.student_id)] = g;
-      });
-
-      const initialRows = {};
-      classStudents.forEach((st) => {
-        const ex = existingMap[String(st.id)];
-        const baseRow = {
-          slm_scores: ex?.slm_scores || {},
-          sts_score: ex?.sts_score ?? '',
-          sas_score: ex?.sas_score ?? '',
-          highest_desc: ex?.highest_desc || '',
-          lowest_desc: ex?.lowest_desc || '',
-          manualDesc: Boolean(ex?.highest_desc || ex?.lowest_desc),
-        };
-        const calc = computeStudentSummary(baseRow, loadedTps, settings);
-        initialRows[String(st.id)] = {
-          ...baseRow,
-          final_score: ex?.final_score ?? calc.finalScore ?? '',
-          highest_desc: ex?.highest_desc || calc.highestDesc,
-          lowest_desc: ex?.lowest_desc || calc.lowestDesc,
-        };
-      });
-      setGradeRows(initialRows);
-    } finally {
-      setLoadingData(false);
-    }
-  };
-
   useEffect(() => {
+    if (!selectedClass || !selectedSubjectId || !settings) return;
+    let cancelled = false;
+
+    const loadGradebook = async () => {
+      setLoadingData(true);
+      try {
+        const ay = settings.academic_year || '2026/2027';
+        const sem = String(settings.semester || '1');
+        const subjIdNum = Number(selectedSubjectId);
+
+        const [tpRes, gradeRes] = await Promise.all([
+          supabase
+            .from('report_tps')
+            .select('id,tp_code,tp_description,sort_order')
+            .eq('academic_year', ay)
+            .eq('semester', sem)
+            .eq('class_name', selectedClass)
+            .eq('subject_id', subjIdNum)
+            .order('sort_order', { ascending: true }),
+          supabase
+            .from('report_grades')
+            .select('student_id,slm_scores,sts_score,sas_score,final_score,highest_desc,lowest_desc')
+            .eq('academic_year', ay)
+            .eq('semester', sem)
+            .eq('class_name', selectedClass)
+            .eq('subject_id', subjIdNum),
+        ]);
+
+        if (cancelled) return;
+        if (tpRes.error) showToast(`Gagal memuat TP: ${tpRes.error.message}`, 'error');
+        if (gradeRes.error) showToast(`Gagal memuat nilai: ${gradeRes.error.message}`, 'error');
+
+        const loadedTps = tpRes.data || [];
+        setTps(loadedTps);
+        setNewTpCode(`TP ${loadedTps.length + 1}`);
+
+        const existingMap = {};
+        (gradeRes.data || []).forEach((g) => {
+          existingMap[String(g.student_id)] = g;
+        });
+
+        const initialRows = {};
+        classStudents.forEach((st) => {
+          const ex = existingMap[String(st.id)];
+          const baseRow = {
+            slm_scores: ex?.slm_scores || {},
+            sts_score: ex?.sts_score ?? '',
+            sas_score: ex?.sas_score ?? '',
+            highest_desc: ex?.highest_desc || '',
+            lowest_desc: ex?.lowest_desc || '',
+            manualDesc: Boolean(ex?.highest_desc || ex?.lowest_desc),
+          };
+          const calc = computeStudentSummary(baseRow, loadedTps, settings);
+          initialRows[String(st.id)] = {
+            ...baseRow,
+            final_score: ex?.final_score ?? calc.finalScore ?? '',
+            highest_desc: ex?.highest_desc || calc.highestDesc,
+            lowest_desc: ex?.lowest_desc || calc.lowestDesc,
+          };
+        });
+        setGradeRows(initialRows);
+      } finally {
+        if (!cancelled) setLoadingData(false);
+      }
+    };
+
     loadGradebook();
+    return () => {
+      cancelled = true;
+    };
   }, [selectedClass, selectedSubjectId, settings?.academic_year, settings?.semester, classStudents.length]);
 
   const handleAddTp = async (e) => {
@@ -216,8 +234,8 @@ export default function TeacherReportGradebookPanel({
     setAddingTp(true);
     try {
       const payload = {
-        academic_year: settings.academic_year || '2025/2026',
-        semester: settings.semester || 'Ganjil',
+        academic_year: settings.academic_year || '2026/2027',
+        semester: String(settings.semester || '1'),
         class_name: selectedClass,
         subject_id: Number(selectedSubjectId),
         tp_code: newTpCode.trim() || `TP ${tps.length + 1}`,
@@ -227,7 +245,7 @@ export default function TeacherReportGradebookPanel({
       const { data, error } = await supabase
         .from('report_tps')
         .insert([payload])
-        .select()
+        .select('id,tp_code,tp_description,sort_order')
         .single();
 
       if (error) {
@@ -339,7 +357,6 @@ export default function TeacherReportGradebookPanel({
     showToast('Seluruh deskripsi capaian kompetensi berhasil diperbarui otomatis dari nilai TP!');
   };
 
-  // Daftar ujian CBT yang relevan dengan kelas dipilih
   const matchingCbtExams = useMemo(() => {
     if (!selectedClass) return [];
     return exams.filter((ex) => {
@@ -411,8 +428,8 @@ export default function TeacherReportGradebookPanel({
     if (!selectedClass || !selectedSubjectId || !settings) return;
     setSavingGrades(true);
     try {
-      const ay = settings.academic_year || '2025/2026';
-      const sem = settings.semester || 'Ganjil';
+      const ay = settings.academic_year || '2026/2027';
+      const sem = String(settings.semester || '1');
 
       const payloads = classStudents.map((st) => {
         const r = gradeRows[String(st.id)] || {};
@@ -450,7 +467,6 @@ export default function TeacherReportGradebookPanel({
 
   return (
     <div className="space-y-4">
-      {/* HEADER & FILTER KELAS + MAPEL */}
       <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
@@ -546,17 +562,14 @@ export default function TeacherReportGradebookPanel({
         </div>
       ) : (
         <>
-          {/* PANEL KELOLA TUJUAN PEMBELAJARAN (TP) */}
           <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="font-bold text-slate-800 text-xs sm:text-sm">
-                  Daftar Tujuan Pembelajaran (TP) — {selectedSubject?.name} ({selectedClass})
-                </h3>
-                <p className="text-[11px] text-slate-500">
-                  Setiap TP otomatis menjadi kolom nilai Sumatif Lingkup Materi (SLM) dan bahan penyusun deskripsi rapor otomatis.
-                </p>
-              </div>
+            <div>
+              <h3 className="font-bold text-slate-800 text-xs sm:text-sm">
+                Daftar Tujuan Pembelajaran (TP) — {selectedSubject?.name} ({selectedClass})
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                Setiap TP otomatis menjadi kolom nilai Sumatif Lingkup Materi (SLM) dan bahan penyusun deskripsi rapor otomatis.
+              </p>
             </div>
 
             <form onSubmit={handleAddTp} className="flex flex-col sm:flex-row gap-2">
@@ -608,7 +621,6 @@ export default function TeacherReportGradebookPanel({
             )}
           </div>
 
-          {/* TABEL INPUT NILAI & DESKRIPSI SISWA */}
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-800 text-white uppercase">
@@ -722,7 +734,6 @@ export default function TeacherReportGradebookPanel({
         </>
       )}
 
-      {/* MODAL TARIK NILAI CBT */}
       {cbtModalOpen && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">

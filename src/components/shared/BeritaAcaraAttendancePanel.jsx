@@ -113,7 +113,7 @@ export default function BeritaAcaraAttendancePanel({
   })();
 
   const [meta, setMeta] = useState({
-    schoolName: 'MTs SUBANUL YAUM',
+    schoolName: 'SMA IT Rijalul God',
     examEvent: 'UJIAN BERBASIS KOMPUTER / SMARTPHONE',
     roomName: 'Ruang Ujian 01',
     examDate: new Date().toISOString().split('T')[0],

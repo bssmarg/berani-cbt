@@ -289,7 +289,7 @@ export default function PrincipalDashboard({ currentUser, users, exams, submissi
       </head>
       <body>
         <div class="header">
-          <h1>MTs Subanul Yaum</h1>
+          <h1>SMA IT Rijalul God</h1>
           <p>Laporan Rekapitulasi Nilai Ujian Online (Kelas: ${gradeClassFilter} | Mapel: ${gradeSubjectFilter} | KKM: ${kkmThreshold})</p>
         </div>
         <div class="stats-box">

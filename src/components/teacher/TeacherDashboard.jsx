@@ -21,6 +21,7 @@ import LiveMonitoringPanel from '../shared/LiveMonitoringPanel';
 import BeritaAcaraAttendancePanel from '../shared/BeritaAcaraAttendancePanel';
 import GradesAndCorrectionPanel from './GradesAndCorrectionPanel';
 import TeacherReportGradebookPanel from '../shared/TeacherReportGradebookPanel';
+import HomeroomReportPanel from '../shared/HomeroomReportPanel';
 
 export default function TeacherDashboard({ currentUser, exams, submissions, users, schedules = [], refreshData, showToast }) {
   const [tab, setTab] = useState('create'); // create | my_exams | all_schedules | proctor_schedules | live | grades | berita_acara
@@ -979,6 +980,12 @@ export default function TeacherDashboard({ currentUser, exams, submissions, user
           icon={<Calculator className="w-4 h-4" />}
           label="Buku Nilai Rapor"
         />
+        <TabButton
+  active={tab === 'homeroom_report'}
+  onClick={() => setTab('homeroom_report')}
+  icon={<Award className="w-4 h-4" />}
+  label="Wali Kelas & Cetak Rapor"
+/>
       </div>
 
       {/* TAB 1: BUAT / EDIT PAKET UJIAN */}
@@ -2163,6 +2170,14 @@ export default function TeacherDashboard({ currentUser, exams, submissions, user
     users={users}
     exams={exams}
     submissions={submissions}
+    showToast={showToast}
+  />
+)}
+      {/* TAB 9: PANEL WALI KELAS & CETAK RAPOR */}
+{tab === 'homeroom_report' && (
+  <HomeroomReportPanel
+    currentUser={currentUser}
+    users={users}
     showToast={showToast}
   />
 )}

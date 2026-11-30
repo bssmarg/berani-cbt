@@ -303,7 +303,7 @@ export default function AdminDashboard({
     <div class="header-kop">
       <img src="${logoUrl}" alt="Logo Sekolah" class="kop-logo" onerror="this.style.display='none'" />
       <div class="kop-text">
-        <h1>MTs Subanul Yaum</h1>
+        <h1>SMA IT Rijalul God</h1>
         <p>${subtitle}</p>
       </div>
     </div>

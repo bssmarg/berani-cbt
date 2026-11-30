@@ -187,8 +187,8 @@ export default function TeacherReportGradebookPanel({
 
     const ay = settings.academic_year || '2026/2027';
     const sem = String(settings.semester || '1');
-    const subjIdNum = Number(selectedSubjectId);
-    const cacheKey = `${GB_CACHE_PREFIX}${ay}_${sem}_${selectedClass}_${subjIdNum}`;
+    const subjIdStr = String(selectedSubjectId);
+    const cacheKey = `${GB_CACHE_PREFIX}${ay}_${sem}_${selectedClass}_${subjIdStr}`;
 
     const cached = readSessionJson(cacheKey);
     if (cached) {
@@ -209,7 +209,7 @@ export default function TeacherReportGradebookPanel({
             .eq('academic_year', ay)
             .eq('semester', sem)
             .eq('class_name', selectedClass)
-            .eq('subject_id', subjIdNum)
+            .eq('subject_id', subjIdStr)
             .order('sort_order', { ascending: true }),
           supabase
             .from('report_grades')
@@ -217,7 +217,7 @@ export default function TeacherReportGradebookPanel({
             .eq('academic_year', ay)
             .eq('semester', sem)
             .eq('class_name', selectedClass)
-            .eq('subject_id', subjIdNum),
+            .eq('subject_id', subjIdStr),
         ]);
 
         if (cancelled) return;
@@ -267,7 +267,7 @@ export default function TeacherReportGradebookPanel({
 
   const updateCurrentCache = (nextTps, nextRows) => {
     if (!selectedClass || !selectedSubjectId || !settings) return;
-    const cacheKey = `${GB_CACHE_PREFIX}${settings.academic_year || '2026/2027'}_${String(settings.semester || '1')}_${selectedClass}_${Number(selectedSubjectId)}`;
+    const cacheKey = `${GB_CACHE_PREFIX}${settings.academic_year || '2026/2027'}_${String(settings.semester || '1')}_${selectedClass}_${String(selectedSubjectId)}`;
     writeSessionJson(cacheKey, { tps: nextTps, gradeRows: nextRows });
   };
 
@@ -280,7 +280,7 @@ export default function TeacherReportGradebookPanel({
         academic_year: settings.academic_year || '2026/2027',
         semester: String(settings.semester || '1'),
         class_name: selectedClass,
-        subject_id: Number(selectedSubjectId),
+        subject_id: String(selectedSubjectId),
         tp_code: newTpCode.trim() || `TP ${tps.length + 1}`,
         tp_description: newTpDesc.trim(),
         sort_order: tps.length + 1,
@@ -483,7 +483,7 @@ export default function TeacherReportGradebookPanel({
           academic_year: ay,
           semester: sem,
           class_name: selectedClass,
-          subject_id: Number(selectedSubjectId),
+          subject_id: String(selectedSubjectId),
           student_id: String(st.id),
           teacher_id: String(currentUser.id),
           slm_scores: r.slm_scores || {},

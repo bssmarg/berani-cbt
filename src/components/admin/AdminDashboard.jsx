@@ -21,6 +21,7 @@ import {
 import ReportSettingsPanel from './ReportSettingsPanel';
 import StudentReportBioPanel from '../shared/StudentReportBioPanel';
 import TeacherReportGradebookPanel from '../shared/TeacherReportGradebookPanel';
+import HomeroomReportPanel from '../shared/HomeroomReportPanel';
 
 const MASTER_SCHEDULE_STORAGE_KEY = 'cbt_admin_schedule_master_v1';
 
@@ -1623,6 +1624,12 @@ export default function AdminDashboard({
   icon={<Calculator className="w-4 h-4" />}
   label="Buku Nilai Rapor"
 />
+        <TabButton
+  active={tab === 'homeroom_report'}
+  onClick={() => setTab('homeroom_report')}
+  icon={<Award className="w-4 h-4" />}
+  label="Wali Kelas & Cetak Rapor"
+/>
       </div>
 
       {/* TAB 1: KELOLA AKUN (WAJIB PILIH ROLE / KELAS TERLEBIH DAHULU) */}
@@ -3100,6 +3107,14 @@ export default function AdminDashboard({
     users={users}
     exams={exams}
     submissions={submissions}
+    showToast={showToast}
+  />
+)}
+          {/* TAB 9: PANEL WALI KELAS & CETAK RAPOR */}
+{tab === 'homeroom_report' && (
+  <HomeroomReportPanel
+    currentUser={currentUser}
+    users={users}
     showToast={showToast}
   />
 )}

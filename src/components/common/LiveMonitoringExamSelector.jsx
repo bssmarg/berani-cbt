@@ -9,21 +9,22 @@ export default function LiveMonitoringExamSelector({
   selectedExamId,
   onSelectExam,
 }) {
-  const isAdmin = currentUser?.role === 'admin';
+  const isAdmin = String(currentUser?.role || '').trim().toLowerCase() === 'admin';
 
   const [scopeFilter, setScopeFilter] = useState('all'); // 'all' | 'mine'
-  const [onlyToday, setOnlyToday] = useState(!isAdmin);
-  const [classFilter, setClassFilter] = useState('ALL');
+  const [onlyToday, setOnlyToday] = useState(false);
+  const [classFilter, setClassFilter] = useState(''); // Wajib pilih kelas dulu!
   const [searchQuery, setSearchQuery] = useState('');
   const [dropdownOpen, setDropdownOpen] = useState(false);
 
   const dropdownRef = useRef(null);
 
   useEffect(() => {
-    if (!isAdmin && !onlyToday) {
+    if (!currentUser) return;
+    if (!isAdmin) {
       setOnlyToday(true);
     }
-  }, [isAdmin, onlyToday]);
+  }, [currentUser, isAdmin]);
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -51,7 +52,6 @@ export default function LiveMonitoringExamSelector({
     return `${y}-${m}-${d}`;
   }, []);
 
-  // Kumpulkan ID ujian yang terjadwal hari ini (mendukung struktur s.exam_id maupun s.slots)
   const todayExamIds = useMemo(() => {
     const ids = new Set();
     const todaySlots = [];
@@ -97,10 +97,12 @@ export default function LiveMonitoringExamSelector({
     return ids;
   }, [schedules, exams, todayStr]);
 
+  const enforceToday = currentUser ? (!isAdmin || onlyToday) : false;
+
   const availableClasses = useMemo(() => {
     const set = new Set();
-    const enforceToday = !isAdmin || onlyToday;
     (exams || []).forEach((ex) => {
+      if (scopeFilter === 'mine' && currentUser?.id && String(ex.teacher_id) !== String(currentUser.id)) return;
       if (enforceToday && !todayExamIds.has(String(ex.id))) return;
       const raw = String(ex.target_class || '').trim().toUpperCase();
       if (!raw) return;
@@ -110,11 +112,20 @@ export default function LiveMonitoringExamSelector({
       });
     });
     return Array.from(set).sort();
-  }, [exams, isAdmin, onlyToday, todayExamIds]);
+  }, [exams, scopeFilter, currentUser, enforceToday, todayExamIds]);
+
+  // Reset classFilter jika kelas terpilih tidak ada di daftar kelas aktif saat ganti filter
+  useEffect(() => {
+    if (classFilter && !availableClasses.includes(classFilter)) {
+      setClassFilter('');
+    }
+  }, [availableClasses, classFilter]);
 
   const filteredExams = useMemo(() => {
+    // Wajib pilih kelas terlebih dahulu sebelum memunculkan paket ujian
+    if (!classFilter) return [];
+
     const kw = searchQuery.trim().toLowerCase();
-    const enforceToday = !isAdmin || onlyToday;
 
     return (exams || []).filter((ex) => {
       if (scopeFilter === 'mine' && currentUser?.id && String(ex.teacher_id) !== String(currentUser.id)) {
@@ -125,24 +136,20 @@ export default function LiveMonitoringExamSelector({
         return false;
       }
 
-      if (classFilter !== 'ALL') {
-        const target = String(ex.target_class || '').toUpperCase();
-        const classTokens = target.split(/[,;/\s]+/).filter(Boolean);
-        if (!classTokens.includes(classFilter) && target !== classFilter) {
-          return false;
-        }
+      const target = String(ex.target_class || '').toUpperCase();
+      const classTokens = target.split(/[,;/\s]+/).filter(Boolean);
+      if (!classTokens.includes(classFilter) && target !== classFilter) {
+        return false;
       }
 
       if (kw) {
         const teacherName = (teacherNameMap[ex.teacher_id] || '').toLowerCase();
         const subject = String(ex.subject || '').toLowerCase();
         const title = String(ex.title || '').toLowerCase();
-        const targetClass = String(ex.target_class || '').toLowerCase();
         if (
           !subject.includes(kw) &&
           !title.includes(kw) &&
-          !teacherName.includes(kw) &&
-          !targetClass.includes(kw)
+          !teacherName.includes(kw)
         ) {
           return false;
         }
@@ -150,12 +157,12 @@ export default function LiveMonitoringExamSelector({
 
       return true;
     });
-  }, [exams, scopeFilter, currentUser, isAdmin, onlyToday, todayExamIds, classFilter, searchQuery, teacherNameMap]);
+  }, [exams, scopeFilter, currentUser, enforceToday, todayExamIds, classFilter, searchQuery, teacherNameMap]);
 
-  // Sinkronisasi aman anti-loop: hanya ganti pilihan jika ada item valid di filteredExams
+  // Sinkronisasi aman anti-loop
   useEffect(() => {
     if (!onSelectExam) return;
-    if (filteredExams.length === 0) {
+    if (!classFilter || filteredExams.length === 0) {
       if (selectedExamId !== '__NONE__') {
         onSelectExam('__NONE__');
       }
@@ -169,7 +176,7 @@ export default function LiveMonitoringExamSelector({
     if (!isCurrentStillValid) {
       onSelectExam(filteredExams[0].id);
     }
-  }, [filteredExams, selectedExamId, onSelectExam]);
+  }, [classFilter, filteredExams, selectedExamId, onSelectExam]);
 
   const selectedExam = useMemo(
     () => filteredExams.find((ex) => String(ex.id) === String(selectedExamId)) || null,
@@ -208,7 +215,6 @@ export default function LiveMonitoringExamSelector({
           </button>
         </div>
 
-        {/* Tombol Tampilkan Semua Jadwal hanya muncul untuk Admin; Non-Admin terkunci pada Jadwal Hari Ini */}
         {isAdmin ? (
           <button
             type="button"
@@ -230,20 +236,26 @@ export default function LiveMonitoringExamSelector({
         )}
       </div>
 
-      {/* Baris 2: Filter Bertingkat (Kelas + Searchable Dropdown Mapel) */}
+      {/* Baris 2: Pilih Kelas (Wajib) + Pilih Mapel */}
       <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
         <div className="sm:col-span-4 relative">
-          <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5">
-            <Filter className="w-4 h-4 text-slate-400 shrink-0" />
+          <div
+            className={`flex items-center gap-1.5 border rounded-xl px-3 py-2.5 transition ${
+              !classFilter
+                ? 'bg-amber-50/70 border-amber-400 ring-2 ring-amber-200'
+                : 'bg-slate-50 border-slate-200'
+            }`}
+          >
+            <Filter className={`w-4 h-4 shrink-0 ${!classFilter ? 'text-amber-600' : 'text-slate-400'}`} />
             <select
               value={classFilter}
               onChange={(e) => {
                 setClassFilter(e.target.value);
                 setSearchQuery('');
               }}
-              className="w-full bg-transparent text-xs sm:text-sm font-semibold text-slate-700 outline-none"
+              className="w-full bg-transparent text-xs sm:text-sm font-bold text-slate-800 outline-none"
             >
-              <option value="ALL">Semua Kelas / Tingkat</option>
+              <option value="">-- Pilih Kelas Terlebih Dahulu --</option>
               {availableClasses.map((cls) => (
                 <option key={cls} value={cls}>
                   Kelas {cls}
@@ -256,11 +268,20 @@ export default function LiveMonitoringExamSelector({
         <div className="sm:col-span-8 relative" ref={dropdownRef}>
           <button
             type="button"
+            disabled={!classFilter}
             onClick={() => setDropdownOpen((prev) => !prev)}
-            className="w-full flex items-center justify-between gap-2 bg-slate-50 hover:bg-slate-100/80 border border-slate-300 rounded-xl px-3.5 py-2.5 text-left transition"
+            className={`w-full flex items-center justify-between gap-2 border rounded-xl px-3.5 py-2.5 text-left transition ${
+              !classFilter
+                ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
+                : 'bg-slate-50 hover:bg-slate-100/80 border-slate-300'
+            }`}
           >
             <div className="min-w-0 flex-1">
-              {selectedExam ? (
+              {!classFilter ? (
+                <span className="text-xs sm:text-sm text-slate-400 font-medium">
+                  Silakan klik & pilih kelas di samping terlebih dahulu...
+                </span>
+              ) : selectedExam ? (
                 <div className="truncate">
                   <span className="text-xs font-extrabold text-indigo-700 uppercase mr-1.5">
                     [{selectedExam.target_class || '-'}]
@@ -278,7 +299,7 @@ export default function LiveMonitoringExamSelector({
               ) : (
                 <span className="text-xs sm:text-sm text-slate-500 font-medium">
                   {filteredExams.length === 0
-                    ? `Belum ada paket ujian terjadwal hari ini untuk ${classFilter === 'ALL' ? 'filter ini' : `Kelas ${classFilter}`}`
+                    ? `Belum ada paket ujian untuk Kelas ${classFilter}`
                     : `Pilih Mata Pelajaran / Paket Ujian (${filteredExams.length} tersedia)...`}
                 </span>
               )}
@@ -290,7 +311,7 @@ export default function LiveMonitoringExamSelector({
             />
           </button>
 
-          {dropdownOpen && (
+          {dropdownOpen && classFilter && (
             <div className="absolute left-0 right-0 mt-1.5 bg-white border border-slate-200 rounded-2xl shadow-xl z-40 overflow-hidden">
               <div className="p-2.5 border-b border-slate-100 bg-slate-50 flex items-center gap-2">
                 <Search className="w-4 h-4 text-slate-400 shrink-0" />
@@ -299,7 +320,7 @@ export default function LiveMonitoringExamSelector({
                   autoFocus
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Ketik nama mapel, judul ujian, kelas, atau nama guru..."
+                  placeholder="Ketik nama mapel, judul ujian, atau nama guru..."
                   className="w-full bg-transparent text-xs sm:text-sm text-slate-800 outline-none"
                 />
                 {searchQuery && (

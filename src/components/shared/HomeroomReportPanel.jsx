@@ -21,16 +21,36 @@ const P5_PREDICATES = [
   { code: 'SAB', label: 'Sangat Berkembang (SAB)' },
 ];
 
-let cachedHrMeta = null;
+const HR_META_KEY = 'erapor_sma_hr_meta_v1';
+const HR_CLASS_PREFIX = 'erapor_sma_hr_class_v1_';
+
+function readSessionJson(key) {
+  try {
+    const raw = sessionStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSessionJson(key, val) {
+  try {
+    sessionStorage.setItem(key, JSON.stringify(val));
+  } catch {
+    // Abaikan jika penuh
+  }
+}
 
 export default function HomeroomReportPanel({
   currentUser,
   users = [],
   showToast,
 }) {
-  const [settings, setSettings] = useState(cachedHrMeta?.settings || null);
-  const [homerooms, setHomerooms] = useState(cachedHrMeta?.homerooms || []);
-  const [subjects, setSubjects] = useState(cachedHrMeta?.subjects || []);
+  const initialHrMeta = useMemo(() => readSessionJson(HR_META_KEY), []);
+
+  const [settings, setSettings] = useState(initialHrMeta?.settings || null);
+  const [homerooms, setHomerooms] = useState(initialHrMeta?.homerooms || []);
+  const [subjects, setSubjects] = useState(initialHrMeta?.subjects || []);
   const [selectedClass, setSelectedClass] = useState('');
   const [subTab, setSubTab] = useState('records'); // records | p5 | print_leger
 
@@ -60,7 +80,7 @@ export default function HomeroomReportPanel({
       const nextCfg = cfgRes.data || {};
       const nextHr = hrRes.data || [];
       const nextSubj = subjRes.data || [];
-      cachedHrMeta = { settings: nextCfg, homerooms: nextHr, subjects: nextSubj };
+      writeSessionJson(HR_META_KEY, { settings: nextCfg, homerooms: nextHr, subjects: nextSubj });
       setSettings(nextCfg);
       setHomerooms(nextHr);
       setSubjects(nextSubj);
@@ -129,11 +149,25 @@ export default function HomeroomReportPanel({
     if (!selectedClass || !settings || classStudents.length === 0) return;
     let cancelled = false;
 
-    const loadClassReportData = async () => {
+    const ay = settings.academic_year || '2026/2027';
+    const sem = String(settings.semester || '1');
+    const cacheKey = `${HR_CLASS_PREFIX}${ay}_${sem}_${selectedClass}`;
+
+    const cached = readSessionJson(cacheKey);
+    if (cached) {
+      setProfilesMap(cached.profilesMap || {});
+      setGradesList(cached.gradesList || []);
+      setHrRecordsMap(cached.hrRecordsMap || {});
+      setP5RecordsMap(cached.p5RecordsMap || {});
+      if (cached.classP5Theme) setClassP5Theme(cached.classP5Theme);
+      if (cached.classP5Title) setClassP5Title(cached.classP5Title);
+      setLoading(false);
+    } else {
       setLoading(true);
+    }
+
+    const loadClassReportData = async () => {
       try {
-        const ay = settings.academic_year || '2026/2027';
-        const sem = String(settings.semester || '1');
         const studentIds = classStudents.map((s) => String(s.id));
 
         const [profRes, gradeRes, hrRecRes, p5Res] = await Promise.all([
@@ -167,8 +201,8 @@ export default function HomeroomReportPanel({
         (profRes.data || []).forEach((p) => {
           pMap[String(p.student_id)] = p;
         });
-        setProfilesMap(pMap);
-        setGradesList(gradeRes.data || []);
+
+        const freshGrades = gradeRes.data || [];
 
         const hrMap = {};
         const existingHr = {};
@@ -196,7 +230,6 @@ export default function HomeroomReportPanel({
             promotion_status: ex?.promotion_status || 'Naik ke Kelas berikutnya',
           };
         });
-        setHrRecordsMap(hrMap);
 
         const p5Map = {};
         const existingP5 = {};
@@ -205,6 +238,8 @@ export default function HomeroomReportPanel({
         });
 
         const firstExistingP5 = (p5Res.data || [])[0];
+        const nextTheme = firstExistingP5?.project_theme || classP5Theme;
+        const nextTitle = firstExistingP5?.project_title || classP5Title;
         if (firstExistingP5?.project_theme) setClassP5Theme(firstExistingP5.project_theme);
         if (firstExistingP5?.project_title) setClassP5Title(firstExistingP5.project_title);
 
@@ -215,15 +250,28 @@ export default function HomeroomReportPanel({
               ? ex.dimensions
               : P5_DIMENSIONS.slice(0, 3).map((d) => ({ dimension: d, predicate: 'BSH' }));
           p5Map[String(st.id)] = {
-            project_theme: ex?.project_theme || firstExistingP5?.project_theme || classP5Theme,
-            project_title: ex?.project_title || firstExistingP5?.project_title || classP5Title,
+            project_theme: ex?.project_theme || nextTheme,
+            project_title: ex?.project_title || nextTitle,
             dimensions: dims,
             process_note:
               ex?.process_note ||
               'Peserta didik mampu berkolaborasi dengan baik dalam kelompok, menunjukkan sikap mandiri, serta menyelesaikan projek tepat waktu.',
           };
         });
+
+        setProfilesMap(pMap);
+        setGradesList(freshGrades);
+        setHrRecordsMap(hrMap);
         setP5RecordsMap(p5Map);
+
+        writeSessionJson(cacheKey, {
+          profilesMap: pMap,
+          gradesList: freshGrades,
+          hrRecordsMap: hrMap,
+          p5RecordsMap: p5Map,
+          classP5Theme: nextTheme,
+          classP5Title: nextTitle,
+        });
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -235,7 +283,19 @@ export default function HomeroomReportPanel({
     };
   }, [selectedClass, settings?.academic_year, settings?.semester, classStudents.length]);
 
-  // --- TEMPLATE & IMPORT EXCEL UNTUK ABSENSI, EKSKUL & CATATAN WALI ---
+  const syncHrCache = (nextHrMap, nextP5Map, nextTheme = classP5Theme, nextTitle = classP5Title) => {
+    if (!selectedClass || !settings) return;
+    const cacheKey = `${HR_CLASS_PREFIX}${settings.academic_year || '2026/2027'}_${String(settings.semester || '1')}_${selectedClass}`;
+    writeSessionJson(cacheKey, {
+      profilesMap,
+      gradesList,
+      hrRecordsMap: nextHrMap,
+      p5RecordsMap: nextP5Map,
+      classP5Theme: nextTheme,
+      classP5Title: nextTitle,
+    });
+  };
+
   const handleDownloadHomeroomTemplate = () => {
     if (!selectedClass || classStudents.length === 0) return;
     const rows = classStudents.map((st, idx) => {
@@ -312,7 +372,7 @@ export default function HomeroomReportPanel({
         });
 
         showToast(`Berhasil memuat ${matchedCount} data dari Excel! Klik "Simpan Data Wali Kelas" untuk menyimpan ke database.`);
-      } catch (err) {
+      } catch {
         showToast('Format file Excel tidak valid.', 'error');
       } finally {
         e.target.value = '';
@@ -321,7 +381,6 @@ export default function HomeroomReportPanel({
     reader.readAsBinaryString(file);
   };
 
-  // --- TEMPLATE & IMPORT EXCEL UNTUK PROJEK P5 ---
   const handleDownloadP5Template = () => {
     if (!selectedClass || classStudents.length === 0) return;
     const rows = classStudents.map((st, idx) => {
@@ -390,7 +449,7 @@ export default function HomeroomReportPanel({
         });
 
         showToast(`Berhasil memuat ${matchedCount} nilai P5 dari Excel! Klik "Simpan Nilai P5" untuk menyimpan ke database.`);
-      } catch (err) {
+      } catch {
         showToast('Format file Excel P5 tidak valid.', 'error');
       } finally {
         e.target.value = '';
@@ -448,6 +507,7 @@ export default function HomeroomReportPanel({
       if (error) {
         showToast(`Gagal menyimpan data wali kelas: ${error.message}`, 'error');
       } else {
+        syncHrCache(hrRecordsMap, p5RecordsMap);
         showToast(`Data Absensi, Ekskul & Catatan Wali Kelas ${selectedClass} berhasil disimpan!`);
       }
     } finally {
@@ -498,6 +558,7 @@ export default function HomeroomReportPanel({
       if (error) {
         showToast(`Gagal menyimpan nilai P5: ${error.message}`, 'error');
       } else {
+        syncHrCache(hrRecordsMap, p5RecordsMap, classP5Theme, classP5Title);
         showToast(`Penilaian Projek P5 kelas ${selectedClass} berhasil disimpan!`);
       }
     } finally {
@@ -982,7 +1043,6 @@ export default function HomeroomReportPanel({
         </div>
       ) : (
         <>
-          {/* SUB-TAB 1: ABSENSI, EKSKUL & CATATAN WALI KELAS + EXCEL */}
           {subTab === 'records' && (
             <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
               <div className="p-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
@@ -1113,7 +1173,6 @@ export default function HomeroomReportPanel({
             </div>
           )}
 
-          {/* SUB-TAB 2: PENILAIAN KOKURIKULER P5 + EXCEL */}
           {subTab === 'p5' && (
             <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
               <div className="p-4 bg-indigo-50/70 border-b border-indigo-200 space-y-3">
@@ -1230,7 +1289,6 @@ export default function HomeroomReportPanel({
             </div>
           )}
 
-          {/* SUB-TAB 3: LEGER KELAS & CETAK PDF RAPOR */}
           {subTab === 'print_leger' && (
             <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
               <div className="p-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">

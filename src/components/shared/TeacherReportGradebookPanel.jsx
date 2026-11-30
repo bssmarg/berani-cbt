@@ -4,8 +4,8 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 
-const META_CACHE_KEY = 'erapor_sma_meta_v1';
-const GB_CACHE_PREFIX = 'erapor_sma_gb_v1_';
+const META_CACHE_KEY = 'erapor_sma_meta_v2';
+const GB_CACHE_PREFIX = 'erapor_sma_gb_v2_';
 
 function readSessionJson(key) {
   try {
@@ -33,18 +33,26 @@ export default function TeacherReportGradebookPanel({
 }) {
   const initialMeta = useMemo(() => readSessionJson(META_CACHE_KEY), []);
 
-  const [settings, setSettings] = useState(initialMeta?.settings || null);
+  const [settings, setSettings] = useState(
+    initialMeta?.settings || {
+      academic_year: '2026/2027',
+      semester: '1',
+      weight_slm: 50,
+      weight_sts: 25,
+      weight_sas: 25,
+    }
+  );
   const [subjects, setSubjects] = useState(initialMeta?.subjects || []);
   const [selectedClass, setSelectedClass] = useState('');
   const [selectedSubjectId, setSelectedSubjectId] = useState('');
 
   const [tps, setTps] = useState([]);
-  const [newTpCode, setNewTpCode] = useState('');
+  const [newTpCode, setNewTpCode] = useState('TP 1');
   const [newTpDesc, setNewTpDesc] = useState('');
   const [addingTp, setAddingTp] = useState(false);
 
   const [gradeRows, setGradeRows] = useState({});
-  const [loadingData, setLoadingData] = useState(false);
+  const [syncingBg, setSyncingBg] = useState(false);
   const [savingGrades, setSavingGrades] = useState(false);
 
   const [cbtModalOpen, setCbtModalOpen] = useState(false);
@@ -77,7 +85,7 @@ export default function TeacherReportGradebookPanel({
     [subjects, selectedSubjectId]
   );
 
-  // 1. Metadata Settings & Mapel: langsung pakai cache jika ada, revalidate diam-diam di latar belakang
+  // 1. Metadata Settings & Mapel
   useEffect(() => {
     let active = true;
     const initMeta = async () => {
@@ -94,13 +102,7 @@ export default function TeacherReportGradebookPanel({
           .order('sort_order', { ascending: true }),
       ]);
       if (!active) return;
-      const nextCfg = cfgRes.data || {
-        academic_year: '2026/2027',
-        semester: '1',
-        weight_slm: 50,
-        weight_sts: 25,
-        weight_sas: 25,
-      };
+      const nextCfg = cfgRes.data || settings;
       const nextSubjs = subjsRes.data || [];
       writeSessionJson(META_CACHE_KEY, { settings: nextCfg, subjects: nextSubjs });
       setSettings(nextCfg);
@@ -180,13 +182,13 @@ export default function TeacherReportGradebookPanel({
     return { finalScore, highestDesc, lowestDesc };
   };
 
-  // 2. Buku Nilai: 0ms tampil dari sessionStorage jika pernah dibuka, lalu sinkronisasi latar belakang
+  // 2. Non-Blocking 0ms Render: Tabel siswa langsung muncul instan tanpa spinner penghalang
   useEffect(() => {
-    if (!selectedClass || !selectedSubjectId || !settings) return;
+    if (!selectedClass || !selectedSubjectId) return;
     let cancelled = false;
 
-    const ay = settings.academic_year || '2026/2027';
-    const sem = String(settings.semester || '1');
+    const ay = settings?.academic_year || '2026/2027';
+    const sem = String(settings?.semester || '1');
     const subjIdStr = String(selectedSubjectId);
     const cacheKey = `${GB_CACHE_PREFIX}${ay}_${sem}_${selectedClass}_${subjIdStr}`;
 
@@ -195,12 +197,27 @@ export default function TeacherReportGradebookPanel({
       setTps(cached.tps || []);
       setNewTpCode(`TP ${(cached.tps || []).length + 1}`);
       setGradeRows(cached.gradeRows || {});
-      setLoadingData(false);
     } else {
-      setLoadingData(true);
+      // Langsung siapkan baris kosong dari memori siswa agar 0ms tampil
+      const emptyRows = {};
+      classStudents.forEach((st) => {
+        emptyRows[String(st.id)] = {
+          slm_scores: {},
+          sts_score: '',
+          sas_score: '',
+          final_score: '',
+          highest_desc: '',
+          lowest_desc: '',
+          manualDesc: false,
+        };
+      });
+      setTps([]);
+      setNewTpCode('TP 1');
+      setGradeRows(emptyRows);
     }
 
     const fetchFresh = async () => {
+      setSyncingBg(true);
       try {
         const [tpRes, gradeRes] = await Promise.all([
           supabase
@@ -255,7 +272,7 @@ export default function TeacherReportGradebookPanel({
         setGradeRows(freshRows);
         writeSessionJson(cacheKey, { tps: loadedTps, gradeRows: freshRows });
       } finally {
-        if (!cancelled) setLoadingData(false);
+        if (!cancelled) setSyncingBg(false);
       }
     };
 
@@ -266,19 +283,19 @@ export default function TeacherReportGradebookPanel({
   }, [selectedClass, selectedSubjectId, settings?.academic_year, settings?.semester, classStudents.length]);
 
   const updateCurrentCache = (nextTps, nextRows) => {
-    if (!selectedClass || !selectedSubjectId || !settings) return;
-    const cacheKey = `${GB_CACHE_PREFIX}${settings.academic_year || '2026/2027'}_${String(settings.semester || '1')}_${selectedClass}_${String(selectedSubjectId)}`;
+    if (!selectedClass || !selectedSubjectId) return;
+    const cacheKey = `${GB_CACHE_PREFIX}${settings?.academic_year || '2026/2027'}_${String(settings?.semester || '1')}_${selectedClass}_${String(selectedSubjectId)}`;
     writeSessionJson(cacheKey, { tps: nextTps, gradeRows: nextRows });
   };
 
   const handleAddTp = async (e) => {
     e.preventDefault();
-    if (!newTpDesc.trim() || !selectedClass || !selectedSubjectId || !settings) return;
+    if (!newTpDesc.trim() || !selectedClass || !selectedSubjectId) return;
     setAddingTp(true);
     try {
       const payload = {
-        academic_year: settings.academic_year || '2026/2027',
-        semester: String(settings.semester || '1'),
+        academic_year: settings?.academic_year || '2026/2027',
+        semester: String(settings?.semester || '1'),
         class_name: selectedClass,
         subject_id: String(selectedSubjectId),
         tp_code: newTpCode.trim() || `TP ${tps.length + 1}`,
@@ -470,11 +487,11 @@ export default function TeacherReportGradebookPanel({
   };
 
   const handleSaveAllGrades = async () => {
-    if (!selectedClass || !selectedSubjectId || !settings) return;
+    if (!selectedClass || !selectedSubjectId) return;
     setSavingGrades(true);
     try {
-      const ay = settings.academic_year || '2026/2027';
-      const sem = String(settings.semester || '1');
+      const ay = settings?.academic_year || '2026/2027';
+      const sem = String(settings?.semester || '1');
 
       const payloads = classStudents.map((st) => {
         const r = gradeRows[String(st.id)] || {};
@@ -518,8 +535,13 @@ export default function TeacherReportGradebookPanel({
           <div className="flex items-center gap-2.5">
             <BookOpen className="w-5 h-5 text-indigo-600" />
             <div>
-              <h2 className="font-bold text-slate-800 text-sm sm:text-base">
-                Buku Nilai Guru Mata Pelajaran (Kurikulum Merdeka)
+              <h2 className="font-bold text-slate-800 text-sm sm:text-base flex items-center gap-2">
+                <span>Buku Nilai Guru Mata Pelajaran (Kurikulum Merdeka)</span>
+                {syncingBg && (
+                  <span className="text-[10px] font-semibold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-full inline-flex items-center gap-1">
+                    <RefreshCw className="w-3 h-3 animate-spin" /> Sinkron...
+                  </span>
+                )}
               </h2>
               <p className="text-xs text-slate-500">
                 Tahun Ajaran <b>{settings?.academic_year || '-'}</b> • Semester <b>{settings?.semester || '-'}</b> •
@@ -600,11 +622,6 @@ export default function TeacherReportGradebookPanel({
           <p className="text-xs text-slate-500 max-w-md mx-auto">
             Pilih kelas dan mata pelajaran di atas untuk mengelola Tujuan Pembelajaran (TP), menarik skor ujian CBT, dan mengisi nilai rapor siswa.
           </p>
-        </div>
-      ) : loadingData ? (
-        <div className="bg-white p-10 rounded-2xl border border-slate-200 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
-          <RefreshCw className="w-4 h-4 animate-spin text-indigo-600" />
-          <span>Memuat Tujuan Pembelajaran dan Buku Nilai...</span>
         </div>
       ) : (
         <>

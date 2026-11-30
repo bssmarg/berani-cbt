@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import * as XLSX from 'xlsx';
 import {
-  Users, Save, RefreshCw, Download, Upload, Printer, CheckCircle2, FileSpreadsheet
+  Users, Save, RefreshCw, Download, Upload, Printer
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 
@@ -291,87 +291,92 @@ export default function StudentReportBioPanel({
           * { box-sizing: border-box; }
           body { font-family: "Times New Roman", Times, serif; color: #000; margin: 0; padding: 0; }
           .page {
-            width: 210mm;
-            min-height: 297mm;
-            padding: 20mm 22mm;
-            margin: 0 auto;
+            width: 100%;
             page-break-after: always;
             position: relative;
           }
           .page:last-child { page-break-after: auto; }
           .center { text-align: center; }
-          .cover-title { font-size: 20pt; font-weight: bold; letter-spacing: 1px; margin-top: 10mm; }
-          .cover-sub { font-size: 16pt; font-weight: bold; margin-top: 4mm; }
-          .cover-school { font-size: 18pt; font-weight: bold; margin-top: 6mm; text-transform: uppercase; }
-          .cover-logo { width: 42mm; height: 42mm; object-fit: contain; margin: 18mm auto; display: block; }
+          .cover-page {
+            padding-top: 8mm;
+            text-align: center;
+          }
+          .cover-title { font-size: 20pt; font-weight: bold; letter-spacing: 1px; margin-top: 6mm; }
+          .cover-sub { font-size: 16pt; font-weight: bold; margin-top: 3mm; }
+          .cover-school { font-size: 18pt; font-weight: bold; margin-top: 5mm; text-transform: uppercase; }
+          .cover-logo { width: 42mm; height: 42mm; object-fit: contain; margin: 16mm auto; display: block; }
           .name-box {
             border: 2px solid #000;
-            padding: 5mm 8mm;
-            width: 80%;
-            margin: 8mm auto;
+            padding: 4.5mm 8mm;
+            width: 82%;
+            margin: 6mm auto;
             font-size: 14pt;
             font-weight: bold;
             text-transform: uppercase;
           }
           .nis-box {
             border: 1.5px solid #000;
-            padding: 4mm 8mm;
-            width: 80%;
+            padding: 3.5mm 8mm;
+            width: 82%;
             margin: 4mm auto;
             font-size: 13pt;
             font-weight: bold;
           }
           .cover-footer {
-            position: absolute;
-            bottom: 22mm;
-            left: 0;
-            right: 0;
+            margin-top: 28mm;
             text-align: center;
             font-size: 13pt;
             font-weight: bold;
-            line-height: 1.5;
+            line-height: 1.45;
           }
           h2.bio-title {
             text-align: center;
-            font-size: 14pt;
+            font-size: 13pt;
             text-transform: uppercase;
-            margin: 0 0 10mm 0;
+            margin: 0 0 5mm 0;
             text-decoration: underline;
           }
-          table.bio-table { width: 100%; border-collapse: collapse; font-size: 11.5pt; line-height: 1.55; }
-          table.bio-table td { vertical-align: top; padding: 1.8mm 1mm; }
-          .sign-wrap { margin-top: 14mm; display: flex; justify-content: space-between; align-items: flex-end; font-size: 11.5pt; }
+          table.bio-table { width: 100%; border-collapse: collapse; font-size: 10.5pt; line-height: 1.25; }
+          table.bio-table td { vertical-align: top; padding: 0.9mm 1mm; }
+          .sign-wrap {
+            margin-top: 6mm;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-end;
+            font-size: 10.5pt;
+            page-break-inside: avoid;
+          }
           .photo-box {
-            width: 30mm;
-            height: 40mm;
+            width: 28mm;
+            height: 36mm;
             border: 1px solid #000;
             display: flex;
             align-items: center;
             justify-content: center;
             font-size: 9pt;
             text-align: center;
-            margin-left: 25mm;
+            margin-left: 24mm;
           }
-          .sign-col { width: 75mm; }
+          .sign-col { width: 74mm; line-height: 1.3; }
           @media print {
-            @page { size: A4 portrait; margin: 0; }
+            @page { size: A4 portrait; margin: 12mm 18mm; }
             body { margin: 0; }
           }
         </style>
       </head>
       <body>
         <!-- HALAMAN 1: SAMPUL DEPAN -->
-        <div class="page center">
+        <div class="page cover-page">
           <div class="cover-title">LAPORAN HASIL BELAJAR</div>
           <div class="cover-sub">(R A P O R)</div>
           <div class="cover-school">${cfg.school_name || 'SMA IT RIJALUL GOD'}</div>
 
           <img src="${logoUrl}" class="cover-logo" onerror="this.style.visibility='hidden'" />
 
-          <div style="font-size:12pt; margin-top:6mm;">Nama Peserta Didik:</div>
+          <div style="font-size:12pt; margin-top:4mm;">Nama Peserta Didik:</div>
           <div class="name-box">${student.name}</div>
 
-          <div style="font-size:12pt; margin-top:6mm;">NIS / NISN:</div>
+          <div style="font-size:12pt; margin-top:4mm;">NIS / NISN:</div>
           <div class="nis-box">${p.nis || student.username || '-'} / ${p.nisn || '-'}</div>
 
           <div class="cover-footer">
@@ -415,7 +420,7 @@ export default function StudentReportBioPanel({
             <div class="sign-col">
               <div>${cfg.city_name || 'Garut'}, ${formatIndoDate(p.accepted_date || cfg.report_date)}</div>
               <div>Kepala Sekolah,</div>
-              <br/><br/><br/><br/>
+              <br/><br/><br/>
               <div><strong><u>${cfg.principal_name || 'Kepala Sekolah'}</u></strong></div>
               <div>NIP/NUPTK. ${cfg.principal_nip || '-'}</div>
             </div>
@@ -751,6 +756,33 @@ export default function StudentReportBioPanel({
                   type="text"
                   value={editingStudent.parent_address}
                   onChange={(e) => setEditingStudent({ ...editingStudent, parent_address: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">Nama Wali (Opsional)</label>
+                <input
+                  type="text"
+                  value={editingStudent.guardian_name}
+                  onChange={(e) => setEditingStudent({ ...editingStudent, guardian_name: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">Alamat Wali</label>
+                <input
+                  type="text"
+                  value={editingStudent.guardian_address}
+                  onChange={(e) => setEditingStudent({ ...editingStudent, guardian_address: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">Pekerjaan Wali</label>
+                <input
+                  type="text"
+                  value={editingStudent.guardian_job}
+                  onChange={(e) => setEditingStudent({ ...editingStudent, guardian_job: e.target.value })}
                   className="w-full px-3 py-2 rounded-xl border border-slate-300"
                 />
               </div>

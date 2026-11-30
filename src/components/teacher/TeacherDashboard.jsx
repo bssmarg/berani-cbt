@@ -903,7 +903,7 @@ export default function TeacherDashboard({ currentUser, exams, submissions, user
         <div class="header-kop">
           <img src="${logoUrl}" alt="Logo Sekolah" class="kop-logo" onerror="this.style.display='none'" />
           <div class="kop-text">
-            <h1>MTs Subanul Yaum</h1>
+            <h1>SMA IT Rijalul God</h1>
             <p>Jadwal Tugas Pengawas Ruang Ujian Online</p>
           </div>
         </div>

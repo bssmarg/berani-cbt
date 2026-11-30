@@ -4,8 +4,25 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 
-// Cache metadata ringan di memori browser agar pindah tab/mapel instan
-let cachedMeta = null;
+const META_CACHE_KEY = 'erapor_sma_meta_v1';
+const GB_CACHE_PREFIX = 'erapor_sma_gb_v1_';
+
+function readSessionJson(key) {
+  try {
+    const raw = sessionStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSessionJson(key, val) {
+  try {
+    sessionStorage.setItem(key, JSON.stringify(val));
+  } catch {
+    // Abaikan jika storage penuh
+  }
+}
 
 export default function TeacherReportGradebookPanel({
   currentUser,
@@ -14,8 +31,10 @@ export default function TeacherReportGradebookPanel({
   submissions = [],
   showToast,
 }) {
-  const [settings, setSettings] = useState(cachedMeta?.settings || null);
-  const [subjects, setSubjects] = useState(cachedMeta?.subjects || []);
+  const initialMeta = useMemo(() => readSessionJson(META_CACHE_KEY), []);
+
+  const [settings, setSettings] = useState(initialMeta?.settings || null);
+  const [subjects, setSubjects] = useState(initialMeta?.subjects || []);
   const [selectedClass, setSelectedClass] = useState('');
   const [selectedSubjectId, setSelectedSubjectId] = useState('');
 
@@ -58,7 +77,7 @@ export default function TeacherReportGradebookPanel({
     [subjects, selectedSubjectId]
   );
 
-  // Muat Pengaturan & Mapel secara paralel dan simpan di cache
+  // 1. Metadata Settings & Mapel: langsung pakai cache jika ada, revalidate diam-diam di latar belakang
   useEffect(() => {
     let active = true;
     const initMeta = async () => {
@@ -75,9 +94,15 @@ export default function TeacherReportGradebookPanel({
           .order('sort_order', { ascending: true }),
       ]);
       if (!active) return;
-      const nextCfg = cfgRes.data || { academic_year: '2026/2027', semester: '1', weight_slm: 50, weight_sts: 25, weight_sas: 25 };
+      const nextCfg = cfgRes.data || {
+        academic_year: '2026/2027',
+        semester: '1',
+        weight_slm: 50,
+        weight_sts: 25,
+        weight_sas: 25,
+      };
       const nextSubjs = subjsRes.data || [];
-      cachedMeta = { settings: nextCfg, subjects: nextSubjs };
+      writeSessionJson(META_CACHE_KEY, { settings: nextCfg, subjects: nextSubjs });
       setSettings(nextCfg);
       setSubjects(nextSubjs);
     };
@@ -155,17 +180,28 @@ export default function TeacherReportGradebookPanel({
     return { finalScore, highestDesc, lowestDesc };
   };
 
+  // 2. Buku Nilai: 0ms tampil dari sessionStorage jika pernah dibuka, lalu sinkronisasi latar belakang
   useEffect(() => {
     if (!selectedClass || !selectedSubjectId || !settings) return;
     let cancelled = false;
 
-    const loadGradebook = async () => {
-      setLoadingData(true);
-      try {
-        const ay = settings.academic_year || '2026/2027';
-        const sem = String(settings.semester || '1');
-        const subjIdNum = Number(selectedSubjectId);
+    const ay = settings.academic_year || '2026/2027';
+    const sem = String(settings.semester || '1');
+    const subjIdNum = Number(selectedSubjectId);
+    const cacheKey = `${GB_CACHE_PREFIX}${ay}_${sem}_${selectedClass}_${subjIdNum}`;
 
+    const cached = readSessionJson(cacheKey);
+    if (cached) {
+      setTps(cached.tps || []);
+      setNewTpCode(`TP ${(cached.tps || []).length + 1}`);
+      setGradeRows(cached.gradeRows || {});
+      setLoadingData(false);
+    } else {
+      setLoadingData(true);
+    }
+
+    const fetchFresh = async () => {
+      try {
         const [tpRes, gradeRes] = await Promise.all([
           supabase
             .from('report_tps')
@@ -189,15 +225,12 @@ export default function TeacherReportGradebookPanel({
         if (gradeRes.error) showToast(`Gagal memuat nilai: ${gradeRes.error.message}`, 'error');
 
         const loadedTps = tpRes.data || [];
-        setTps(loadedTps);
-        setNewTpCode(`TP ${loadedTps.length + 1}`);
-
         const existingMap = {};
         (gradeRes.data || []).forEach((g) => {
           existingMap[String(g.student_id)] = g;
         });
 
-        const initialRows = {};
+        const freshRows = {};
         classStudents.forEach((st) => {
           const ex = existingMap[String(st.id)];
           const baseRow = {
@@ -209,24 +242,34 @@ export default function TeacherReportGradebookPanel({
             manualDesc: Boolean(ex?.highest_desc || ex?.lowest_desc),
           };
           const calc = computeStudentSummary(baseRow, loadedTps, settings);
-          initialRows[String(st.id)] = {
+          freshRows[String(st.id)] = {
             ...baseRow,
             final_score: ex?.final_score ?? calc.finalScore ?? '',
             highest_desc: ex?.highest_desc || calc.highestDesc,
             lowest_desc: ex?.lowest_desc || calc.lowestDesc,
           };
         });
-        setGradeRows(initialRows);
+
+        setTps(loadedTps);
+        setNewTpCode(`TP ${loadedTps.length + 1}`);
+        setGradeRows(freshRows);
+        writeSessionJson(cacheKey, { tps: loadedTps, gradeRows: freshRows });
       } finally {
         if (!cancelled) setLoadingData(false);
       }
     };
 
-    loadGradebook();
+    fetchFresh();
     return () => {
       cancelled = true;
     };
   }, [selectedClass, selectedSubjectId, settings?.academic_year, settings?.semester, classStudents.length]);
+
+  const updateCurrentCache = (nextTps, nextRows) => {
+    if (!selectedClass || !selectedSubjectId || !settings) return;
+    const cacheKey = `${GB_CACHE_PREFIX}${settings.academic_year || '2026/2027'}_${String(settings.semester || '1')}_${selectedClass}_${Number(selectedSubjectId)}`;
+    writeSessionJson(cacheKey, { tps: nextTps, gradeRows: nextRows });
+  };
 
   const handleAddTp = async (e) => {
     e.preventDefault();
@@ -255,6 +298,7 @@ export default function TeacherReportGradebookPanel({
         setTps(nextTps);
         setNewTpCode(`TP ${nextTps.length + 1}`);
         setNewTpDesc('');
+        updateCurrentCache(nextTps, gradeRows);
         showToast(`${data.tp_code} berhasil ditambahkan!`);
       }
     } finally {
@@ -285,6 +329,7 @@ export default function TeacherReportGradebookPanel({
           lowest_desc: calc.lowestDesc,
         };
       });
+      updateCurrentCache(nextTps, updated);
       return updated;
     });
     showToast('TP berhasil dihapus.');
@@ -458,6 +503,7 @@ export default function TeacherReportGradebookPanel({
       if (error) {
         showToast(`Gagal menyimpan buku nilai: ${error.message}`, 'error');
       } else {
+        updateCurrentCache(tps, gradeRows);
         showToast(`Buku nilai ${selectedSubject?.name || ''} kelas ${selectedClass} berhasil disimpan!`);
       }
     } finally {

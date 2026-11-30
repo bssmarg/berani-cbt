@@ -973,7 +973,12 @@ export default function TeacherDashboard({ currentUser, exams, submissions, user
           label={`Nilai & Koreksi Esai (${mySubmissions.length})`}
         />
         <TabButton active={tab === 'berita_acara'} onClick={() => setTab('berita_acara')} icon={<FileText className="w-4 h-4" />} label="Berita Acara & Absensi" />
-        
+        <TabButton
+          active={tab === 'report_grades'}
+          onClick={() => setTab('report_grades')}
+          icon={<Calculator className="w-4 h-4" />}
+          label="Buku Nilai Rapor"
+        />
       </div>
 
       {/* TAB 1: BUAT / EDIT PAKET UJIAN */}

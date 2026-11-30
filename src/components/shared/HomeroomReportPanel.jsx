@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import * as XLSX from 'xlsx';
 import {
-  UserCheck, Save, RefreshCw, Printer, FileSpreadsheet, Award, BookOpen, Compass
+  UserCheck, Save, RefreshCw, Printer, FileSpreadsheet, Award, BookOpen, Compass, Download, Upload
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 
@@ -21,18 +21,19 @@ const P5_PREDICATES = [
   { code: 'SAB', label: 'Sangat Berkembang (SAB)' },
 ];
 
+let cachedHrMeta = null;
+
 export default function HomeroomReportPanel({
   currentUser,
   users = [],
   showToast,
 }) {
-  const [settings, setSettings] = useState(null);
-  const [homerooms, setHomerooms] = useState([]);
-  const [subjects, setSubjects] = useState([]);
+  const [settings, setSettings] = useState(cachedHrMeta?.settings || null);
+  const [homerooms, setHomerooms] = useState(cachedHrMeta?.homerooms || []);
+  const [subjects, setSubjects] = useState(cachedHrMeta?.subjects || []);
   const [selectedClass, setSelectedClass] = useState('');
   const [subTab, setSubTab] = useState('records'); // records | p5 | print_leger
 
-  // Data per kelas
   const [profilesMap, setProfilesMap] = useState({});
   const [gradesList, setGradesList] = useState([]);
   const [hrRecordsMap, setHrRecordsMap] = useState({});
@@ -40,26 +41,36 @@ export default function HomeroomReportPanel({
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  // Template Tema & Judul P5 Kelas (bisa diterapkan ke semua siswa sekaligus)
   const [classP5Theme, setClassP5Theme] = useState('Suara Demokrasi / Kewirausahaan');
   const [classP5Title, setClassP5Title] = useState('Membangun Jiwa Kepemimpinan dan Kreativitas Siswa');
 
-  // Muat metadata awal
   useEffect(() => {
+    let active = true;
     const loadMeta = async () => {
-      const [{ data: cfg }, { data: hrData }, { data: subjData }] = await Promise.all([
-        supabase.from('report_settings').select('*').eq('id', 1).single(),
+      const [cfgRes, hrRes, subjRes] = await Promise.all([
+        supabase.from('report_settings').select('*').eq('id', 1).maybeSingle(),
         supabase.from('report_homerooms').select('*').order('class_name', { ascending: true }),
-        supabase.from('report_subjects').select('*').order('sort_order', { ascending: true }),
+        supabase
+          .from('report_subjects')
+          .select('id,code,name,subject_group,target_grades,kktp,sort_order,is_active')
+          .eq('is_active', true)
+          .order('sort_order', { ascending: true }),
       ]);
-      if (cfg) setSettings(cfg);
-      if (hrData) setHomerooms(hrData);
-      if (subjData) setSubjects(subjData.filter((s) => s.is_active !== false));
+      if (!active) return;
+      const nextCfg = cfgRes.data || {};
+      const nextHr = hrRes.data || [];
+      const nextSubj = subjRes.data || [];
+      cachedHrMeta = { settings: nextCfg, homerooms: nextHr, subjects: nextSubj };
+      setSettings(nextCfg);
+      setHomerooms(nextHr);
+      setSubjects(nextSubj);
     };
     loadMeta();
+    return () => {
+      active = false;
+    };
   }, []);
 
-  // Filter kelas yang boleh diakses (Admin = semua kelas, Guru = kelas di mana dia wali kelas)
   const allowedClasses = useMemo(() => {
     if (currentUser.role === 'admin') {
       const set = new Set();
@@ -98,7 +109,6 @@ export default function HomeroomReportPanel({
       .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
   }, [users, selectedClass]);
 
-  // Filter mapel yang relevan untuk tingkat kelas ini (X / XI / XII)
   const classSubjects = useMemo(() => {
     if (!selectedClass) return subjects;
     let gradeRoman = '';
@@ -115,104 +125,279 @@ export default function HomeroomReportPanel({
     });
   }, [subjects, selectedClass]);
 
-  // Muat seluruh data rapor kelas (Biodata, Nilai Mapel, Catatan Wali, P5)
-  const loadClassReportData = async () => {
+  useEffect(() => {
     if (!selectedClass || !settings || classStudents.length === 0) return;
-    setLoading(true);
-    try {
-      const ay = settings.academic_year || '2026/2027';
-      const sem = settings.semester || '1';
-      const studentIds = classStudents.map((s) => String(s.id));
+    let cancelled = false;
 
-      const [profRes, gradeRes, hrRecRes, p5Res] = await Promise.all([
-        supabase.from('report_student_profiles').select('*').in('student_id', studentIds),
-        supabase
-          .from('report_grades')
-          .select('*')
-          .eq('academic_year', ay)
-          .eq('semester', sem)
-          .eq('class_name', selectedClass),
-        supabase
-          .from('report_homeroom_records')
-          .select('*')
-          .eq('academic_year', ay)
-          .eq('semester', sem)
-          .eq('class_name', selectedClass),
-        supabase
-          .from('report_p5_records')
-          .select('*')
-          .eq('academic_year', ay)
-          .eq('semester', sem)
-          .eq('class_name', selectedClass),
-      ]);
+    const loadClassReportData = async () => {
+      setLoading(true);
+      try {
+        const ay = settings.academic_year || '2026/2027';
+        const sem = String(settings.semester || '1');
+        const studentIds = classStudents.map((s) => String(s.id));
 
-      const pMap = {};
-      (profRes.data || []).forEach((p) => {
-        pMap[String(p.student_id)] = p;
-      });
-      setProfilesMap(pMap);
+        const [profRes, gradeRes, hrRecRes, p5Res] = await Promise.all([
+          supabase
+            .from('report_student_profiles')
+            .select('student_id,nis,nisn')
+            .in('student_id', studentIds),
+          supabase
+            .from('report_grades')
+            .select('student_id,subject_id,sts_score,final_score,highest_desc,lowest_desc')
+            .eq('academic_year', ay)
+            .eq('semester', sem)
+            .eq('class_name', selectedClass),
+          supabase
+            .from('report_homeroom_records')
+            .select('student_id,sick_days,permit_days,alpha_days,extracurriculars,homeroom_note,promotion_status')
+            .eq('academic_year', ay)
+            .eq('semester', sem)
+            .eq('class_name', selectedClass),
+          supabase
+            .from('report_p5_records')
+            .select('student_id,project_theme,project_title,dimensions,process_note')
+            .eq('academic_year', ay)
+            .eq('semester', sem)
+            .eq('class_name', selectedClass),
+        ]);
 
-      setGradesList(gradeRes.data || []);
+        if (cancelled) return;
 
-      const hrMap = {};
-      const existingHr = {};
-      (hrRecRes.data || []).forEach((r) => {
-        existingHr[String(r.student_id)] = r;
-      });
+        const pMap = {};
+        (profRes.data || []).forEach((p) => {
+          pMap[String(p.student_id)] = p;
+        });
+        setProfilesMap(pMap);
+        setGradesList(gradeRes.data || []);
 
-      classStudents.forEach((st) => {
-        const ex = existingHr[String(st.id)];
-        const eks = Array.isArray(ex?.extracurriculars) && ex.extracurriculars.length > 0
-          ? ex.extracurriculars
-          : [
-              { name: 'Pramuka', predicate: 'Baik', note: 'Aktif mengikuti kegiatan kepramukaan sekolah.' },
-              { name: '', predicate: '', note: '' },
-            ];
-        hrMap[String(st.id)] = {
-          sick_days: ex?.sick_days ?? 0,
-          permit_days: ex?.permit_days ?? 0,
-          alpha_days: ex?.alpha_days ?? 0,
-          extracurriculars: eks,
-          homeroom_note: ex?.homeroom_note || 'Tingkatkan terus semangat belajar, kedisiplinan, dan akhlak mulia di sekolah maupun di rumah.',
-          promotion_status: ex?.promotion_status || 'Naik ke Kelas berikutnya',
-        };
-      });
-      setHrRecordsMap(hrMap);
+        const hrMap = {};
+        const existingHr = {};
+        (hrRecRes.data || []).forEach((r) => {
+          existingHr[String(r.student_id)] = r;
+        });
 
-      const p5Map = {};
-      const existingP5 = {};
-      (p5Res.data || []).forEach((r) => {
-        existingP5[String(r.student_id)] = r;
-      });
+        classStudents.forEach((st) => {
+          const ex = existingHr[String(st.id)];
+          const eks = Array.isArray(ex?.extracurriculars) && ex.extracurriculars.length > 0
+            ? [
+                ex.extracurriculars[0] || { name: '', predicate: '', note: '' },
+                ex.extracurriculars[1] || { name: '', predicate: '', note: '' },
+              ]
+            : [
+                { name: 'Pramuka', predicate: 'Baik', note: 'Aktif mengikuti kegiatan kepramukaan sekolah.' },
+                { name: '', predicate: '', note: '' },
+              ];
+          hrMap[String(st.id)] = {
+            sick_days: ex?.sick_days ?? 0,
+            permit_days: ex?.permit_days ?? 0,
+            alpha_days: ex?.alpha_days ?? 0,
+            extracurriculars: eks,
+            homeroom_note: ex?.homeroom_note || 'Tingkatkan terus semangat belajar, kedisiplinan, dan akhlak mulia di sekolah maupun di rumah.',
+            promotion_status: ex?.promotion_status || 'Naik ke Kelas berikutnya',
+          };
+        });
+        setHrRecordsMap(hrMap);
 
-      const firstExistingP5 = (p5Res.data || [])[0];
-      if (firstExistingP5?.project_theme) setClassP5Theme(firstExistingP5.project_theme);
-      if (firstExistingP5?.project_title) setClassP5Title(firstExistingP5.project_title);
+        const p5Map = {};
+        const existingP5 = {};
+        (p5Res.data || []).forEach((r) => {
+          existingP5[String(r.student_id)] = r;
+        });
 
-      classStudents.forEach((st) => {
-        const ex = existingP5[String(st.id)];
-        const dims =
-          Array.isArray(ex?.dimensions) && ex.dimensions.length > 0
-            ? ex.dimensions
-            : P5_DIMENSIONS.slice(0, 3).map((d) => ({ dimension: d, predicate: 'BSH' }));
-        p5Map[String(st.id)] = {
-          project_theme: ex?.project_theme || firstExistingP5?.project_theme || classP5Theme,
-          project_title: ex?.project_title || firstExistingP5?.project_title || classP5Title,
-          dimensions: dims,
-          process_note:
-            ex?.process_note ||
-            'Peserta didik mampu berkolaborasi dengan baik dalam kelompok, menunjukkan sikap mandiri, serta menyelesaikan projek tepat waktu.',
-        };
-      });
-      setP5RecordsMap(p5Map);
-    } finally {
-      setLoading(false);
-    }
+        const firstExistingP5 = (p5Res.data || [])[0];
+        if (firstExistingP5?.project_theme) setClassP5Theme(firstExistingP5.project_theme);
+        if (firstExistingP5?.project_title) setClassP5Title(firstExistingP5.project_title);
+
+        classStudents.forEach((st) => {
+          const ex = existingP5[String(st.id)];
+          const dims =
+            Array.isArray(ex?.dimensions) && ex.dimensions.length > 0
+              ? ex.dimensions
+              : P5_DIMENSIONS.slice(0, 3).map((d) => ({ dimension: d, predicate: 'BSH' }));
+          p5Map[String(st.id)] = {
+            project_theme: ex?.project_theme || firstExistingP5?.project_theme || classP5Theme,
+            project_title: ex?.project_title || firstExistingP5?.project_title || classP5Title,
+            dimensions: dims,
+            process_note:
+              ex?.process_note ||
+              'Peserta didik mampu berkolaborasi dengan baik dalam kelompok, menunjukkan sikap mandiri, serta menyelesaikan projek tepat waktu.',
+          };
+        });
+        setP5RecordsMap(p5Map);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+
+    loadClassReportData();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedClass, settings?.academic_year, settings?.semester, classStudents.length]);
+
+  // --- TEMPLATE & IMPORT EXCEL UNTUK ABSENSI, EKSKUL & CATATAN WALI ---
+  const handleDownloadHomeroomTemplate = () => {
+    if (!selectedClass || classStudents.length === 0) return;
+    const rows = classStudents.map((st, idx) => {
+      const rec = hrRecordsMap[String(st.id)] || {};
+      const ek1 = rec.extracurriculars?.[0] || {};
+      const ek2 = rec.extracurriculars?.[1] || {};
+      return {
+        no: idx + 1,
+        username_akun: st.username,
+        nama_siswa: st.name,
+        sakit: rec.sick_days ?? 0,
+        izin: rec.permit_days ?? 0,
+        alpa: rec.alpha_days ?? 0,
+        ekskul_1: ek1.name || 'Pramuka',
+        predikat_1: ek1.predicate || 'Baik',
+        ekskul_2: ek2.name || '',
+        predikat_2: ek2.predicate || '',
+        catatan_wali_kelas: rec.homeroom_note || '',
+        keputusan_kenaikan: rec.promotion_status || 'Naik ke Kelas berikutnya',
+      };
+    });
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, `WaliKelas_${selectedClass}`);
+    XLSX.writeFile(wb, `Template_Absen_Ekskul_Catatan_Kelas_${selectedClass}.xlsx`);
   };
 
-  useEffect(() => {
-    loadClassReportData();
-  }, [selectedClass, settings?.academic_year, settings?.semester, classStudents.length]);
+  const handleImportHomeroomExcel = (e) => {
+    const file = e.target.files[0];
+    if (!file || !selectedClass) return;
+
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      try {
+        const wb = XLSX.read(evt.target.result, { type: 'binary' });
+        const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
+
+        let matchedCount = 0;
+        setHrRecordsMap((prev) => {
+          const next = { ...prev };
+          rows.forEach((r) => {
+            const uname = String(r.username_akun || '').trim().toLowerCase();
+            const sname = String(r.nama_siswa || '').trim().toLowerCase();
+            const matched = classStudents.find(
+              (st) =>
+                (uname && String(st.username || '').trim().toLowerCase() === uname) ||
+                (sname && String(st.name || '').trim().toLowerCase() === sname)
+            );
+            if (!matched) return;
+
+            const sid = String(matched.id);
+            next[sid] = {
+              sick_days: Number(r.sakit) || 0,
+              permit_days: Number(r.izin) || 0,
+              alpha_days: Number(r.alpa) || 0,
+              extracurriculars: [
+                {
+                  name: String(r.ekskul_1 || '').trim(),
+                  predicate: String(r.predikat_1 || '').trim(),
+                  note: r.ekskul_1 ? `Aktif mengikuti kegiatan ${String(r.ekskul_1).trim()}.` : '',
+                },
+                {
+                  name: String(r.ekskul_2 || '').trim(),
+                  predicate: String(r.predikat_2 || '').trim(),
+                  note: r.ekskul_2 ? `Aktif mengikuti kegiatan ${String(r.ekskul_2).trim()}.` : '',
+                },
+              ],
+              homeroom_note: String(r.catatan_wali_kelas || prev[sid]?.homeroom_note || '').trim(),
+              promotion_status: String(r.keputusan_kenaikan || prev[sid]?.promotion_status || 'Naik ke Kelas berikutnya').trim(),
+            };
+            matchedCount++;
+          });
+          return next;
+        });
+
+        showToast(`Berhasil memuat ${matchedCount} data dari Excel! Klik "Simpan Data Wali Kelas" untuk menyimpan ke database.`);
+      } catch (err) {
+        showToast('Format file Excel tidak valid.', 'error');
+      } finally {
+        e.target.value = '';
+      }
+    };
+    reader.readAsBinaryString(file);
+  };
+
+  // --- TEMPLATE & IMPORT EXCEL UNTUK PROJEK P5 ---
+  const handleDownloadP5Template = () => {
+    if (!selectedClass || classStudents.length === 0) return;
+    const rows = classStudents.map((st, idx) => {
+      const rec = p5RecordsMap[String(st.id)] || {};
+      const getPred = (dimName) =>
+        (rec.dimensions || []).find((d) => d.dimension === dimName)?.predicate || 'BSH';
+      return {
+        no: idx + 1,
+        username_akun: st.username,
+        nama_siswa: st.name,
+        dimensi_1_beriman_akhlak: getPred(P5_DIMENSIONS[0]),
+        dimensi_2_berkebinekaan: getPred(P5_DIMENSIONS[1]),
+        dimensi_3_gotong_royong: getPred(P5_DIMENSIONS[2]),
+        catatan_proses_projek: rec.process_note || '',
+      };
+    });
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, `P5_${selectedClass}`);
+    XLSX.writeFile(wb, `Template_Projek_P5_Kelas_${selectedClass}.xlsx`);
+  };
+
+  const handleImportP5Excel = (e) => {
+    const file = e.target.files[0];
+    if (!file || !selectedClass) return;
+
+    const validPreds = ['MB', 'SB', 'BSH', 'SAB'];
+    const normalizePred = (v) => {
+      const clean = String(v || 'BSH').trim().toUpperCase();
+      return validPreds.includes(clean) ? clean : 'BSH';
+    };
+
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      try {
+        const wb = XLSX.read(evt.target.result, { type: 'binary' });
+        const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
+
+        let matchedCount = 0;
+        setP5RecordsMap((prev) => {
+          const next = { ...prev };
+          rows.forEach((r) => {
+            const uname = String(r.username_akun || '').trim().toLowerCase();
+            const sname = String(r.nama_siswa || '').trim().toLowerCase();
+            const matched = classStudents.find(
+              (st) =>
+                (uname && String(st.username || '').trim().toLowerCase() === uname) ||
+                (sname && String(st.name || '').trim().toLowerCase() === sname)
+            );
+            if (!matched) return;
+
+            const sid = String(matched.id);
+            next[sid] = {
+              project_theme: classP5Theme,
+              project_title: classP5Title,
+              dimensions: [
+                { dimension: P5_DIMENSIONS[0], predicate: normalizePred(r.dimensi_1_beriman_akhlak) },
+                { dimension: P5_DIMENSIONS[1], predicate: normalizePred(r.dimensi_2_berkebinekaan) },
+                { dimension: P5_DIMENSIONS[2], predicate: normalizePred(r.dimensi_3_gotong_royong) },
+              ],
+              process_note: String(r.catatan_proses_projek || prev[sid]?.process_note || '').trim(),
+            };
+            matchedCount++;
+          });
+          return next;
+        });
+
+        showToast(`Berhasil memuat ${matchedCount} nilai P5 dari Excel! Klik "Simpan Nilai P5" untuk menyimpan ke database.`);
+      } catch (err) {
+        showToast('Format file Excel P5 tidak valid.', 'error');
+      } finally {
+        e.target.value = '';
+      }
+    };
+    reader.readAsBinaryString(file);
+  };
 
   const updateHrField = (studentId, field, value) => {
     setHrRecordsMap((prev) => ({
@@ -237,7 +422,7 @@ export default function HomeroomReportPanel({
     setSaving(true);
     try {
       const ay = settings.academic_year || '2026/2027';
-      const sem = settings.semester || '1';
+      const sem = String(settings.semester || '1');
 
       const payloads = classStudents.map((st) => {
         const rec = hrRecordsMap[String(st.id)] || {};
@@ -289,7 +474,7 @@ export default function HomeroomReportPanel({
     setSaving(true);
     try {
       const ay = settings.academic_year || '2026/2027';
-      const sem = settings.semester || '1';
+      const sem = String(settings.semester || '1');
 
       const payloads = classStudents.map((st) => {
         const rec = p5RecordsMap[String(st.id)] || {};
@@ -320,7 +505,6 @@ export default function HomeroomReportPanel({
     }
   };
 
-  // Hitung Rekap Leger & Peringkat Kelas
   const legerData = useMemo(() => {
     const rows = classStudents.map((st) => {
       const sid = String(st.id);
@@ -399,7 +583,6 @@ export default function HomeroomReportPanel({
     return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
   };
 
-  // CETAK PDF RAPOR RESMI (INTRAKURIKULER SAS / STS / P5)
   const handlePrintStudentReport = (student, mode = 'SAS') => {
     const sid = String(student.id);
     const prof = profilesMap[sid] || {};
@@ -715,7 +898,6 @@ export default function HomeroomReportPanel({
 
   return (
     <div className="space-y-4">
-      {/* HEADER WALI KELAS */}
       <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
@@ -800,22 +982,37 @@ export default function HomeroomReportPanel({
         </div>
       ) : (
         <>
-          {/* SUB-TAB 1: ABSENSI, EKSKUL & CATATAN WALI KELAS */}
+          {/* SUB-TAB 1: ABSENSI, EKSKUL & CATATAN WALI KELAS + EXCEL */}
           {subTab === 'records' && (
             <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
               <div className="p-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-bold text-slate-700">
                   Input Rekap Absensi, Ekstrakurikuler & Catatan Wali Kelas ({classStudents.length} Siswa)
                 </span>
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={handleSaveHomeroomRecords}
-                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
-                >
-                  <Save className="w-4 h-4" />
-                  <span>{saving ? 'Menyimpan...' : 'Simpan Data Wali Kelas'}</span>
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={handleDownloadHomeroomTemplate}
+                    className="px-3 py-2 rounded-xl border border-emerald-600 text-emerald-700 hover:bg-emerald-50 text-xs font-bold inline-flex items-center gap-1.5"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Template Excel</span>
+                  </button>
+                  <label className="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Import Excel</span>
+                    <input type="file" accept=".xlsx, .xls" onChange={handleImportHomeroomExcel} className="hidden" />
+                  </label>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={handleSaveHomeroomRecords}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                  >
+                    <Save className="w-4 h-4" />
+                    <span>{saving ? 'Menyimpan...' : 'Simpan Data Wali Kelas'}</span>
+                  </button>
+                </div>
               </div>
 
               <div className="overflow-x-auto">
@@ -916,7 +1113,7 @@ export default function HomeroomReportPanel({
             </div>
           )}
 
-          {/* SUB-TAB 2: PENILAIAN KOKURIKULER P5 */}
+          {/* SUB-TAB 2: PENILAIAN KOKURIKULER P5 + EXCEL */}
           {subTab === 'p5' && (
             <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
               <div className="p-4 bg-indigo-50/70 border-b border-indigo-200 space-y-3">
@@ -924,15 +1121,30 @@ export default function HomeroomReportPanel({
                   <span className="text-xs font-extrabold text-indigo-950">
                     Penilaian Projek Penguatan Profil Pelajar Pancasila (P5) — Kelas {selectedClass}
                   </span>
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={handleSaveP5Records}
-                    className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
-                  >
-                    <Save className="w-4 h-4" />
-                    <span>{saving ? 'Menyimpan...' : 'Simpan Nilai P5'}</span>
-                  </button>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={handleDownloadP5Template}
+                      className="px-3 py-2 rounded-xl border border-indigo-600 text-indigo-700 hover:bg-indigo-100 text-xs font-bold inline-flex items-center gap-1.5"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Template Excel P5</span>
+                    </button>
+                    <label className="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer">
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>Import Excel P5</span>
+                      <input type="file" accept=".xlsx, .xls" onChange={handleImportP5Excel} className="hidden" />
+                    </label>
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={handleSaveP5Records}
+                      className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                    >
+                      <Save className="w-4 h-4" />
+                      <span>{saving ? 'Menyimpan...' : 'Simpan Nilai P5'}</span>
+                    </button>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
@@ -1082,7 +1294,6 @@ export default function HomeroomReportPanel({
                             type="button"
                             onClick={() => handlePrintStudentReport(row.student, 'STS')}
                             className="px-2.5 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-600 text-sky-800 hover:text-white font-bold inline-flex items-center gap-1 transition"
-                            title="Cetak Rapor Tengah Semester"
                           >
                             <Printer className="w-3.5 h-3.5" />
                             <span>Rapor STS</span>
@@ -1091,7 +1302,6 @@ export default function HomeroomReportPanel({
                             type="button"
                             onClick={() => handlePrintStudentReport(row.student, 'SAS')}
                             className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold inline-flex items-center gap-1 transition"
-                            title="Cetak Rapor Akhir Semester Intrakurikuler"
                           >
                             <Printer className="w-3.5 h-3.5" />
                             <span>Rapor Akhir</span>
@@ -1100,7 +1310,6 @@ export default function HomeroomReportPanel({
                             type="button"
                             onClick={() => handlePrintStudentReport(row.student, 'P5')}
                             className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold inline-flex items-center gap-1 transition"
-                            title="Cetak Rapor Kokurikuler P5"
                           >
                             <Printer className="w-3.5 h-3.5" />
                             <span>Rapor P5</span>

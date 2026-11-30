@@ -317,7 +317,7 @@ export default function PrincipalDashboard({ currentUser, users, exams, submissi
         </table>
         <div class="footer">
           <div class="sign">
-            <p>Mengetahui,<br/>Kepala Madrasah</p>
+            <p>Mengetahui,<br/>Kepala Sekolah</p>
             <br/><br/><br/>
             <p><strong><u>${currentUser.name}</u></strong></p>
           </div>
@@ -961,7 +961,7 @@ export default function PrincipalDashboard({ currentUser, users, exams, submissi
           users={users}
           submissions={submissions}
           schedules={schedules}
-          defaultProctorName={currentUser?.name || 'Kepala Madrasah'}
+          defaultProctorName={currentUser?.name || 'Kepala Sekolah'}
           showToast={showToast}
         />
       )}

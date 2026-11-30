@@ -24,7 +24,7 @@ import TeacherReportGradebookPanel from '../shared/TeacherReportGradebookPanel';
 import HomeroomReportPanel from '../shared/HomeroomReportPanel';
 
 export default function TeacherDashboard({ currentUser, exams, submissions, users, schedules = [], refreshData, showToast }) {
-  const [tab, setTab] = useState('create'); // create | my_exams | all_schedules | proctor_schedules | live | grades | berita_acara
+  const [tab, setTab] = useState('create'); // create | my_exams | all_schedules | proctor_schedules | live | grades | berita_acara | report_grades | homeroom_report
   const [editingExamId, setEditingExamId] = useState(null);
   const [cloningExam, setCloningExam] = useState(null);
   const [examMeta, setExamMeta] = useState({
@@ -981,11 +981,11 @@ export default function TeacherDashboard({ currentUser, exams, submissions, user
           label="Buku Nilai Rapor"
         />
         <TabButton
-  active={tab === 'homeroom_report'}
-  onClick={() => setTab('homeroom_report')}
-  icon={<Award className="w-4 h-4" />}
-  label="Wali Kelas & Cetak Rapor"
-/>
+          active={tab === 'homeroom_report'}
+          onClick={() => setTab('homeroom_report')}
+          icon={<Award className="w-4 h-4" />}
+          label="Wali Kelas & Cetak Rapor"
+        />
       </div>
 
       {/* TAB 1: BUAT / EDIT PAKET UJIAN */}
@@ -2164,23 +2164,24 @@ export default function TeacherDashboard({ currentUser, exams, submissions, user
       )}
 
       {/* TAB 8: BUKU NILAI RAPOR */}
-{tab === 'report_grades' && (
-  <TeacherReportGradebookPanel
-    currentUser={currentUser}
-    users={users}
-    exams={exams}
-    submissions={submissions}
-    showToast={showToast}
-  />
-)}
+      {tab === 'report_grades' && (
+        <TeacherReportGradebookPanel
+          currentUser={currentUser}
+          users={users}
+          exams={exams}
+          submissions={submissions}
+          showToast={showToast}
+        />
+      )}
+
       {/* TAB 9: PANEL WALI KELAS & CETAK RAPOR */}
-{tab === 'homeroom_report' && (
-  <HomeroomReportPanel
-    currentUser={currentUser}
-    users={users}
-    showToast={showToast}
-  />
-)}
+      {tab === 'homeroom_report' && (
+        <HomeroomReportPanel
+          currentUser={currentUser}
+          users={users}
+          showToast={showToast}
+        />
+      )}
 
       {/* MODAL KOREKSI ESAI */}
       {gradingSubmission && (

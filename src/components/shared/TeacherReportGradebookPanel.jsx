@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import * as XLSX from 'xlsx';
 import {
-  BookOpen, Plus, Trash2, Save, RefreshCw, DownloadCloud, Sparkles, Calculator, CheckCircle2
+  BookOpen, Plus, Trash2, Save, RefreshCw, DownloadCloud, Sparkles, Calculator, CheckCircle2, Download, Upload
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 
@@ -182,7 +183,7 @@ export default function TeacherReportGradebookPanel({
     return { finalScore, highestDesc, lowestDesc };
   };
 
-  // 2. Non-Blocking 0ms Render: Tabel siswa langsung muncul instan tanpa spinner penghalang
+  // 2. Non-Blocking 0ms Render
   useEffect(() => {
     if (!selectedClass || !selectedSubjectId) return;
     let cancelled = false;
@@ -198,7 +199,6 @@ export default function TeacherReportGradebookPanel({
       setNewTpCode(`TP ${(cached.tps || []).length + 1}`);
       setGradeRows(cached.gradeRows || {});
     } else {
-      // Langsung siapkan baris kosong dari memori siswa agar 0ms tampil
       const emptyRows = {};
       classStudents.forEach((st) => {
         emptyRows[String(st.id)] = {
@@ -286,6 +286,119 @@ export default function TeacherReportGradebookPanel({
     if (!selectedClass || !selectedSubjectId) return;
     const cacheKey = `${GB_CACHE_PREFIX}${settings?.academic_year || '2026/2027'}_${String(settings?.semester || '1')}_${selectedClass}_${String(selectedSubjectId)}`;
     writeSessionJson(cacheKey, { tps: nextTps, gradeRows: nextRows });
+  };
+
+  // --- TEMPLATE & IMPORT EXCEL UNTUK NILAI TP, STS & SAS ---
+  const handleDownloadGradebookTemplate = () => {
+    if (!selectedClass || !selectedSubjectId || classStudents.length === 0) return;
+
+    const rows = classStudents.map((st, idx) => {
+      const r = gradeRows[String(st.id)] || {};
+      const base = {
+        no: idx + 1,
+        username_akun: st.username,
+        nama_siswa: st.name,
+      };
+      tps.forEach((tp) => {
+        base[tp.tp_code] = r.slm_scores?.[tp.id] ?? '';
+      });
+      base.STS = r.sts_score ?? '';
+      base.SAS = r.sas_score ?? '';
+      return base;
+    });
+
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    const sheetSafeName = `${selectedSubject?.code || 'Nilai'}_${selectedClass}`.slice(0, 31);
+    XLSX.utils.book_append_sheet(wb, ws, sheetSafeName);
+    XLSX.writeFile(
+      wb,
+      `Template_Nilai_${(selectedSubject?.name || 'Mapel').replace(/\s+/g, '_')}_Kelas_${selectedClass}.xlsx`
+    );
+  };
+
+  const handleImportGradebookExcel = (e) => {
+    const file = e.target.files[0];
+    if (!file || !selectedClass || !selectedSubjectId) return;
+
+    const parseScore = (val) => {
+      if (val === '' || val === null || val === undefined) return '';
+      const num = Number(String(val).replace(',', '.'));
+      if (!Number.isFinite(num)) return '';
+      return Math.min(100, Math.max(0, num));
+    };
+
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      try {
+        const wb = XLSX.read(evt.target.result, { type: 'binary' });
+        const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
+
+        let matchedCount = 0;
+        setGradeRows((prev) => {
+          const next = { ...prev };
+          rows.forEach((row) => {
+            const uname = String(row.username_akun || '').trim().toLowerCase();
+            const sname = String(row.nama_siswa || '').trim().toLowerCase();
+            const matched = classStudents.find(
+              (st) =>
+                (uname && String(st.username || '').trim().toLowerCase() === uname) ||
+                (sname && String(st.name || '').trim().toLowerCase() === sname)
+            );
+            if (!matched) return;
+
+            const sid = String(matched.id);
+            const current = next[sid] || {
+              slm_scores: {},
+              sts_score: '',
+              sas_score: '',
+              highest_desc: '',
+              lowest_desc: '',
+              manualDesc: false,
+            };
+
+            const nextSlm = { ...(current.slm_scores || {}) };
+            let hasTpChange = false;
+            tps.forEach((tp) => {
+              if (Object.prototype.hasOwnProperty.call(row, tp.tp_code)) {
+                nextSlm[tp.id] = parseScore(row[tp.tp_code]);
+                hasTpChange = true;
+              }
+            });
+
+            const stsRaw = row.STS !== undefined ? row.STS : row.sts;
+            const sasRaw = row.SAS !== undefined ? row.SAS : row.sas;
+
+            const updatedRow = {
+              ...current,
+              slm_scores: nextSlm,
+              sts_score: stsRaw !== undefined ? parseScore(stsRaw) : current.sts_score,
+              sas_score: sasRaw !== undefined ? parseScore(sasRaw) : current.sas_score,
+              manualDesc: hasTpChange ? false : current.manualDesc,
+            };
+
+            const calc = computeStudentSummary(updatedRow, tps, settings);
+            next[sid] = {
+              ...updatedRow,
+              final_score: calc.finalScore ?? '',
+              highest_desc: calc.highestDesc,
+              lowest_desc: calc.lowestDesc,
+            };
+            matchedCount++;
+          });
+          return next;
+        });
+
+        showToast(
+          `Berhasil mengimpor nilai ${matchedCount} siswa dari Excel! Klik "Simpan Semua Nilai" untuk menyimpan ke database.`
+        );
+      } catch {
+        showToast('Format file Excel nilai tidak valid.', 'error');
+      } finally {
+        e.target.value = '';
+      }
+    };
+    reader.readAsBinaryString(file);
   };
 
   const handleAddTp = async (e) => {
@@ -554,11 +667,28 @@ export default function TeacherReportGradebookPanel({
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
+                onClick={handleDownloadGradebookTemplate}
+                className="px-3 py-2 rounded-xl border border-emerald-600 text-emerald-700 hover:bg-emerald-50 text-xs font-bold inline-flex items-center gap-1.5"
+                title="Unduh Template Excel Nilai TP, STS, dan SAS"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Template Excel</span>
+              </button>
+              <label
+                className="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                title="Unggah File Excel Nilai TP, STS, dan SAS"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>Import Excel</span>
+                <input type="file" accept=".xlsx, .xls" onChange={handleImportGradebookExcel} className="hidden" />
+              </label>
+              <button
+                type="button"
                 onClick={() => setCbtModalOpen(true)}
                 className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs"
               >
                 <DownloadCloud className="w-4 h-4" />
-                <span>Tarik Nilai Ujian CBT</span>
+                <span>Tarik Nilai CBT</span>
               </button>
               <button
                 type="button"
@@ -566,7 +696,7 @@ export default function TeacherReportGradebookPanel({
                 className="px-3.5 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 text-xs font-bold inline-flex items-center gap-1.5"
               >
                 <Sparkles className="w-4 h-4 text-sky-600" />
-                <span>Generate Ulang Deskripsi</span>
+                <span>Generate Deskripsi</span>
               </button>
               <button
                 type="button"
@@ -620,7 +750,7 @@ export default function TeacherReportGradebookPanel({
           <Calculator className="w-8 h-8 text-indigo-500 mx-auto" />
           <h3 className="font-bold text-slate-800 text-sm">Pilih Kelas dan Mata Pelajaran</h3>
           <p className="text-xs text-slate-500 max-w-md mx-auto">
-            Pilih kelas dan mata pelajaran di atas untuk mengelola Tujuan Pembelajaran (TP), menarik skor ujian CBT, dan mengisi nilai rapor siswa.
+            Pilih kelas dan mata pelajaran di atas untuk mengelola Tujuan Pembelajaran (TP), mengimpor nilai Excel, menarik skor ujian CBT, dan mengisi nilai rapor siswa.
           </p>
         </div>
       ) : (
@@ -631,7 +761,7 @@ export default function TeacherReportGradebookPanel({
                 Daftar Tujuan Pembelajaran (TP) — {selectedSubject?.name} ({selectedClass})
               </h3>
               <p className="text-[11px] text-slate-500">
-                Setiap TP otomatis menjadi kolom nilai Sumatif Lingkup Materi (SLM) dan bahan penyusun deskripsi rapor otomatis.
+                Setiap TP otomatis menjadi kolom nilai Sumatif Lingkup Materi (SLM), kolom pada Template Excel, dan bahan penyusun deskripsi rapor otomatis.
               </p>
             </div>
 

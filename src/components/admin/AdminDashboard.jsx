@@ -19,6 +19,7 @@ import {
   calculateExamScores,
 } from '../../utils/examHelpers';
 import ReportSettingsPanel from './ReportSettingsPanel';
+import StudentReportBioPanel from '../shared/StudentReportBioPanel';
 
 const MASTER_SCHEDULE_STORAGE_KEY = 'cbt_admin_schedule_master_v1';
 
@@ -1609,6 +1610,12 @@ export default function AdminDashboard({
   icon={<Settings className="w-4 h-4" />}
   label="Pengaturan Rapor SMA"
 />
+        <TabButton
+  active={tab === 'report_bio'}
+  onClick={() => setTab('report_bio')}
+  icon={<Users className="w-4 h-4" />}
+  label="Biodata Rapor Siswa"
+/>
       </div>
 
       {/* TAB 1: KELOLA AKUN (WAJIB PILIH ROLE / KELAS TERLEBIH DAHULU) */}
@@ -3075,6 +3082,9 @@ export default function AdminDashboard({
 
       {tab === 'report_settings' && (
   <ReportSettingsPanel users={users} showToast={showToast} />
+)}
+      {tab === 'report_bio' && (
+  <StudentReportBioPanel users={users} showToast={showToast} />
 )}
 
       {/* MODAL CETAK KARTU UJIAN */}

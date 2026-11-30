@@ -18,6 +18,7 @@ import {
   normalizeQuestionsScale100,
   calculateExamScores,
 } from '../../utils/examHelpers';
+import ReportSettingsPanel from './ReportSettingsPanel';
 
 const MASTER_SCHEDULE_STORAGE_KEY = 'cbt_admin_schedule_master_v1';
 
@@ -1602,6 +1603,12 @@ export default function AdminDashboard({
         <TabButton active={tab === 'live'} onClick={() => setTab('live')} icon={<Activity className="w-4 h-4" />} label="Live Monitoring & Izin Ulang" />
         <TabButton active={tab === 'grades'} onClick={() => setTab('grades')} icon={<Award className="w-4 h-4" />} label={`Lihat Nilai (${submissions.length})`} />
         <TabButton active={tab === 'berita_acara'} onClick={() => setTab('berita_acara')} icon={<FileText className="w-4 h-4" />} label="Berita Acara & Absensi" />
+        <TabButton
+  active={tab === 'report_settings'}
+  onClick={() => setTab('report_settings')}
+  icon={<Settings className="w-4 h-4" />}
+  label="Pengaturan Rapor SMA"
+/>
       </div>
 
       {/* TAB 1: KELOLA AKUN (WAJIB PILIH ROLE / KELAS TERLEBIH DAHULU) */}
@@ -3065,6 +3072,10 @@ export default function AdminDashboard({
           showToast={showToast}
         />
       )}
+
+      {tab === 'report_settings' && (
+  <ReportSettingsPanel users={users} showToast={showToast} />
+)}
 
       {/* MODAL CETAK KARTU UJIAN */}
       {examCardModal && (

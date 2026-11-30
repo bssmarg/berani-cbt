@@ -4,7 +4,7 @@ import {
   Users, Calendar, KeyRound, Award, FileText, Activity,
   UserPlus, FileSpreadsheet, Download, Upload, Camera, Trash2,
   Printer, RefreshCw, Copy, CreditCard, Edit3, Settings, Plus, UserCheck,
-  BookOpen, AlertTriangle, TrendingUp
+  BookOpen, AlertTriangle, TrendingUp, Calculator
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { compressPhotoFile } from '../../utils/mediaUpload';

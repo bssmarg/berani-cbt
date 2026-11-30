@@ -20,6 +20,7 @@ import CloneExamModal from '../shared/CloneExamModal';
 import LiveMonitoringPanel from '../shared/LiveMonitoringPanel';
 import BeritaAcaraAttendancePanel from '../shared/BeritaAcaraAttendancePanel';
 import GradesAndCorrectionPanel from './GradesAndCorrectionPanel';
+import TeacherReportGradebookPanel from '../shared/TeacherReportGradebookPanel';
 
 export default function TeacherDashboard({ currentUser, exams, submissions, users, schedules = [], refreshData, showToast }) {
   const [tab, setTab] = useState('create'); // create | my_exams | all_schedules | proctor_schedules | live | grades | berita_acara
@@ -972,6 +973,7 @@ export default function TeacherDashboard({ currentUser, exams, submissions, user
           label={`Nilai & Koreksi Esai (${mySubmissions.length})`}
         />
         <TabButton active={tab === 'berita_acara'} onClick={() => setTab('berita_acara')} icon={<FileText className="w-4 h-4" />} label="Berita Acara & Absensi" />
+        
       </div>
 
       {/* TAB 1: BUAT / EDIT PAKET UJIAN */}
@@ -2148,6 +2150,17 @@ export default function TeacherDashboard({ currentUser, exams, submissions, user
           showToast={showToast}
         />
       )}
+
+      {/* TAB 8: BUKU NILAI RAPOR */}
+{tab === 'report_grades' && (
+  <TeacherReportGradebookPanel
+    currentUser={currentUser}
+    users={users}
+    exams={exams}
+    submissions={submissions}
+    showToast={showToast}
+  />
+)}
 
       {/* MODAL KOREKSI ESAI */}
       {gradingSubmission && (

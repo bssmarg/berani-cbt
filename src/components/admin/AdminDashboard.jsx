@@ -20,6 +20,7 @@ import {
 } from '../../utils/examHelpers';
 import ReportSettingsPanel from './ReportSettingsPanel';
 import StudentReportBioPanel from '../shared/StudentReportBioPanel';
+import TeacherReportGradebookPanel from '../shared/TeacherReportGradebookPanel';
 
 const MASTER_SCHEDULE_STORAGE_KEY = 'cbt_admin_schedule_master_v1';
 
@@ -1616,6 +1617,12 @@ export default function AdminDashboard({
   icon={<Users className="w-4 h-4" />}
   label="Biodata Rapor Siswa"
 />
+        <TabButton
+  active={tab === 'report_grades'}
+  onClick={() => setTab('report_grades')}
+  icon={<Calculator className="w-4 h-4" />}
+  label="Buku Nilai Rapor"
+/>
       </div>
 
       {/* TAB 1: KELOLA AKUN (WAJIB PILIH ROLE / KELAS TERLEBIH DAHULU) */}
@@ -3085,6 +3092,16 @@ export default function AdminDashboard({
 )}
       {tab === 'report_bio' && (
   <StudentReportBioPanel users={users} showToast={showToast} />
+)}
+          {/* TAB 8: BUKU NILAI RAPOR */}
+{tab === 'report_grades' && (
+  <TeacherReportGradebookPanel
+    currentUser={currentUser}
+    users={users}
+    exams={exams}
+    submissions={submissions}
+    showToast={showToast}
+  />
 )}
 
       {/* MODAL CETAK KARTU UJIAN */}

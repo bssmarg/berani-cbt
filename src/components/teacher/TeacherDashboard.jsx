@@ -545,6 +545,8 @@ export default function TeacherDashboard({ currentUser, exams, submissions, user
 
   const myExams = exams.filter((e) => e.teacher_id === currentUser.id || currentUser.role === 'admin');
   const mySubmissions = submissions.filter((s) => myExams.some((e) => e.id === s.exam_id));
+  const [loadedGradesCount, setLoadedGradesCount] = useState(null);
+  const displayedGradesCount = loadedGradesCount !== null ? loadedGradesCount : mySubmissions.length;
 
   // Filter Bank Soal Saya (WAJIB pilih Kelas terlebih dahulu)
   const availableMyExamClasses = [...new Set(myExams.map((e) => e.target_class).filter(Boolean))].sort();
@@ -971,7 +973,7 @@ export default function TeacherDashboard({ currentUser, exams, submissions, user
           active={tab === 'grades'}
           onClick={() => setTab('grades')}
           icon={<Award className="w-4 h-4" />}
-          label={`Nilai & Koreksi Esai (${mySubmissions.length})`}
+          label={`Nilai & Koreksi Esai (${displayedGradesCount})`}
         />
         <TabButton active={tab === 'berita_acara'} onClick={() => setTab('berita_acara')} icon={<FileText className="w-4 h-4" />} label="Berita Acara & Absensi" />
         <TabButton
@@ -2148,6 +2150,7 @@ export default function TeacherDashboard({ currentUser, exams, submissions, user
           openEssayGradingModal={openEssayGradingModal}
           refreshData={refreshData}
           showToast={showToast}
+          onSubmissionsLoaded={(rows) => setLoadedGradesCount(Array.isArray(rows) ? rows.length : 0)}
         />
       )}
 

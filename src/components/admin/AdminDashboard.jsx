@@ -367,6 +367,47 @@ export default function AdminDashboard({
     }
   };
 
+
+  // Helper penilaian PG (0-100), Esai (0-100), dan akumulasi 60% PG + 40% Esai
+  const computePgEssay6040 = React.useCallback((questions = [], answers = {}, essayDetail = {}, isEssayGraded = false) => {
+    const qList = Array.isArray(questions) ? questions : [];
+    const pgQuestions = qList.filter((q) => q.type !== 'ESAI');
+    const essayQuestions = qList.filter((q) => q.type === 'ESAI');
+
+    let pgCorrect = 0;
+    pgQuestions.forEach((q) => {
+      const userAns = answers?.[q.id];
+      if (userAns !== undefined && userAns !== null && String(userAns).trim() !== '' && String(userAns) === String(q.correct_answer)) {
+        pgCorrect += 1;
+      }
+    });
+    const pgScore = pgQuestions.length > 0 ? Number(((pgCorrect / pgQuestions.length) * 100).toFixed(2)) : 100;
+
+    let essayScore = 0;
+    if (essayQuestions.length === 0) {
+      essayScore = 100;
+    } else if (essayDetail && typeof essayDetail === 'object' && Object.keys(essayDetail).length > 0) {
+      const totalPts = essayQuestions.reduce((acc, q) => acc + (Number(q.points) > 0 ? Number(q.points) : 1), 0);
+      const earnedPts = essayQuestions.reduce((acc, q) => {
+        const raw = essayDetail[q.id];
+        const num = typeof raw === 'object' && raw !== null ? Number(raw.score ?? raw.points ?? 0) : Number(raw ?? 0);
+        return acc + (Number.isFinite(num) ? Math.max(0, num) : 0);
+      }, 0);
+      essayScore = totalPts > 0 ? Number(Math.min(100, (earnedPts / totalPts) * 100).toFixed(2)) : 0;
+    }
+
+    const hasPendingEssay = essayQuestions.length > 0 && !isEssayGraded;
+    const finalScore = Number((0.6 * pgScore + 0.4 * essayScore).toFixed(2));
+
+    return {
+      pgScore,
+      essayScore,
+      finalScore,
+      hasPendingEssay,
+      statusLabel: hasPendingEssay ? 'Nilai Sementara' : 'Final',
+    };
+  }, []);
+
   const logoUrl = `${window.location.origin}/logo.png`;
 
   const buildPdfHeaderHtml = (subtitle) => `
@@ -1696,7 +1737,7 @@ export default function AdminDashboard({
         Skor_Auto: sub.pg_score,
         Skor_Esai: sub.essay_score,
         Nilai_Akhir: sub.total_score,
-        Status_Nilai: sub.is_essay_graded ? 'Final' : 'Sementara',
+        Status_Nilai: sub.is_essay_graded ? 'Final' : 'Nilai Sementara',
         Status_Ujian: sub.status === 'terminated' ? 'Dihentikan (Pelanggaran)' : 'Selesai',
       };
     });
@@ -1745,7 +1786,7 @@ export default function AdminDashboard({
             <td style="text-align:center;">${sub.pg_score}</td>
             <td style="text-align:center;">${sub.essay_score}</td>
             <td style="text-align:center; font-weight:bold;">${sub.total_score}</td>
-            <td style="text-align:center;">${sub.is_essay_graded ? 'Final' : 'Sementara'}</td>
+            <td style="text-align:center;">${sub.is_essay_graded ? 'Final' : 'Nilai Sementara'}</td>
           </tr>
         `;
       })
@@ -3163,6 +3204,9 @@ export default function AdminDashboard({
             currentUser={currentUser}
             refreshData={refreshData}
             showToast={showToast}
+            allowFinishDisconnected={true}
+            scoreFormulaMode="60_40_pg_first"
+            computePgEssay6040={computePgEssay6040}
           />
         </div>
       )}
@@ -3359,7 +3403,7 @@ export default function AdminDashboard({
                                 </span>
                               ) : (
                                 <span className="px-2 py-0.5 bg-amber-100 text-amber-800 rounded-full text-[11px] font-bold">
-                                  Sementara
+                                  Nilai Sementara
                                 </span>
                               )}
                             </td>

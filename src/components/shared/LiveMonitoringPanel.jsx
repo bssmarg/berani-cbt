@@ -199,7 +199,6 @@ export default function LiveMonitoringPanel({
         showToast(`Gagal mengubah izin ulang: ${error.message}`, 'error');
       } else {
         if (nextVal) {
-          // Bersihkan sesi auto-save lama agar siswa masuk bersih saat mengulang
           await supabase
             .from('exam_sessions')
             .delete()
@@ -249,19 +248,34 @@ export default function LiveMonitoringPanel({
     }
   };
 
-
-  // ==================== SELESAIKAN SESI TERPUTUS OLEH ADMIN (PG DULU -> 60% PG + 40% ESAI) ====================
+  // ==================== SELESAIKAN SESI TERPUTUS OLEH ADMIN ====================
   const handleAdminFinishDisconnected = async (stu, sess) => {
     if (!activeExam || !stu || finishingStudentId) return;
 
-    const hasSavedAnswers =
-      sess &&
-      sess.answers &&
-      typeof sess.answers === 'object' &&
-      Object.keys(sess.answers).length > 0;
+    const existingSub = examSubmissions.find((s) => String(s.student_id) === String(stu.id));
 
-    const confirmMsg = hasSavedAnswers
-      ? `Tandai ujian "${stu.name}" sebagai SELESAI berdasarkan jawaban auto-save yang tersimpan?\n\nNilai PG (skala 0–100) akan langsung dihitung terlebih dahulu, lalu akumulasi 60% PG + 40% Esai (status "Nilai Sementara" bila ada soal esai yang belum dikoreksi guru).`
+    const sessionAnswers =
+      sess && sess.answers && typeof sess.answers === 'object' ? sess.answers : {};
+    const existingSubAnswers =
+      existingSub && existingSub.answers && typeof existingSub.answers === 'object'
+        ? existingSub.answers
+        : {};
+
+    const mergedAnswers =
+      Object.keys(sessionAnswers).length > 0
+        ? { ...existingSubAnswers, ...sessionAnswers }
+        : existingSubAnswers;
+
+    const hasAnyAnswers = Object.keys(mergedAnswers).length > 0;
+    const existingEssayDetail =
+      existingSub && existingSub.essay_detail && typeof existingSub.essay_detail === 'object'
+        ? existingSub.essay_detail
+        : {};
+
+    const confirmMsg = hasAnyAnswers
+      ? `Tandai ujian "${stu.name}" sebagai SELESAI berdasarkan jawaban yang tersimpan?\n\nNilai PG (skala 0-100) akan dihitung dari jawaban yang masuk, lalu diakumulasikan dengan bobot 60% PG + 40% Esai.`
+      : existingSub && Number(existingSub.total_score) > 0
+      ? `Siswa "${stu.name}" sudah memiliki nilai tersimpan (${existingSub.total_score}). Tandai status sebagai SELESAI tanpa menghapus nilai yang sudah ada?`
       : `Siswa "${stu.name}" terputus koneksi dan belum memiliki jawaban tersimpan.\n\nTandai status sebagai SELESAI dengan nilai awal 0?`;
 
     if (!window.confirm(confirmMsg)) return;
@@ -278,39 +292,54 @@ export default function LiveMonitoringPanel({
         examQuestions = Array.isArray(fullExam?.questions) ? fullExam.questions : [];
       }
 
-      const savedAnswers = hasSavedAnswers ? sess.answers : {};
       const hasEssayQuestions = examQuestions.some((q) => q.type === 'ESAI');
+      const hasGradedEssay = Object.keys(existingEssayDetail).length > 0 || Boolean(existingSub?.is_essay_graded);
 
       let pgScore = 0;
       let essayScore = 0;
       let totalScore = 0;
-      let isEssayGraded = !hasEssayQuestions;
+      let isEssayGraded = !hasEssayQuestions || hasGradedEssay;
 
-      if (typeof computePgEssay6040 === 'function') {
-        const calc = computePgEssay6040(examQuestions, savedAnswers, {}, false);
-        pgScore = calc.pgScore;
-        essayScore = calc.essayScore;
-        totalScore = calc.finalScore;
-        isEssayGraded = !calc.hasPendingEssay;
-      } else {
-        const pgQuestions = examQuestions.filter((q) => q.type !== 'ESAI');
-        let pgCorrect = 0;
-        pgQuestions.forEach((q) => {
-          const ans = savedAnswers?.[q.id];
-          if (ans !== undefined && ans !== null && String(ans).trim() !== '' && String(ans) === String(q.correct_answer)) {
-            pgCorrect += 1;
-          }
-        });
-        pgScore = pgQuestions.length > 0 ? Number(((pgCorrect / pgQuestions.length) * 100).toFixed(2)) : 100;
-        essayScore = hasEssayQuestions ? 0 : 100;
-        totalScore = Number((0.6 * pgScore + 0.4 * essayScore).toFixed(2));
+      if (hasAnyAnswers && examQuestions.length > 0) {
+        if (typeof computePgEssay6040 === 'function') {
+          const calc = computePgEssay6040(
+            examQuestions,
+            mergedAnswers,
+            existingEssayDetail,
+            hasGradedEssay
+          );
+          pgScore = calc.pgScore;
+          essayScore = calc.essayScore;
+          totalScore = calc.finalScore;
+          isEssayGraded = !calc.hasPendingEssay;
+        } else {
+          const pgQuestions = examQuestions.filter((q) => q.type !== 'ESAI');
+          let pgCorrect = 0;
+          pgQuestions.forEach((q) => {
+            const ans = mergedAnswers?.[q.id];
+            if (
+              ans !== undefined &&
+              ans !== null &&
+              String(ans).trim() !== '' &&
+              String(ans).trim().toUpperCase() === String(q.correct_answer ?? '').trim().toUpperCase()
+            ) {
+              pgCorrect += 1;
+            }
+          });
+          pgScore = pgQuestions.length > 0 ? Number(((pgCorrect / pgQuestions.length) * 100).toFixed(2)) : 100;
+          essayScore = hasEssayQuestions ? Number(existingSub?.essay_score || 0) : 100;
+          totalScore = Number((0.6 * pgScore + 0.4 * essayScore).toFixed(2));
+        }
+      } else if (existingSub) {
+        pgScore = Number(existingSub.pg_score ?? 0);
+        essayScore = Number(existingSub.essay_score ?? 0);
+        totalScore = Number(existingSub.total_score ?? 0);
       }
 
-      const existingSub = examSubmissions.find((s) => String(s.student_id) === String(stu.id));
       const submissionPayload = {
         exam_id: activeExam.id,
         student_id: stu.id,
-        answers: savedAnswers,
+        answers: mergedAnswers,
         pg_score: pgScore,
         essay_score: essayScore,
         total_score: totalScore,
@@ -351,7 +380,7 @@ export default function LiveMonitoringPanel({
       }
 
       showToast(
-        `Status ${stu.name} ditandai SELESAI! PG: ${pgScore} | Nilai Sementara/Akhir: ${totalScore}`
+        `Status ${stu.name} ditandai SELESAI! PG: ${pgScore} | Nilai: ${totalScore}`
       );
       await fetchSessions();
       if (refreshData) await refreshData();
@@ -412,7 +441,7 @@ export default function LiveMonitoringPanel({
     const isRetakeAllowed = Boolean(sub?.allow_retake);
     const isFinished = Boolean(sub) && !isRetakeAllowed;
 
-    let category = 'NOT_STARTED'; // WORKING | IDLE | ISSUE | FINISHED | NOT_STARTED
+    let category = 'NOT_STARTED';
 
     if (sub && (isTerminated || isRetakeAllowed)) {
       terminatedOrRetakeCount += 1;
@@ -516,7 +545,6 @@ export default function LiveMonitoringPanel({
 
         {activeExam && (
           <>
-            {/* 5 Kartu Status Peserta (Tema Pastel Lembut) */}
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
               <button
                 type="button"

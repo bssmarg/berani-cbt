@@ -14,7 +14,7 @@ import {
   CheckCircle2,
   Search,
 } from 'lucide-react';
-import { supabase } from "../../lib/supabase";
+import { supabase } from '../lib/supabase';
 import QuestionEditorPanel from './QuestionEditorPanel';
 import LiveMonitoringPanel from '../shared/LiveMonitoringPanel';
 
@@ -173,7 +173,8 @@ export default function TeacherDashboard({
   const [questions, setQuestions] = useState([]);
   const [savingExam, setSavingExam] = useState(false);
   const [loadingExamId, setLoadingExamId] = useState(null);
-  const [searchExam, setSearchExam] = useState('');
+  const [selectedSubjectFilter, setSelectedSubjectFilter] = useState('');
+  const [selectedClassFilter, setSelectedClassFilter] = useState('');
 
   // State penilaian / rekap nilai
   const [selectedGradeExamId, setSelectedGradeExamId] = useState('');
@@ -187,17 +188,44 @@ export default function TeacherDashboard({
     return filtered.length > 0 ? filtered : exams;
   }, [exams, currentUser]);
 
+  const availableExamSubjects = useMemo(() => {
+    return [
+      ...new Set(
+        (myExams || [])
+          .map((e) => String(e.subject || '').trim())
+          .filter(Boolean)
+      ),
+    ].sort((a, b) => a.localeCompare(b, 'id'));
+  }, [myExams]);
+
+  const availableExamClasses = useMemo(() => {
+    return [
+      ...new Set(
+        (myExams || [])
+          .map((e) => String(e.target_class || '').trim().toUpperCase())
+          .filter(Boolean)
+      ),
+    ].sort((a, b) => a.localeCompare(b, 'id'));
+  }, [myExams]);
+
+  const isExamFilterSelected = Boolean(selectedSubjectFilter || selectedClassFilter);
+
   const filteredExams = useMemo(() => {
-    const q = searchExam.trim().toLowerCase();
-    if (!q) return myExams;
-    return myExams.filter(
-      (e) =>
-        String(e.title || '').toLowerCase().includes(q) ||
-        String(e.subject || '').toLowerCase().includes(q) ||
-        String(e.target_class || '').toLowerCase().includes(q) ||
-        String(e.token || '').toLowerCase().includes(q)
-    );
-  }, [myExams, searchExam]);
+    if (!isExamFilterSelected) return [];
+    return (myExams || []).filter((e) => {
+      const subj = String(e.subject || '').trim();
+      const cls = String(e.target_class || '').trim().toUpperCase();
+      const matchSubj =
+        !selectedSubjectFilter ||
+        selectedSubjectFilter === 'ALL' ||
+        subj.toLowerCase() === selectedSubjectFilter.toLowerCase();
+      const matchClass =
+        !selectedClassFilter ||
+        selectedClassFilter === 'ALL' ||
+        cls === selectedClassFilter.toUpperCase();
+      return matchSubj && matchClass;
+    });
+  }, [myExams, isExamFilterSelected, selectedSubjectFilter, selectedClassFilter]);
 
   const handleOpenCreateExam = () => {
     setExamForm({
@@ -638,20 +666,66 @@ export default function TeacherDashboard({
                 </button>
               </div>
 
-              <div className="relative">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={searchExam}
-                  onChange={(e) => setSearchExam(e.target.value)}
-                  placeholder="Cari judul ujian, mapel, kelas, atau token..."
-                  className="w-full rounded-xl border border-slate-300 pl-9 pr-3 py-2 text-xs sm:text-sm outline-none focus:border-indigo-500"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    Filter Mata Pelajaran
+                  </label>
+                  <select
+                    value={selectedSubjectFilter}
+                    onChange={(e) => setSelectedSubjectFilter(e.target.value)}
+                    className={`w-full rounded-xl border px-3 py-2.5 text-xs sm:text-sm font-semibold outline-none transition ${
+                      !selectedSubjectFilter
+                        ? 'bg-amber-50/70 border-amber-300 text-slate-800 focus:border-indigo-500'
+                        : 'bg-white border-slate-300 text-slate-800 focus:border-indigo-500'
+                    }`}
+                  >
+                    <option value="">-- Pilih Mata Pelajaran --</option>
+                    {availableExamSubjects.map((subj) => (
+                      <option key={subj} value={subj}>
+                        {subj}
+                      </option>
+                    ))}
+                    <option value="ALL">Semua Mata Pelajaran ({myExams.length})</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    Filter Target Kelas
+                  </label>
+                  <select
+                    value={selectedClassFilter}
+                    onChange={(e) => setSelectedClassFilter(e.target.value)}
+                    className={`w-full rounded-xl border px-3 py-2.5 text-xs sm:text-sm font-semibold outline-none transition ${
+                      !selectedClassFilter
+                        ? 'bg-amber-50/70 border-amber-300 text-slate-800 focus:border-indigo-500'
+                        : 'bg-white border-slate-300 text-slate-800 focus:border-indigo-500'
+                    }`}
+                  >
+                    <option value="">-- Pilih Kelas --</option>
+                    {availableExamClasses.map((cls) => (
+                      <option key={cls} value={cls}>
+                        Kelas {cls}
+                      </option>
+                    ))}
+                    <option value="ALL">Semua Kelas</option>
+                  </select>
+                </div>
               </div>
 
-              {filteredExams.length === 0 ? (
+              {!isExamFilterSelected ? (
+                <div className="p-10 rounded-2xl border border-dashed border-slate-300 bg-slate-50/50 text-center space-y-1.5">
+                  <p className="text-sm font-bold text-slate-700">
+                    Pilih Mata Pelajaran atau Kelas Terlebih Dahulu
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    Paket soal disembunyikan di awal agar halaman lebih ringkas. Silakan pilih dropdown di atas untuk menampilkannya.
+                  </p>
+                </div>
+              ) : filteredExams.length === 0 ? (
                 <div className="p-10 rounded-2xl border border-dashed border-slate-300 text-center text-slate-400 text-sm">
-                  Belum ada paket ujian yang ditemukan.
+                  Belum ada paket ujian yang cocok dengan filter yang dipilih.
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

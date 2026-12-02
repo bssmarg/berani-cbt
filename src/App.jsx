@@ -417,36 +417,34 @@ export default function App() {
 
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             {canUseViewSwitcher && (
-              <div
-                className="flex items-center bg-indigo-900/90 border border-indigo-700 rounded-xl p-0.5 text-[11px] font-bold"
-                title="Pilih tampilan untuk aplikasi terinstal (khusus Guru, Admin, dan Kepala Sekolah)"
-              >
-                <button
-                  type="button"
-                  onClick={() => setViewMode('mobile')}
-                  className={`px-2 py-1 rounded-lg inline-flex items-center gap-1 transition ${
-                    viewMode === 'mobile'
-                      ? 'bg-amber-400 text-slate-950'
-                      : 'text-indigo-200 hover:text-white'
-                  }`}
-                >
-                  <Smartphone className="w-3.5 h-3.5" />
-                  title="Tampilan Mobile"
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode('desktop')}
-                  className={`px-2 py-1 rounded-lg inline-flex items-center gap-1 transition ${
-                    viewMode === 'desktop'
-                      ? 'bg-amber-400 text-slate-950'
-                      : 'text-indigo-200 hover:text-white'
-                  }`}
-                >
-                  <Monitor className="w-3.5 h-3.5" />
-                  title="Tampilan Desktop"
-                </button>
-              </div>
-            )}
+  <div className="flex items-center bg-indigo-900/90 border border-indigo-700 rounded-xl p-0.5">
+    <button
+      type="button"
+      onClick={() => setViewMode('mobile')}
+      aria-label="Mobile"
+      className={`p-1.5 rounded-lg transition ${
+        viewMode === 'mobile'
+          ? 'bg-amber-400 text-slate-950'
+          : 'text-indigo-200 hover:text-white'
+      }`}
+    >
+      <Smartphone className="w-3.5 h-3.5" />
+    </button>
+    <button
+      type="button"
+      onClick={() => setViewMode('desktop')}
+      aria-label="Desktop"
+      className={`p-1.5 rounded-lg transition ${
+        viewMode === 'desktop'
+          ? 'bg-amber-400 text-slate-950'
+          : 'text-indigo-200 hover:text-white'
+      }`}
+    >
+      <Monitor className="w-3.5 h-3.5" />
+    </button>
+  </div>
+)}
+
 
             <div className="hidden sm:block text-right">
               <p className="text-sm font-semibold">{currentUser.name}</p>

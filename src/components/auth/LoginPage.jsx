@@ -52,7 +52,7 @@ export default function LoginPage({ onLoginSuccess, showToast }) {
         <div className="bg-indigo-950 text-white p-6 text-center space-y-2 border-b-4 border-amber-400">
           <img
             src="/logo.png"
-            alt="Logo MTs Subanul Yaum"
+            alt="Logo SMA IT Rijalul God"
             className="w-16 h-16 mx-auto object-contain bg-white rounded-2xl p-1.5 shadow-md"
             onError={(e) => {
               e.currentTarget.style.display = 'none';
@@ -62,7 +62,7 @@ export default function LoginPage({ onLoginSuccess, showToast }) {
             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-400/20 text-amber-300 text-[10px] font-bold uppercase tracking-wider">
               <ShieldCheck className="w-3 h-3" /> Sistem Ujian Online (CBT)
             </span>
-            <h1 className="text-xl font-extrabold tracking-tight mt-1">MTs SUBANUL YAUM</h1>
+            <h1 className="text-xl font-extrabold tracking-tight mt-1">SMA IT Rijalul God</h1>
             <p className="text-xs text-indigo-200">Silakan masuk menggunakan akun peserta, guru, atau admin</p>
           </div>
         </div>

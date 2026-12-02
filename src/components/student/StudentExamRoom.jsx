@@ -1206,4 +1206,21 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
             <span className="px-3 py-1 bg-rose-600 text-white text-xs font-extrabold rounded-full uppercase">
               Peringatan Pelanggaran Ke-{warningModal.count} dari 3
             </span>
-            <h3 className="text-xl font-extrabold text-sl
+           <h3 className="text-xl font-extrabold text-slate-900">Jangan Keluar dari Layar Ujian!</h3>
+            <p className="text-sm text-slate-600 leading-relaxed">
+              Sistem mendeteksi aktivitas terlarang: <b className="text-rose-700">{warningModal.reason}</b>.
+              Jika mencapai <b>3x pelanggaran</b>, ujian Anda akan otomatis dihentikan dan dikumpulkan!
+            </p>
+            <button
+              type="button"
+              onClick={reEnterFullscreen}
+              className="w-full py-3.5 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-2xl text-sm shadow-lg transition"
+            >
+              Saya Mengerti, Kembali ke Ujian
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

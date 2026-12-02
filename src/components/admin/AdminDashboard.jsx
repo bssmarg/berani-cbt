@@ -19,6 +19,7 @@ import {
   normalizeQuestionsScale100,
   calculateExamScores,
 } from '../../utils/examHelpers';
+
 export default function AdminDashboard({
   currentUser,
   users,

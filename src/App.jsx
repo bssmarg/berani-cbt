@@ -408,7 +408,7 @@ export default function App() {
           <div className="flex items-center gap-2.5 min-w-0">
             <img src="/logo.png" alt="Logo" className="w-9 h-9 object-contain shrink-0" />
             <div className="min-w-0">
-              <h1 className="font-bold text-base sm:text-lg leading-tight truncate">Ujian Online MTs Subanul Yaum</h1>
+              <h1 className="font-bold text-base sm:text-lg leading-tight truncate">Ujian Online SMA IT RIJALUL GOD</h1>
               <p className="text-[11px] text-indigo-300 uppercase tracking-wider font-semibold">
                 {getRoleLabel(currentUser.role)}
               </p>

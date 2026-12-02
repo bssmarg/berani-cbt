@@ -14,7 +14,7 @@ import {
   CheckCircle2,
   Search,
 } from 'lucide-react';
-import { supabase } from '../../lib/supabase';
+import { supabase } from '../lib/supabase';
 import QuestionEditorPanel from './QuestionEditorPanel';
 import LiveMonitoringPanel from '../shared/LiveMonitoringPanel';
 
@@ -466,14 +466,14 @@ export default function TeacherDashboard({
   return (
     <div className="space-y-5">
       {/* Navigasi Tab Guru */}
-      <div className="bg-white p-2 rounded-2xl border border-slate-200 shadow-xs flex flex-wrap gap-1.5">
+      <div className="flex flex-wrap gap-2">
         <button
           type="button"
           onClick={() => setActiveTab('exams')}
-          className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition ${
+          className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition ${
             activeTab === 'exams'
-              ? 'bg-indigo-600 text-white shadow-xs'
-              : 'text-slate-600 hover:bg-slate-100'
+              ? 'bg-indigo-600 text-white shadow-sm'
+              : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
           }`}
         >
           <FileText className="w-4 h-4" />
@@ -486,10 +486,10 @@ export default function TeacherDashboard({
             setIsEditingExam(false);
             setActiveTab('monitoring');
           }}
-          className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition ${
+          className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition ${
             activeTab === 'monitoring'
-              ? 'bg-indigo-600 text-white shadow-xs'
-              : 'text-slate-600 hover:bg-slate-100'
+              ? 'bg-indigo-600 text-white shadow-sm'
+              : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
           }`}
         >
           <Activity className="w-4 h-4" />
@@ -502,10 +502,10 @@ export default function TeacherDashboard({
             setIsEditingExam(false);
             setActiveTab('grading');
           }}
-          className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition ${
+          className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition ${
             activeTab === 'grading'
-              ? 'bg-indigo-600 text-white shadow-xs'
-              : 'text-slate-600 hover:bg-slate-100'
+              ? 'bg-indigo-600 text-white shadow-sm'
+              : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
           }`}
         >
           <ClipboardCheck className="w-4 h-4" />
@@ -518,10 +518,10 @@ export default function TeacherDashboard({
             setIsEditingExam(false);
             setActiveTab('schedules');
           }}
-          className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition ${
+          className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition ${
             activeTab === 'schedules'
-              ? 'bg-indigo-600 text-white shadow-xs'
-              : 'text-slate-600 hover:bg-slate-100'
+              ? 'bg-indigo-600 text-white shadow-sm'
+              : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
           }`}
         >
           <Calendar className="w-4 h-4" />

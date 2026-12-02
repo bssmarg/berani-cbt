@@ -33,28 +33,11 @@ export default function AdminDashboard({
 }) {
   const [tab, setTab] = useState('users'); // users | schedules | tokens | grades | live | berita_acara
 
-  // Ringkasan ringan seluruh submission (tanpa JSON answers/essay_detail) untuk grafik antar kelas & KPI
-  const [lightAllSubmissions, setLightAllSubmissions] = useState([]);
 
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const { data, error } = await supabase
-        .from('submissions')
-        .select('id, exam_id, student_id, total_score, status, allow_retake');
-      if (!cancelled && !error && data) {
-        setLightAllSubmissions(data);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [tab]);
 
   // Ringkasan Statistik Cepat Admin (KPI Cards)
   const adminStats = useMemo(() => {
-    const sourceSubmissions =
-      lightAllSubmissions.length > 0 ? lightAllSubmissions : submissions;
+    const sourceSubmissions = submissions || [];
     const totalStudents = users.filter((u) => u.role === 'siswa').length;
     const totalStaff = users.filter((u) => u.role !== 'siswa').length;
     const totalExams = exams.length;
@@ -79,7 +62,7 @@ export default function AdminDashboard({
       totalSubmissions: sourceSubmissions.length,
       avgScore,
     };
-  }, [users, exams, schedules, submissions, lightAllSubmissions]);
+  }, [users, exams, schedules, submissions]);
 
   // State Kelola Akun (WAJIB pilih Role terlebih dahulu: '')
   const [form, setForm] = useState({
@@ -220,6 +203,20 @@ export default function AdminDashboard({
   const [keepQuestionsAndAnswersIntact, setKeepQuestionsAndAnswersIntact] = useState(true);
   const [recalculateSubmissionsOnTransfer, setRecalculateSubmissionsOnTransfer] = useState(false);
   const [transferringExamId, setTransferringExamId] = useState(null);
+
+  // Lazy tab counters: null before main dropdown is selected; number once filter is active (including 0 when empty)
+  const [tabCounts, setTabCounts] = useState({
+    users: null,
+    schedules: null,
+    tokens: null,
+    live: null,
+    grades: null,
+    berita_acara: null,
+  });
+
+  // Main dropdown states for tabs that didn't have one yet (Live Monitoring & Berita Acara)
+  const [liveExamFilter, setLiveExamFilter] = useState('');
+  const [beritaDateFilter, setBeritaDateFilter] = useState('');
 
   // State Lihat Nilai Seluruh Mapel (WAJIB pilih kelas terlebih dahulu: '')
   const [gradeClassFilter, setGradeClassFilter] = useState('');
@@ -716,6 +713,13 @@ export default function AdminDashboard({
       })
     : [];
 
+  useEffect(() => {
+    setTabCounts((prev) => {
+      const nextVal = isUserFilterSelected ? filteredUsers.length : null;
+      return prev.users === nextVal ? prev : { ...prev, users: nextVal };
+    });
+  }, [isUserFilterSelected, filteredUsers.length]);
+
   const allFilteredSelected =
     filteredUsers.length > 0 && filteredUsers.every((u) => selectedUserIds.includes(u.id));
 
@@ -819,6 +823,15 @@ export default function AdminDashboard({
         scheduleViewDateFilter === 'ALL' ? true : sch.exam_date === scheduleViewDateFilter
       )
     : [];
+
+  useEffect(() => {
+    setTabCounts((prev) => {
+      const nextVal = isScheduleDateFilterSelected
+        ? displayedSchedules.reduce((sum, sch) => sum + (Array.isArray(sch.slots) ? sch.slots.length : 0), 0)
+        : null;
+      return prev.schedules === nextVal ? prev : { ...prev, schedules: nextVal };
+    });
+  }, [isScheduleDateFilterSelected, displayedSchedules]);
 
   const resetScheduleForm = () => {
     setEditingScheduleId(null);
@@ -1490,6 +1503,13 @@ export default function AdminDashboard({
       })
     : [];
 
+  useEffect(() => {
+    setTabCounts((prev) => {
+      const nextVal = isTokenFilterSelected ? filteredTokenExams.length : null;
+      return prev.tokens === nextVal ? prev : { ...prev, tokens: nextVal };
+    });
+  }, [isTokenFilterSelected, filteredTokenExams.length]);
+
   const handlePrintTokenListPDF = () => {
     if (!isTokenFilterSelected) {
       showToast('Silakan pilih tanggal diujikan atau kelas terlebih dahulu sebelum mencetak PDF.', 'error');
@@ -1614,6 +1634,35 @@ export default function AdminDashboard({
         return true;
       })
     : [];
+
+  useEffect(() => {
+    setTabCounts((prev) => {
+      const nextVal = isGradeClassSelected ? filteredGradeSubmissions.length : null;
+      return prev.grades === nextVal ? prev : { ...prev, grades: nextVal };
+    });
+  }, [isGradeClassSelected, filteredGradeSubmissions.length]);
+
+  useEffect(() => {
+    setTabCounts((prev) => {
+      const nextVal = liveExamFilter
+        ? submissions.filter((s) =>
+            liveExamFilter === 'ALL' ? true : String(s.exam_id) === String(liveExamFilter)
+          ).length
+        : null;
+      return prev.live === nextVal ? prev : { ...prev, live: nextVal };
+    });
+  }, [liveExamFilter, submissions]);
+
+  useEffect(() => {
+    setTabCounts((prev) => {
+      const nextVal = beritaDateFilter
+        ? schedules.filter((sch) =>
+            beritaDateFilter === 'ALL' ? true : sch.exam_date === beritaDateFilter
+          ).length
+        : null;
+      return prev.berita_acara === nextVal ? prev : { ...prev, berita_acara: nextVal };
+    });
+  }, [beritaDateFilter, schedules]);
 
   const exportAllGradesToExcel = () => {
     if (!isGradeClassSelected) {
@@ -1800,14 +1849,44 @@ export default function AdminDashboard({
         </div>
       </div>
 
-      {/* NAVIGASI TAB (LIVE MONITORING & IZIN ULANG DIGABUNG) */}
+      {/* NAVIGASI TAB (LAZY COUNTER: KOSONG SEBELUM DROPDOWN DIPILIH) */}
       <div className="flex overflow-x-auto gap-2 pb-1">
-        <TabButton active={tab === 'users'} onClick={() => setTab('users')} icon={<Users className="w-4 h-4" />} label={`Kelola Akun (${users.length})`} />
-        <TabButton active={tab === 'schedules'} onClick={() => setTab('schedules')} icon={<Calendar className="w-4 h-4" />} label="Jadwal Ujian" />
-        <TabButton active={tab === 'tokens'} onClick={() => setTab('tokens')} icon={<KeyRound className="w-4 h-4" />} label={`Token & Paket Soal (${exams.length})`} />
-        <TabButton active={tab === 'live'} onClick={() => setTab('live')} icon={<Activity className="w-4 h-4" />} label="Live Monitoring & Izin Ulang" />
-        <TabButton active={tab === 'grades'} onClick={() => setTab('grades')} icon={<Award className="w-4 h-4" />} label={`Lihat Nilai (${fetchedAdminSubmissions.length})`} />
-        <TabButton active={tab === 'berita_acara'} onClick={() => setTab('berita_acara')} icon={<FileText className="w-4 h-4" />} label="Berita Acara & Absensi" />
+        <TabButton
+          active={tab === 'users'}
+          onClick={() => setTab('users')}
+          icon={<Users className="w-4 h-4" />}
+          label={tabCounts.users === null ? 'Kelola Akun' : `Kelola Akun (${tabCounts.users})`}
+        />
+        <TabButton
+          active={tab === 'schedules'}
+          onClick={() => setTab('schedules')}
+          icon={<Calendar className="w-4 h-4" />}
+          label={tabCounts.schedules === null ? 'Jadwal Ujian' : `Jadwal Ujian (${tabCounts.schedules})`}
+        />
+        <TabButton
+          active={tab === 'tokens'}
+          onClick={() => setTab('tokens')}
+          icon={<KeyRound className="w-4 h-4" />}
+          label={tabCounts.tokens === null ? 'Token & Paket Soal' : `Token & Paket Soal (${tabCounts.tokens})`}
+        />
+        <TabButton
+          active={tab === 'live'}
+          onClick={() => setTab('live')}
+          icon={<Activity className="w-4 h-4" />}
+          label={tabCounts.live === null ? 'Live Monitoring & Izin Ulang' : `Live Monitoring & Izin Ulang (${tabCounts.live})`}
+        />
+        <TabButton
+          active={tab === 'grades'}
+          onClick={() => setTab('grades')}
+          icon={<Award className="w-4 h-4" />}
+          label={tabCounts.grades === null ? 'Lihat Nilai' : `Lihat Nilai (${tabCounts.grades})`}
+        />
+        <TabButton
+          active={tab === 'berita_acara'}
+          onClick={() => setTab('berita_acara')}
+          icon={<FileText className="w-4 h-4" />}
+          label={tabCounts.berita_acara === null ? 'Berita Acara & Absensi' : `Berita Acara & Absensi (${tabCounts.berita_acara})`}
+        />
       </div>
 
       {/* TAB 1: KELOLA AKUN (WAJIB PILIH ROLE / KELAS TERLEBIH DAHULU) */}
@@ -3050,15 +3129,42 @@ export default function AdminDashboard({
 
       {/* TAB 4: LIVE MONITORING & IZIN ULANG UJIAN (GABUNGAN) */}
       {tab === 'live' && (
-        <LiveMonitoringPanel
-          exams={exams}
-          schedules={schedules}
-          users={users}
-          submissions={submissions}
-          currentUser={currentUser}
-          refreshData={refreshData}
-          showToast={showToast}
-        />
+        <div className="space-y-4">
+          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="font-bold text-slate-800 text-sm">Filter Konteks Live Monitoring & Izin Ulang</h2>
+              <p className="text-xs text-slate-500">
+                Pilih paket ujian terlebih dahulu untuk mengaktifkan hitungan data pada banner tab.
+              </p>
+            </div>
+            <select
+              value={liveExamFilter}
+              onChange={(e) => setLiveExamFilter(e.target.value)}
+              className={`sm:w-80 px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-bold outline-none transition ${
+                !liveExamFilter
+                  ? 'bg-amber-50/80 border-amber-400 ring-2 ring-amber-200 text-slate-800'
+                  : 'border-slate-300 text-slate-700 bg-white'
+              }`}
+            >
+              <option value="">-- Pilih Paket Ujian Terlebih Dahulu --</option>
+              {exams.map((ex) => (
+                <option key={ex.id} value={ex.id}>
+                  {ex.subject ? `${ex.subject} - ` : ''}{ex.title} ({ex.target_class || '-'})
+                </option>
+              ))}
+              {exams.length > 0 && <option value="ALL">Semua Paket Ujian</option>}
+            </select>
+          </div>
+          <LiveMonitoringPanel
+            exams={exams}
+            schedules={schedules}
+            users={users}
+            submissions={submissions}
+            currentUser={currentUser}
+            refreshData={refreshData}
+            showToast={showToast}
+          />
+        </div>
       )}
 
       {/* TAB 5: LIHAT NILAI SELURUH MAPEL, GRAFIK ANALISIS & PRINT PDF */}
@@ -3206,11 +3312,7 @@ export default function AdminDashboard({
             <>
               <GradeAnalyticsPanel
                 filteredSubmissions={filteredGradeSubmissions}
-                allSubmissions={
-                  lightAllSubmissions.length > 0
-                    ? lightAllSubmissions
-                    : fetchedAdminSubmissions
-                }
+                allSubmissions={submissions || fetchedAdminSubmissions}
                 users={users}
                 exams={exams}
                 selectedClass={gradeClassFilter}
@@ -3282,14 +3384,41 @@ export default function AdminDashboard({
 
       {/* TAB 6: BERITA ACARA */}
       {tab === 'berita_acara' && (
-        <BeritaAcaraAttendancePanel
-          exams={exams}
-          users={users}
-          submissions={submissions}
-          schedules={schedules}
-          defaultProctorName="Panitia Ujian"
-          showToast={showToast}
-        />
+        <div className="space-y-4">
+          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="font-bold text-slate-800 text-sm">Filter Tanggal Berita Acara & Absensi</h2>
+              <p className="text-xs text-slate-500">
+                Pilih tanggal jadwal ujian terlebih dahulu untuk mengaktifkan hitungan data pada banner tab.
+              </p>
+            </div>
+            <select
+              value={beritaDateFilter}
+              onChange={(e) => setBeritaDateFilter(e.target.value)}
+              className={`sm:w-80 px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-bold outline-none transition ${
+                !beritaDateFilter
+                  ? 'bg-amber-50/80 border-amber-400 ring-2 ring-amber-200 text-slate-800'
+                  : 'border-slate-300 text-slate-700 bg-white'
+              }`}
+            >
+              <option value="">-- Pilih Tanggal Ujian Terlebih Dahulu --</option>
+              {availableScheduleDates.map((dt) => (
+                <option key={dt} value={dt}>
+                  {formatIndoDate(dt)}
+                </option>
+              ))}
+              {availableScheduleDates.length > 0 && <option value="ALL">Semua Tanggal</option>}
+            </select>
+          </div>
+          <BeritaAcaraAttendancePanel
+            exams={exams}
+            users={users}
+            submissions={submissions}
+            schedules={schedules}
+            defaultProctorName="Panitia Ujian"
+            showToast={showToast}
+          />
+        </div>
       )}
 
       {/* MODAL UBAH KEPEMILIKAN PAKET SOAL KE AKUN GURU LAIN */}

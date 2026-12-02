@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   WifiOff, ShieldAlert, CheckCircle2, RefreshCw, Cloud,
-  Maximize, Clock, CheckSquare, AlertTriangle
+  Maximize, Clock, CheckSquare, AlertTriangle, Lock
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { getPGCorrectAnswers, calculateExamScores } from '../../utils/examHelpers';
@@ -70,7 +70,7 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
     [exam.questions]
   );
 
- // Helper Anti-Gagal untuk menulis ke exam_sessions (Upsert + Fallback Select/Update/Insert)
+  // Helper Anti-Gagal untuk menulis ke exam_sessions (Upsert + Fallback Select/Update/Insert)
   const writeExamSessionSafe = useCallback(async (sessionPayload) => {
     // Percobaan 1: Upsert standar
     const { error: upsertErr } = await supabase
@@ -632,6 +632,15 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
       </div>
     );
   }
+
+  // Perhitungan syarat minimal waktu pengerjaan (50% / setengah dari total waktu ujian)
+  const totalBaseSeconds = (Number(exam.duration_minutes) || 60) * 60;
+  const minRequiredSeconds = Math.ceil(totalBaseSeconds / 2);
+  // Batas maksimal sisa waktu (timeLeft) agar diizinkan mengumpulkan jawaban
+  const maxAllowedRemainingSeconds = totalBaseSeconds - minRequiredSeconds;
+  const secondsUntilCanSubmit = Math.max(0, timeLeft - maxAllowedRemainingSeconds);
+  const isMinTimeReached = secondsUntilCanSubmit === 0;
+
   const currentQuestion = questionList[currentIndex] || questionList[0];
   const answeredCount = exam.questions.filter((q) => isQuestionAnswered(q)).length;
   const isCurrentPGMulti = currentQuestion.type === 'PG' && getPGCorrectAnswers(currentQuestion).length > 1;
@@ -670,23 +679,23 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
                   Pelanggaran: <b className="text-rose-400">{violations.length}/3</b>
                 </span>
                 <span>•</span>
-               {saveStatus === 'saving' ? (
-  <span className="text-amber-300 inline-flex items-center gap-1">
-    <RefreshCw className="w-3 h-3 animate-spin" /> Menyimpan...
-  </span>
-) : saveStatus === 'error' ? (
-  <span className="text-rose-400 inline-flex items-center gap-1">
-    <WifiOff className="w-3 h-3" /> Offline (Menunggu sinyal)
-  </span>
-) : saveStatus === 'sync_warning' ? (
-  <span className="text-amber-400 inline-flex items-center gap-1">
-    <RefreshCw className="w-3 h-3" /> Tersimpan Lokal (Sinkronisasi Ulang...)
-  </span>
-) : (
-  <span className="text-emerald-400 inline-flex items-center gap-1">
-    <Cloud className="w-3 h-3" /> Tersimpan Otomatis
-  </span>
-)}
+                {saveStatus === 'saving' ? (
+                  <span className="text-amber-300 inline-flex items-center gap-1">
+                    <RefreshCw className="w-3 h-3 animate-spin" /> Menyimpan...
+                  </span>
+                ) : saveStatus === 'error' ? (
+                  <span className="text-rose-400 inline-flex items-center gap-1">
+                    <WifiOff className="w-3 h-3" /> Offline (Menunggu sinyal)
+                  </span>
+                ) : saveStatus === 'sync_warning' ? (
+                  <span className="text-amber-400 inline-flex items-center gap-1">
+                    <RefreshCw className="w-3 h-3" /> Tersimpan Lokal (Sinkronisasi Ulang...)
+                  </span>
+                ) : (
+                  <span className="text-emerald-400 inline-flex items-center gap-1">
+                    <Cloud className="w-3 h-3" /> Tersimpan Otomatis
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -1130,6 +1139,15 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
               type="button"
               disabled={submitting}
               onClick={() => {
+                if (!isMinTimeReached) {
+                  const minMinutesLabel = Math.ceil(minRequiredSeconds / 60);
+                  showToast(
+                    `Belum bisa mengumpulkan! Minimal waktu pengerjaan adalah ${minMinutesLabel} menit (setengah dari total waktu ujian). Tunggu ${formatTimer(secondsUntilCanSubmit)} lagi.`,
+                    'error'
+                  );
+                  return;
+                }
+
                 const unansweredIndices = exam.questions
                   .map((q, idx) => (!isQuestionAnswered(q) ? idx : -1))
                   .filter((idx) => idx !== -1);
@@ -1157,15 +1175,19 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
                 }
               }}
               className={`px-6 py-3 rounded-2xl text-white text-sm font-extrabold shadow-lg flex items-center gap-2 transition ${
-                answeredCount < exam.questions.length
+                !isMinTimeReached
+                  ? 'bg-slate-600 hover:bg-slate-700 shadow-slate-200 cursor-not-allowed'
+                  : answeredCount < exam.questions.length
                   ? 'bg-amber-600 hover:bg-amber-700 shadow-amber-200'
                   : 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-200'
               }`}
             >
-              <CheckSquare className="w-4 h-4" />
+              {!isMinTimeReached ? <Lock className="w-4 h-4" /> : <CheckSquare className="w-4 h-4" />}
               <span>
                 {submitting
                   ? 'Mengirim...'
+                  : !isMinTimeReached
+                  ? `Tunggu ${formatTimer(secondsUntilCanSubmit)} untuk Kumpul`
                   : answeredCount < exam.questions.length
                   ? `Belum Lengkap (${answeredCount}/${exam.questions.length})`
                   : 'Kumpulkan Ujian'}
@@ -1184,22 +1206,4 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
             <span className="px-3 py-1 bg-rose-600 text-white text-xs font-extrabold rounded-full uppercase">
               Peringatan Pelanggaran Ke-{warningModal.count} dari 3
             </span>
-            <h3 className="text-xl font-extrabold text-slate-900">Pelanggaran Terdeteksi!</h3>
-            <p className="text-sm text-slate-600 bg-rose-50 p-3 rounded-xl border border-rose-200">
-              <b>Penyebab:</b> {warningModal.reason}
-            </p>
-            <p className="text-xs text-slate-500">
-              Jika pelanggaran mencapai <b>3 kali</b>, sistem akan otomatis menghentikan ujian Anda dan mengunci nilai saat ini!
-            </p>
-            <button
-              onClick={reEnterFullscreen}
-              className="w-full py-3.5 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl text-sm shadow-lg"
-            >
-              Saya Mengerti & Kembali ke Layar Penuh
-            </button>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
+            <h3 className="text-xl font-extrabold text-sl

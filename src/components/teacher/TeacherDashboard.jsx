@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import QuestionEditorPanel from './QuestionEditorPanel';
-import LiveMonitoringPanel from '../admin/LiveMonitoringPanel';
+import LiveMonitoringPanel from '../shared/LiveMonitoringPanel';
 
 const EMPTY_FORM = {
   id: null,

@@ -1,228 +1,4 @@
-import React, { useState, useRef } from 'react';
-import {
-  Plus,
-  Trash2,
-  ChevronUp,
-  ChevronDown,
-  CheckCircle2,
-  AlertCircle,
-  Save,
-  ArrowUp,
-  ListChecks,
-} from 'lucide-react';
-
-const QUESTION_TYPES = [
-  { type: 'PG', label: '+ Pilihan Ganda', badge: 'PG', color: 'bg-[#4b42e8] hover:bg-[#3f37d1]' },
-  { type: 'BS', label: '+ Benar / Salah', badge: 'B/S', color: 'bg-[#0277bd] hover:bg-[#0265a1]' },
-  { type: 'MATCH', label: '+ Menjodohkan', badge: 'Jodohkan', color: 'bg-[#0f8a7a] hover:bg-[#0c7366]' },
-  { type: 'ESAI', label: '+ Esai / Uraian', badge: 'Esai', color: 'bg-[#d97706] hover:bg-[#b45309]' },
-];
-
-const OPTIONS_LIST = ['A', 'B', 'C', 'D', 'E'];
-
-function createEmptyQuestion(type = 'PG', index = 0) {
-  const uid = `q_${Date.now()}_${Math.random().toString(36).slice(2, 7)}_${index}`;
-  if (type === 'BS') {
-    return {
-      id: uid,
-      type: 'BS',
-      question_text: '',
-      correct_answer: 'BENAR',
-      points: 1,
-    };
-  }
-  if (type === 'MATCH') {
-    return {
-      id: uid,
-      type: 'MATCH',
-      question_text: '',
-      pairs: [
-        { left: '', right: '' },
-        { left: '', right: '' },
-      ],
-      points: 1,
-    };
-  }
-  if (type === 'ESAI') {
-    return {
-      id: uid,
-      type: 'ESAI',
-      question_text: '',
-      rubric_key: '',
-      points: 1,
-    };
-  }
-  return {
-    id: uid,
-    type: 'PG',
-    question_text: '',
-    options: { A: '', B: '', C: '', D: '' },
-    correct_answer: 'A',
-    points: 1,
-  };
-}
-
-function isQuestionComplete(q) {
-  if (!q || !String(q.question_text || '').trim()) return false;
-  if (q.type === 'PG') {
-    const opts = q.options || {};
-    const key = String(q.correct_answer || '').trim().toUpperCase();
-    return Boolean(key && String(opts[key] || '').trim());
-  }
-  if (q.type === 'BS') {
-    return q.correct_answer === 'BENAR' || q.correct_answer === 'SALAH';
-  }
-  if (q.type === 'MATCH') {
-    const pairs = Array.isArray(q.pairs) ? q.pairs : [];
-    return pairs.some((p) => String(p.left || '').trim() && String(p.right || '').trim());
-  }
-  if (q.type === 'ESAI') {
-    return true;
-  }
-  return false;
-}
-
-function getTypeBadgeStyle(type) {
-  switch (type) {
-    case 'BS':
-      return 'bg-sky-100 text-sky-800 border-sky-200';
-    case 'MATCH':
-      return 'bg-teal-100 text-teal-800 border-teal-200';
-    case 'ESAI':
-      return 'bg-amber-100 text-amber-800 border-amber-200';
-    default:
-      return 'bg-indigo-100 text-indigo-800 border-indigo-200';
-  }
-}
-
-function getTypeLabel(type) {
-  switch (type) {
-    case 'BS':
-      return 'Benar / Salah';
-    case 'MATCH':
-      return 'Menjodohkan';
-    case 'ESAI':
-      return 'Esai / Uraian';
-    default:
-      return 'Pilihan Ganda';
-  }
-}
-
-export default function QuestionEditorPanel({
-  questions = [],
-  onChangeQuestions,
-  onSaveAndPublish,
-  saving = false,
-  saveButtonLabel = 'Simpan & Terbitkan Paket Ujian (Skala 100)',
-  isActiveEditor = true,
-}) {
-  const [expandedId, setExpandedId] = useState(() =>
-    questions.length > 0 ? questions[questions.length - 1].id : null
-  );
-  const cardRefs = useRef({});
-  const topAnchorRef = useRef(null);
-
-  const updateQuestions = (updater) => {
-    if (typeof onChangeQuestions !== 'function') return;
-    const nextList = typeof updater === 'function' ? updater(questions) : updater;
-    onChangeQuestions(nextList);
-  };
-
-  const handleAddQuestion = (type) => {
-    const newQ = createEmptyQuestion(type, questions.length);
-    updateQuestions((prev) => [...prev, newQ]);
-    setExpandedId(newQ.id);
-
-    setTimeout(() => {
-      const el = cardRefs.current[newQ.id];
-      if (el) {
-        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
-    }, 80);
-  };
-
-  const handleJumpToQuestion = (qId) => {
-    setExpandedId(qId);
-    setTimeout(() => {
-      const el = cardRefs.current[qId];
-      if (el) {
-        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
-    }, 50);
-  };
-
-  const handleScrollToTop = () => {
-    if (topAnchorRef.current) {
-      topAnchorRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    } else {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  };
-
-  const handleQuestionFieldChange = (qId, field, value) => {
-    updateQuestions((prev) =>
-      prev.map((q) => (q.id === qId ? { ...q, [field]: value } : q))
-    );
-  };
-
-  const handleOptionTextChange = (qId, optKey, value) => {
-    updateQuestions((prev) =>
-      prev.map((q) => {
-        if (q.id !== qId) return q;
-        return {
-          ...q,
-          options: {
-            ...(q.options || {}),
-            [optKey]: value,
-          },
-        };
-      })
-    );
-  };
-
-  const handleToggleOptionE = (qId) => {
-    updateQuestions((prev) =>
-      prev.map((q) => {
-        if (q.id !== qId) return q;
-        const currentOpts = { ...(q.options || {}) };
-        if (Object.prototype.hasOwnProperty.call(currentOpts, 'E')) {
-          delete currentOpts.E;
-          const nextCorrect = q.correct_answer === 'E' ? 'A' : q.correct_answer;
-          return { ...q, options: currentOpts, correct_answer: nextCorrect };
-        }
-        currentOpts.E = '';
-        return { ...q, options: currentOpts };
-      })
-    );
-  };
-
-  const handlePairChange = (qId, pairIdx, side, value) => {
-    updateQuestions((prev) =>
-      prev.map((q) => {
-        if (q.id !== qId) return q;
-        const nextPairs = (q.pairs || []).map((p, idx) =>
-          idx === pairIdx ? { ...p, [side]: value } : p
-        );
-        return { ...q, pairs: nextPairs };
-      })
-    );
-  };
-
-  const handleAddPair = (qId) => {
-    updateQuestions((prev) =>
-      prev.map((q) => {
-        if (q.id !== qId) return q;
-        return {
-          ...q,
-          pairs: [...(q.pairs || []), { left: '', right: '' }],
-        };
-      })
-    );
-  };
-
-  const handleRemovePair = (qId, pairIdx) => {
-    updateQuestions((prev) =>
-      prev.map((q) => {
+prev.map((q) => {
         if (q.id !== qId) return q;
         const nextPairs = (q.pairs || []).filter((_, idx) => idx !== pairIdx);
         return {
@@ -579,31 +355,33 @@ export default function QuestionEditorPanel({
         </div>
       )}
 
-      {/* Floating Bottom Action Bar Selalu Mengikuti Layar Saat Buat/Edit Soal */}
+      {/* Floating Glass Pill Dock Minimalis: Selalu Tampil Saat Buat/Edit Soal */}
       {isActiveEditor && (
-        <div className="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-slate-200 shadow-lg px-3 py-2.5">
-          <div className="max-w-4xl mx-auto space-y-2">
-            <div className="flex flex-wrap items-center gap-1.5">
+        <div className="fixed bottom-4 inset-x-0 z-30 flex justify-center px-3 pointer-events-none">
+          <div className="pointer-events-auto max-w-full bg-white/90 backdrop-blur-md border border-slate-200/90 shadow-xl shadow-slate-900/10 rounded-2xl px-2.5 py-2 flex items-center gap-1.5 overflow-x-auto">
+            <div className="flex items-center gap-1 shrink-0">
               {QUESTION_TYPES.map((qt) => (
                 <button
                   key={qt.type}
                   type="button"
                   onClick={() => handleAddQuestion(qt.type)}
-                  className={`px-3.5 py-2 rounded-full text-xs font-bold text-white shadow-xs transition ${qt.color}`}
+                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold text-white transition shrink-0 ${qt.color}`}
                 >
                   {qt.label}
                 </button>
               ))}
             </div>
 
+            <div className="h-5 w-px bg-slate-200 shrink-0 mx-0.5" />
+
             <button
               type="button"
               disabled={saving || typeof onSaveAndPublish !== 'function'}
               onClick={onSaveAndPublish}
-              className="w-full py-3 rounded-full text-sm font-extrabold text-white bg-[#4b42e8] hover:bg-[#3f37d1] disabled:opacity-60 shadow-md inline-flex items-center justify-center gap-2 transition"
+              className="px-3.5 py-1.5 rounded-xl text-xs font-extrabold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 inline-flex items-center gap-1.5 transition shrink-0"
             >
-              <Save className="w-4 h-4" />
-              <span>{saving ? 'Menyimpan Paket Ujian...' : saveButtonLabel}</span>
+              <Save className="w-3.5 h-3.5" />
+              <span>{saving ? 'Menyimpan...' : 'Simpan Paket'}</span>
             </button>
           </div>
         </div>

@@ -14,7 +14,7 @@ import {
   CheckCircle2,
   Search,
 } from 'lucide-react';
-import { supabase } from '../lib/supabase';
+import { supabase } from "../../lib/supabase";
 import QuestionEditorPanel from './QuestionEditorPanel';
 import LiveMonitoringPanel from '../shared/LiveMonitoringPanel';
 

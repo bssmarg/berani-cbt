@@ -1,194 +1,424 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import {
+  LogOut,
+  AlertTriangle,
+  CheckCircle2,
+  Eye,
+  ArrowLeftCircle,
+} from 'lucide-react';
 import { supabase } from './lib/supabase';
 import LoginPage from './components/auth/LoginPage';
 import AdminDashboard from './components/admin/AdminDashboard';
 import TeacherDashboard from './components/teacher/TeacherDashboard';
 import StudentDashboard from './components/student/StudentDashboard';
-import { LogOut, RefreshCw, CheckCircle2, AlertCircle } from 'lucide-react';
+import StudentExamRoom from './components/student/StudentExamRoom';
+import PrincipalDashboard from './components/kepsek/PrincipalDashboard';
+import Footer from './components/common/Footer';
 
 export default function App() {
-  const [currentUser, setCurrentUser] = useState(() => {
-    try {
-      const saved = localStorage.getItem('cbt_mts_user');
-      return saved ? JSON.parse(saved) : null;
-    } catch {
-      return null;
-    }
-  });
+  const [currentUser, setCurrentUser] = useState(null);
+  const [impersonatorAdmin, setImpersonatorAdmin] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [startingExamId, setStartingExamId] = useState(null);
+  const [toast, setToast] = useState(null);
 
   const [users, setUsers] = useState([]);
   const [exams, setExams] = useState([]);
   const [submissions, setSubmissions] = useState([]);
   const [schedules, setSchedules] = useState([]);
-  const [loadingData, setLoadingData] = useState(false);
-  const [toast, setToast] = useState(null);
+  const [activeExam, setActiveExam] = useState(null);
 
-  const showToast = useCallback((message, type = 'success') => {
+  // PIN Pengawas dinamis (opsional jika masih ada yang membuka lewat APK)
+  const [proctorPin, setProctorPin] = useState('202602');
+
+  const showToast = (message, type = 'success') => {
     setToast({ message, type });
-    setTimeout(() => {
-      setToast((prev) => (prev?.message === message ? null : prev));
-    }, 3500);
+    setTimeout(() => setToast(null), 4000);
+  };
+
+  useEffect(() => {
+    const savedAdmin = sessionStorage.getItem('ujianguard_impersonator_admin');
+    const savedTarget = sessionStorage.getItem('ujianguard_impersonated_user');
+    if (savedAdmin && savedTarget) {
+      try {
+        setImpersonatorAdmin(JSON.parse(savedAdmin));
+        setCurrentUser(JSON.parse(savedTarget));
+        return;
+      } catch (e) {
+        sessionStorage.removeItem('ujianguard_impersonator_admin');
+        sessionStorage.removeItem('ujianguard_impersonated_user');
+      }
+    }
+
+    const saved = localStorage.getItem('ujianguard_user');
+    if (saved) {
+      try {
+        setCurrentUser(JSON.parse(saved));
+      } catch (e) {
+        localStorage.removeItem('ujianguard_user');
+      }
+    }
   }, []);
 
-  const refreshData = useCallback(async () => {
-    if (!currentUser) return;
-    setLoadingData(true);
+  // Sinkronkan role & PIN Pengawas ke APK Android native (opsional jika dibuka di dalam APK)
+  useEffect(() => {
     try {
-      const [usersRes, examsRes, subsRes, schedRes] = await Promise.all([
-        supabase.from('users').select('*').order('name', { ascending: true }),
-        supabase
-          .from('exams')
-          .select('id, title, subject, target_class, duration_minutes, token, teacher_id, created_at')
-          .order('created_at', { ascending: false }),
-        supabase
-          .from('submissions')
-          .select('id, exam_id, student_id, pg_score, essay_score, total_score, is_essay_graded, submitted_at, status')
-          .order('submitted_at', { ascending: false }),
-        supabase.from('schedules').select('*').order('exam_date', { ascending: true }),
+      if (window.UjianGuardBridge) {
+        const activeRole = currentUser ? currentUser.role : 'guest';
+        if (typeof window.UjianGuardBridge.setUserRole === 'function') {
+          window.UjianGuardBridge.setUserRole(activeRole);
+        }
+        if (typeof window.UjianGuardBridge.setProctorPin === 'function' && proctorPin) {
+          window.UjianGuardBridge.setProctorPin(String(proctorPin));
+        }
+      }
+    } catch (e) {
+      // Abaikan jika dibuka di browser biasa
+    }
+  }, [currentUser, proctorPin]);
+
+  const fetchAllData = useCallback(async () => {
+    if (!currentUser) return;
+    setLoading(true);
+    try {
+      const isStudent = currentUser.role === 'siswa';
+      const studentClass = String(currentUser.class_name || '').trim().toUpperCase();
+
+      const usersQuery = isStudent
+        ? supabase
+            .from('users')
+            .select('id, name, username, role, class_name, exam_number, photo_url')
+            .eq('id', currentUser.id)
+        : supabase
+            .from('users')
+            .select('id, name, username, role, class_name, exam_number, photo_url, created_at')
+            .order('created_at', { ascending: false });
+
+      let examsQuery = supabase
+        .from('exams')
+        .select('id, title, subject, target_class, duration_minutes, token, teacher_id, created_at')
+        .order('created_at', { ascending: false });
+
+      if (isStudent && studentClass) {
+        examsQuery = examsQuery.ilike('target_class', `%${studentClass}%`);
+      }
+
+      const subsQuery = isStudent
+        ? supabase
+            .from('submissions')
+            .select(
+              'id, exam_id, student_id, pg_score, essay_score, total_score, is_essay_graded, status, termination_reason, violations, allow_retake, submitted_at'
+            )
+            .eq('student_id', currentUser.id)
+            .order('submitted_at', { ascending: false })
+        : supabase
+            .from('submissions')
+            .select(
+              'id, exam_id, student_id, answers, pg_score, essay_score, essay_detail, total_score, is_essay_graded, status, termination_reason, violations, allow_retake, submitted_at'
+            )
+            .order('submitted_at', { ascending: false });
+
+      const schedQuery = supabase
+        .from('exam_schedules')
+        .select('*')
+        .order('exam_date', { ascending: true });
+
+      const settingsQuery = supabase
+        .from('app_settings')
+        .select('proctor_pin')
+        .limit(1)
+        .maybeSingle();
+
+      const [usersRes, examsRes, subsRes, schedRes, settingsRes] = await Promise.all([
+        usersQuery,
+        examsQuery,
+        subsQuery,
+        schedQuery,
+        settingsQuery,
       ]);
 
       if (usersRes.data) setUsers(usersRes.data);
       if (examsRes.data) setExams(examsRes.data);
       if (subsRes.data) setSubmissions(subsRes.data);
       if (schedRes.data) setSchedules(schedRes.data);
+      if (settingsRes?.data?.proctor_pin) {
+        setProctorPin(String(settingsRes.data.proctor_pin).trim());
+      }
     } catch (err) {
-      console.error('Gagal memuat data:', err);
+      console.error('Error fetching data:', err);
     } finally {
-      setLoadingData(false);
+      setLoading(false);
     }
   }, [currentUser]);
 
   useEffect(() => {
     if (currentUser) {
-      refreshData();
+      fetchAllData();
     }
-  }, [currentUser, refreshData]);
+  }, [currentUser, fetchAllData]);
 
-  const handleLoginSuccess = (userObj) => {
-    setCurrentUser(userObj);
-    try {
-      localStorage.setItem('cbt_mts_user', JSON.stringify(userObj));
-    } catch {
-      // abaikan jika storage penuh
+  const handleStartStudentExam = async (examMeta) => {
+    if (!examMeta?.id) return;
+    if (Array.isArray(examMeta.questions) && examMeta.questions.length > 0) {
+      setActiveExam(examMeta);
+      return;
     }
+
+    setStartingExamId(examMeta.id);
+    try {
+      const { data, error } = await supabase
+        .from('exams')
+        .select('*')
+        .eq('id', examMeta.id)
+        .single();
+
+      if (error || !data) {
+        showToast('Gagal memuat butir soal ujian. Periksa koneksi internet Anda.', 'error');
+        return;
+      }
+
+      if (!Array.isArray(data.questions) || data.questions.length === 0) {
+        showToast('Paket ujian ini belum memiliki butir soal.', 'error');
+        return;
+      }
+
+      setActiveExam(data);
+    } catch (err) {
+      showToast('Koneksi bermasalah saat mengunduh soal ujian.', 'error');
+    } finally {
+      setStartingExamId(null);
+    }
+  };
+
+  const handleLogin = async (username, password) => {
+    setLoading(true);
+    try {
+      const { data, error } = await supabase
+        .from('users')
+        .select('*')
+        .eq('username', username.trim())
+        .eq('password', password.trim())
+        .single();
+
+      if (error || !data) {
+        showToast('Username atau Password salah!', 'error');
+      } else {
+        setImpersonatorAdmin(null);
+        sessionStorage.removeItem('ujianguard_impersonator_admin');
+        sessionStorage.removeItem('ujianguard_impersonated_user');
+        setCurrentUser(data);
+        localStorage.setItem('ujianguard_user', JSON.stringify(data));
+        showToast(`Selamat datang, ${data.name}!`);
+      }
+    } catch (err) {
+      showToast('Terjadi kesalahan koneksi database.', 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleImpersonateUser = (targetUser) => {
+    if (!currentUser || currentUser.role !== 'admin') return;
+    if (!targetUser || targetUser.id === currentUser.id) return;
+
+    const adminAccount = impersonatorAdmin || currentUser;
+    setImpersonatorAdmin(adminAccount);
+    setCurrentUser(targetUser);
+    setActiveExam(null);
+
+    sessionStorage.setItem('ujianguard_impersonator_admin', JSON.stringify(adminAccount));
+    sessionStorage.setItem('ujianguard_impersonated_user', JSON.stringify(targetUser));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    showToast(`Beralih ke tampilan akun: ${targetUser.name} (${targetUser.role.toUpperCase()})`);
+  };
+
+  const handleStopImpersonating = () => {
+    if (!impersonatorAdmin) return;
+    const restoredAdmin = impersonatorAdmin;
+    setCurrentUser(restoredAdmin);
+    setImpersonatorAdmin(null);
+    setActiveExam(null);
+
+    sessionStorage.removeItem('ujianguard_impersonator_admin');
+    sessionStorage.removeItem('ujianguard_impersonated_user');
+    localStorage.setItem('ujianguard_user', JSON.stringify(restoredAdmin));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    showToast(`Kembali ke akun Admin: ${restoredAdmin.name}`);
   };
 
   const handleLogout = () => {
     setCurrentUser(null);
-    try {
-      localStorage.removeItem('cbt_mts_user');
-    } catch {
-      // abaikan
-    }
-    showToast('Anda telah keluar dari sistem.');
+    setImpersonatorAdmin(null);
+    setActiveExam(null);
+    localStorage.removeItem('ujianguard_user');
+    sessionStorage.removeItem('ujianguard_impersonator_admin');
+    sessionStorage.removeItem('ujianguard_impersonated_user');
   };
 
+  const getRoleLabel = (role) => {
+    if (role === 'kepsek') return 'Portal Kepala Sekolah';
+    return `Portal ${role}`;
+  };
+
+  if (!currentUser) {
+    return (
+      <>
+        {toast && <ToastBanner toast={toast} />}
+        <LoginPage onLogin={handleLogin} loading={loading} />
+      </>
+    );
+  }
+
+  if (currentUser.role === 'siswa' && activeExam) {
+    return (
+      <>
+        {toast && <ToastBanner toast={toast} />}
+        <StudentExamRoom
+          exam={activeExam}
+          student={currentUser}
+          onFinish={() => {
+            setActiveExam(null);
+            fetchAllData();
+          }}
+          showToast={showToast}
+        />
+      </>
+    );
+  }
+
   return (
-    <div className="min-h-screen bg-slate-100 text-slate-800 font-sans">
-      {toast && (
-        <div
-          className={`fixed bottom-4 right-4 z-50 px-4 py-3 rounded-2xl shadow-xl border flex items-center gap-2.5 text-xs sm:text-sm font-bold transition-all ${
-            toast.type === 'error'
-              ? 'bg-rose-600 text-white border-rose-700'
-              : 'bg-slate-900 text-white border-slate-700'
-          }`}
-        >
-          {toast.type === 'error' ? (
-            <AlertCircle className="w-4 h-4 shrink-0" />
-          ) : (
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          )}
-          <span>{toast.message}</span>
+    <div className="min-h-screen bg-slate-100 text-slate-800 flex flex-col">
+      {toast && <ToastBanner toast={toast} />}
+
+      {impersonatorAdmin && (
+        <div className="bg-amber-400 text-slate-950 px-4 py-2.5 shadow-md sticky top-0 z-40 border-b-2 border-amber-500">
+          <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+            <div className="flex items-center gap-2">
+              <Eye className="w-4 h-4 shrink-0 text-slate-900" />
+              <span>
+                Mode Pratinjau Admin: Anda sedang masuk sebagai{' '}
+                <strong>{currentUser.name}</strong> (
+                <span className="uppercase font-bold">
+                  {currentUser.role === 'kepsek' ? 'Kepala Sekolah' : currentUser.role}
+                </span>
+                {currentUser.role === 'siswa' && currentUser.class_name ? ` • Kelas ${currentUser.class_name}` : ''})
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleStopImpersonating}
+              className="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold rounded-xl inline-flex items-center gap-1.5 shadow-sm transition"
+            >
+              <ArrowLeftCircle className="w-4 h-4 text-amber-400" />
+              <span>Kembali ke Akun Admin</span>
+            </button>
+          </div>
         </div>
       )}
 
-      {!currentUser ? (
-        <LoginPage onLoginSuccess={handleLoginSuccess} showToast={showToast} />
-      ) : (
-        <>
-          <header className="bg-indigo-950 text-white sticky top-0 z-40 shadow-md border-b-2 border-amber-400">
-            <div className="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <img
-                  src="/logo.png"
-                  alt="Logo MTs"
-                  className="w-9 h-9 rounded-xl bg-white p-1 object-contain"
-                  onError={(e) => {
-                    e.currentTarget.style.display = 'none';
-                  }}
-                />
-                <div>
-                  <h1 className="font-extrabold text-sm sm:text-base tracking-tight leading-tight">
-                    CBT MTs SUBANUL YAUM
-                  </h1>
-                  <p className="text-[11px] text-indigo-200">
-                    {currentUser.name} •{' '}
-                    <span className="uppercase font-bold text-amber-300">{currentUser.role}</span>
-                    {currentUser.class_name ? ` (${currentUser.class_name})` : ''}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={refreshData}
-                  disabled={loadingData}
-                  className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition"
-                  title="Muat Ulang Data"
-                >
-                  <RefreshCw className={`w-4 h-4 ${loadingData ? 'animate-spin' : ''}`} />
-                </button>
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  className="px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1.5 transition"
-                >
-                  <LogOut className="w-4 h-4" />
-                  <span className="hidden sm:inline">Keluar</span>
-                </button>
-              </div>
+      <header className={`bg-indigo-950 text-white shadow-md sticky ${impersonatorAdmin ? 'top-[44px]' : 'top-0'} z-30`}>
+        <div className="max-w-6xl mx-auto px-4 py-3.5 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <img src="/logo.png" alt="Logo" className="w-9 h-9 object-contain" />
+            <div>
+              <h1 className="font-bold text-base sm:text-lg leading-tight">Ujian Online MTs Subanul Yaum</h1>
+              <p className="text-[11px] text-indigo-300 uppercase tracking-wider font-semibold">
+                {getRoleLabel(currentUser.role)}
+              </p>
             </div>
-          </header>
+          </div>
 
-          <main className="max-w-7xl mx-auto px-4 py-6">
-            {currentUser.role === 'admin' && (
-              <AdminDashboard
-                currentUser={currentUser}
-                users={users}
-                exams={exams}
-                submissions={submissions}
-                schedules={schedules}
-                refreshData={refreshData}
-                showToast={showToast}
+          <div className="flex items-center gap-3">
+            <div className="hidden sm:block text-right">
+              <p className="text-sm font-semibold">{currentUser.name}</p>
+              <p className="text-xs text-indigo-300">
+                {currentUser.role === 'siswa' ? `Kelas ${currentUser.class_name || '-'}` : `@${currentUser.username}`}
+              </p>
+            </div>
+            {currentUser.photo_url && (
+              <img
+                src={currentUser.photo_url}
+                alt={currentUser.name}
+                className={`object-cover border border-indigo-300 shrink-0 ${
+                  currentUser.role === 'siswa' ? 'w-8 h-10 rounded-md' : 'w-9 h-9 rounded-full'
+                }`}
               />
             )}
+            <button
+              onClick={handleLogout}
+              className="flex items-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-medium px-3 py-2 rounded-xl transition"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>Keluar</span>
+            </button>
+          </div>
+        </div>
+      </header>
 
-            {currentUser.role === 'teacher' && (
-              <TeacherDashboard
-                currentUser={currentUser}
-                users={users}
-                exams={exams}
-                submissions={submissions}
-                schedules={schedules}
-                refreshData={refreshData}
-                showToast={showToast}
-              />
-            )}
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 py-6">
+        {currentUser.role === 'admin' && (
+          <AdminDashboard
+            currentUser={currentUser}
+            users={users}
+            exams={exams}
+            submissions={submissions}
+            schedules={schedules}
+            onImpersonateUser={handleImpersonateUser}
+            refreshData={fetchAllData}
+            showToast={showToast}
+          />
+        )}
 
-            {currentUser.role === 'student' && (
-              <StudentDashboard
-                currentUser={currentUser}
-                exams={exams}
-                submissions={submissions}
-                schedules={schedules}
-                refreshData={refreshData}
-                showToast={showToast}
-              />
-            )}
-          </main>
-        </>
-      )}
+        {currentUser.role === 'kepsek' && (
+          <PrincipalDashboard
+            currentUser={currentUser}
+            users={users}
+            exams={exams}
+            submissions={submissions}
+            schedules={schedules}
+            refreshData={fetchAllData}
+            showToast={showToast}
+          />
+        )}
+
+        {currentUser.role === 'guru' && (
+          <TeacherDashboard
+            currentUser={currentUser}
+            exams={exams}
+            submissions={submissions}
+            users={users}
+            schedules={schedules}
+            refreshData={fetchAllData}
+            showToast={showToast}
+          />
+        )}
+
+        {currentUser.role === 'siswa' && (
+          <StudentDashboard
+            currentUser={currentUser}
+            exams={exams}
+            submissions={submissions}
+            schedules={schedules}
+            startingExamId={startingExamId}
+            onStartExam={handleStartStudentExam}
+            showToast={showToast}
+          />
+        )}
+      </main>
+      <Footer />
+    </div>
+  );
+}
+
+function ToastBanner({ toast }) {
+  return (
+    <div
+      className={`fixed bottom-5 right-5 z-50 px-4 py-3 rounded-2xl shadow-xl text-white text-sm font-medium flex items-center gap-2.5 animate-bounce ${
+        toast.type === 'error' ? 'bg-rose-600' : 'bg-emerald-600'
+      }`}
+    >
+      {toast.type === 'error' ? <AlertTriangle className="w-5 h-5" /> : <CheckCircle2 className="w-5 h-5" />}
+      <span>{toast.message}</span>
     </div>
   );
 }

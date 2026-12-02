@@ -22,7 +22,7 @@ import Footer from './components/common/Footer';
 
 // Link permanen APK resmi SMA IT Rijalul God di GitHub Releases
 const OFFICIAL_APK_DOWNLOAD_URL =
-  'https://github.com/bssmarg/berani-cbt/releases/latest/download/CBT-SMA-IT-RijalulGod.apk';
+  'https://github.com/bssmarg/cbt-berani/releases/latest/download/CBT-SMA-IT-RijalulGod.apk';
 
 // Deteksi perangkat yang diizinkan:
 // 1. APK Native Android UjianGuard SMA IT Rijalul God

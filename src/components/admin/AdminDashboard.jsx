@@ -4,7 +4,7 @@ import {
   Users, Calendar, KeyRound, Award, FileText, Activity,
   UserPlus, FileSpreadsheet, Download, Upload, Camera, Trash2,
   Printer, RefreshCw, Copy, CreditCard, Edit3, Settings, Plus, UserCheck,
-  BookOpen, AlertTriangle, TrendingUp
+  BookOpen, AlertTriangle, TrendingUp, ArrowRightLeft
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { compressPhotoFile } from '../../utils/mediaUpload';
@@ -107,6 +107,11 @@ export default function AdminDashboard({
     ...new Set(users.filter((u) => u.role === 'siswa').map((u) => u.class_name).filter(Boolean)),
   ].sort();
 
+  const teacherUsers = useMemo(
+    () => users.filter((u) => u.role === 'guru'),
+    [users]
+  );
+
   // ==================== MASTER PENGATURAN JADWAL (KELAS-RUANG & JAM DEFAULT) ====================
   const [showMasterConfig, setShowMasterConfig] = useState(false);
   const [masterClassRooms, setMasterClassRooms] = useState(() => {
@@ -208,6 +213,13 @@ export default function AdminDashboard({
   const [tokenDateFilter, setTokenDateFilter] = useState('');
   const [tokenSessionFilter, setTokenSessionFilter] = useState('ALL');
   const [tokenClassFilter, setTokenClassFilter] = useState('');
+
+  // State Modal / Panel Pengalihan Kepemilikan Paket Soal (Aman untuk soal & jawaban yang sudah ada)
+  const [transferExamTarget, setTransferExamTarget] = useState(null);
+  const [newOwnerTeacherId, setNewOwnerTeacherId] = useState('');
+  const [keepQuestionsAndAnswersIntact, setKeepQuestionsAndAnswersIntact] = useState(true);
+  const [recalculateSubmissionsOnTransfer, setRecalculateSubmissionsOnTransfer] = useState(false);
+  const [transferringExamId, setTransferringExamId] = useState(null);
 
   // State Lihat Nilai Seluruh Mapel (WAJIB pilih kelas terlebih dahulu: '')
   const [gradeClassFilter, setGradeClassFilter] = useState('');
@@ -1266,6 +1278,142 @@ export default function AdminDashboard({
       </html>
     `);
     printWindow.document.close();
+  };
+
+  // ==================== UBAH KEPEMILIKAN PAKET SOAL (AMAN UNTUK JAWABAN & SOAL ADA) ====================
+  const openTransferExamModal = (ex) => {
+    setTransferExamTarget(ex);
+    setNewOwnerTeacherId(ex.teacher_id ? String(ex.teacher_id) : '');
+    setKeepQuestionsAndAnswersIntact(true);
+    setRecalculateSubmissionsOnTransfer(false);
+  };
+
+  const closeTransferExamModal = () => {
+    if (transferringExamId) return;
+    setTransferExamTarget(null);
+    setNewOwnerTeacherId('');
+    setKeepQuestionsAndAnswersIntact(true);
+    setRecalculateSubmissionsOnTransfer(false);
+  };
+
+  const handleConfirmTransferExamOwner = async (e) => {
+    e.preventDefault();
+    if (!transferExamTarget || transferringExamId) return;
+
+    if (!newOwnerTeacherId) {
+      showToast('Pilih akun guru tujuan terlebih dahulu.', 'error');
+      return;
+    }
+
+    if (String(transferExamTarget.teacher_id || '') === String(newOwnerTeacherId)) {
+      showToast('Paket soal sudah dimiliki oleh akun guru tersebut.', 'error');
+      return;
+    }
+
+    const targetTeacher = teacherUsers.find((u) => String(u.id) === String(newOwnerTeacherId));
+    if (!targetTeacher) {
+      showToast('Akun guru tujuan tidak ditemukan.', 'error');
+      return;
+    }
+
+    setTransferringExamId(transferExamTarget.id);
+    try {
+      // Hanya ubah teacher_id pada tabel exams; butir soal (questions), kunci jawaban,
+      // serta seluruh data jawaban/nilai siswa di tabel submissions & exam_sessions tidak disentuh.
+      const { error: updateExamErr } = await supabase
+        .from('exams')
+        .update({ teacher_id: targetTeacher.id })
+        .eq('id', transferExamTarget.id);
+
+      if (updateExamErr) {
+        showToast(`Gagal mengubah kepemilikan soal: ${updateExamErr.message}`, 'error');
+        return;
+      }
+
+      let recalculatedCount = 0;
+      if (recalculateSubmissionsOnTransfer) {
+        const { data: examSubs, error: fetchSubsErr } = await supabase
+          .from('submissions')
+          .select('id, answers, essay_detail, is_essay_graded, pg_score, essay_score, total_score')
+          .eq('exam_id', transferExamTarget.id);
+
+        if (!fetchSubsErr && Array.isArray(examSubs) && examSubs.length > 0) {
+          let sourceQuestions = Array.isArray(transferExamTarget.questions)
+            ? transferExamTarget.questions
+            : null;
+
+          if (!sourceQuestions) {
+            const { data: fullExam } = await supabase
+              .from('exams')
+              .select('questions')
+              .eq('id', transferExamTarget.id)
+              .single();
+            if (Array.isArray(fullExam?.questions)) {
+              sourceQuestions = fullExam.questions;
+            }
+          }
+
+          if (sourceQuestions && sourceQuestions.length > 0) {
+            const normalizedQ = normalizeQuestionsScale100(sourceQuestions);
+            const hasEssayQ = normalizedQ.some((q) => q.type === 'ESAI');
+            const updates = [];
+
+            for (const sub of examSubs) {
+              const hasDetail = sub.essay_detail && Object.keys(sub.essay_detail).length > 0;
+              const effectiveGraded = !hasEssayQ
+                ? true
+                : Boolean(sub.is_essay_graded) || Boolean(hasDetail);
+
+              const calc = calculateExamScores(
+                normalizedQ,
+                sub.answers || {},
+                sub.essay_detail || {},
+                effectiveGraded
+              );
+
+              if (
+                Number(sub.pg_score) !== Number(calc.pgScore) ||
+                Number(sub.essay_score) !== Number(calc.essayScore) ||
+                Number(sub.total_score) !== Number(calc.totalScore) ||
+                Boolean(sub.is_essay_graded) !== effectiveGraded
+              ) {
+                recalculatedCount += 1;
+                updates.push(
+                  supabase
+                    .from('submissions')
+                    .update({
+                      pg_score: calc.pgScore,
+                      essay_score: calc.essayScore,
+                      total_score: calc.totalScore,
+                      is_essay_graded: effectiveGraded,
+                    })
+                    .eq('id', sub.id)
+                );
+              }
+            }
+
+            if (updates.length > 0) {
+              await Promise.all(updates);
+            }
+          }
+        }
+      }
+
+      showToast(
+        `Kepemilikan "${transferExamTarget.title}" dialihkan ke ${targetTeacher.name}. Soal & jawaban tetap utuh` +
+          (recalculateSubmissionsOnTransfer
+            ? ` (${recalculatedCount} nilai diperbarui).`
+            : '.')
+      );
+
+      setTransferringExamId(null);
+      closeTransferExamModal();
+      if (refreshData) await refreshData();
+    } catch (err) {
+      showToast(`Terjadi kesalahan saat mengalihkan kepemilikan: ${err.message}`, 'error');
+    } finally {
+      setTransferringExamId(null);
+    }
   };
 
   // ==================== TOKEN & PAKET SOAL (WAJIB PILIH TANGGAL ATAU KELAS) ====================
@@ -2454,13 +2602,11 @@ export default function AdminDashboard({
                             className="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
                           >
                             <option value="">-- Pilih Pengawas --</option>
-                            {users
-                              .filter((u) => u.role === 'guru')
-                              .map((g) => (
-                                <option key={g.id} value={g.name}>
-                                  {g.name}
-                                </option>
-                              ))}
+                            {teacherUsers.map((g) => (
+                              <option key={g.id} value={g.name}>
+                                {g.name}
+                              </option>
+                            ))}
                           </select>
                         </div>
 
@@ -2686,7 +2832,7 @@ export default function AdminDashboard({
               <div>
                 <h2 className="font-bold text-slate-800 text-sm">Daftar Paket Soal & Token Ujian</h2>
                 <p className="text-xs text-slate-500">
-                  Pilih tanggal pelaksanaan ujian atau kelas terlebih dahulu untuk menampilkan daftar paket soal dan token.
+                  Pilih tanggal pelaksanaan ujian atau kelas terlebih dahulu untuk menampilkan daftar paket soal, pemilik guru, dan token.
                 </p>
               </div>
               {isTokenFilterSelected && (
@@ -2804,7 +2950,7 @@ export default function AdminDashboard({
                       <th className="px-4 py-3 w-12 text-center">No</th>
                       <th className="px-4 py-3">Mata Pelajaran & Paket Ujian</th>
                       <th className="px-4 py-3">Kelas</th>
-                      <th className="px-4 py-3">Guru Pembuat</th>
+                      <th className="px-4 py-3">Pemilik (Guru)</th>
                       <th className="px-4 py-3">Waktu Diujikan</th>
                       <th className="px-4 py-3">Durasi / Soal</th>
                       <th className="px-4 py-3 text-center">Token Ujian</th>
@@ -2813,7 +2959,7 @@ export default function AdminDashboard({
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {filteredTokenExams.map((ex, idx) => {
-                      const teacher = users.find((u) => u.id === ex.teacher_id);
+                      const teacher = users.find((u) => String(u.id) === String(ex.teacher_id));
                       return (
                         <tr key={ex.id} className="hover:bg-slate-50">
                           <td className="px-4 py-3 text-center text-xs font-bold text-slate-500">{idx + 1}</td>
@@ -2826,7 +2972,9 @@ export default function AdminDashboard({
                               {ex.target_class}
                             </span>
                           </td>
-                          <td className="px-4 py-3 text-xs text-slate-700">{teacher?.name || '-'}</td>
+                          <td className="px-4 py-3 text-xs text-slate-700 font-semibold">
+                            {teacher?.name || <span className="text-rose-600 italic">Belum terhubung</span>}
+                          </td>
                           <td className="px-4 py-3 text-xs">
                             {ex.scheduleMatch ? (
                               <div>
@@ -2848,12 +2996,21 @@ export default function AdminDashboard({
                             </span>
                           </td>
                           <td className="px-4 py-3 text-right">
-                            <div className="inline-flex items-center gap-1">
+                            <div className="inline-flex items-center gap-1 flex-wrap justify-end">
+                              <button
+                                type="button"
+                                onClick={() => openTransferExamModal(ex)}
+                                title="Ubah Kepemilikan Soal ke Akun Guru Lain (Soal & Jawaban Tetap Aman)"
+                                className="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-600 text-indigo-700 hover:text-white rounded-lg text-xs font-bold inline-flex items-center gap-1 transition"
+                              >
+                                <ArrowRightLeft className="w-3.5 h-3.5" />
+                                <span>Ubah Guru</span>
+                              </button>
                               <button
                                 type="button"
                                 onClick={() => setCloningExam(ex)}
                                 title="Duplikat Paket Ujian"
-                                className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white rounded-lg text-xs font-bold inline-flex items-center gap-1"
+                                className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white rounded-lg text-xs font-bold inline-flex items-center gap-1 transition"
                               >
                                 <Copy className="w-3.5 h-3.5" />
                                 <span>Duplikat</span>
@@ -2863,7 +3020,7 @@ export default function AdminDashboard({
                                 disabled={deletingExamId === ex.id}
                                 onClick={() => handleDeleteExam(ex)}
                                 title="Hapus Paket Ujian"
-                                className="p-1.5 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white rounded-lg disabled:opacity-50"
+                                className="p-1.5 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white rounded-lg disabled:opacity-50 transition"
                               >
                                 {deletingExamId === ex.id ? (
                                   <RefreshCw className="w-4 h-4 animate-spin" />
@@ -3133,6 +3290,111 @@ export default function AdminDashboard({
           defaultProctorName="Panitia Ujian"
           showToast={showToast}
         />
+      )}
+
+      {/* MODAL UBAH KEPEMILIKAN PAKET SOAL KE AKUN GURU LAIN */}
+      {transferExamTarget && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-white w-full max-w-lg rounded-3xl border border-slate-200 shadow-2xl overflow-hidden">
+            <div className="px-6 py-4 bg-indigo-600 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <ArrowRightLeft className="w-5 h-5" />
+                <h3 className="font-bold text-sm sm:text-base">Ubah Kepemilikan Paket Soal</h3>
+              </div>
+              <button
+                type="button"
+                disabled={Boolean(transferringExamId)}
+                onClick={closeTransferExamModal}
+                className="text-white/80 hover:text-white text-xs font-bold px-2 py-1 rounded-lg"
+              >
+                Tutup
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmTransferExamOwner} className="p-6 space-y-4">
+              <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 text-xs space-y-1">
+                <p className="text-[11px] font-bold uppercase text-indigo-600">
+                  {transferExamTarget.subject || 'Mata Pelajaran'} • Kelas {transferExamTarget.target_class || '-'}
+                </p>
+                <p className="font-extrabold text-slate-800 text-sm">{transferExamTarget.title}</p>
+                <p className="text-slate-600">
+                  Pemilik saat ini:{' '}
+                  <b>
+                    {users.find((u) => String(u.id) === String(transferExamTarget.teacher_id))?.name ||
+                      'Belum terhubung'}
+                  </b>{' '}
+                  • Jumlah soal: <b>{transferExamTarget.questions?.length || 0}</b>
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  Pilih Akun Guru Pemilik Baru
+                </label>
+                <select
+                  required
+                  value={newOwnerTeacherId}
+                  onChange={(e) => setNewOwnerTeacherId(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white font-semibold"
+                >
+                  <option value="">-- Pilih Guru Tujuan --</option>
+                  {teacherUsers.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.name} ({g.username})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="bg-amber-50/80 border border-amber-200 rounded-2xl p-3.5 space-y-2.5 text-xs text-slate-700">
+                <label className="flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={keepQuestionsAndAnswersIntact}
+                    onChange={(e) => setKeepQuestionsAndAnswersIntact(e.target.checked)}
+                    className="mt-0.5 rounded border-slate-300 text-indigo-600"
+                  />
+                  <span>
+                    <b>Pertahankan butir soal, kunci jawaban, & jawaban siswa yang sudah masuk</b> (hanya memperbarui relasi kepemilikan paket soal di database tanpa menghapus atau mengacak ulang soal/jawaban).
+                  </span>
+                </label>
+
+                <label className="flex items-start gap-2.5 cursor-pointer pt-1 border-t border-amber-200/70">
+                  <input
+                    type="checkbox"
+                    checked={recalculateSubmissionsOnTransfer}
+                    onChange={(e) => setRecalculateSubmissionsOnTransfer(e.target.checked)}
+                    className="mt-0.5 rounded border-slate-300 text-indigo-600"
+                  />
+                  <span>
+                    <b>Sinkronkan ulang skor nilai siswa yang sudah masuk</b> berdasarkan soal & kunci jawaban yang tersimpan (opsional; biarkan nonaktif jika nilai siswa sudah sesuai dan ingin menghemat query database).
+                  </span>
+                </label>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={Boolean(transferringExamId)}
+                  onClick={closeTransferExamModal}
+                  className="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-bold"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={Boolean(transferringExamId) || !newOwnerTeacherId}
+                  className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 text-white text-xs font-bold inline-flex items-center gap-2 shadow-sm"
+                >
+                  {transferringExamId && <RefreshCw className="w-4 h-4 animate-spin" />}
+                  <span>
+                    {transferringExamId ? 'Mengalihkan Kepemilikan...' : 'Simpan Kepemilikan Baru'}
+                  </span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
 
       {/* MODAL CETAK KARTU UJIAN */}

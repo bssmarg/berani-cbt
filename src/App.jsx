@@ -431,7 +431,7 @@ export default function App() {
                   }`}
                 >
                   <Smartphone className="w-3.5 h-3.5" />
-                  <span>Mobile</span>
+                  title="Tampilan Mobile"
                 </button>
                 <button
                   type="button"
@@ -443,7 +443,7 @@ export default function App() {
                   }`}
                 >
                   <Monitor className="w-3.5 h-3.5" />
-                  <span>Desktop</span>
+                  title="Tampilan Desktop"
                 </button>
               </div>
             )}

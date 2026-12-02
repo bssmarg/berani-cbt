@@ -14,6 +14,8 @@ export default function LiveMonitoringPanel({
   currentUser,
   refreshData,
   showToast,
+  allowFinishDisconnected = false,
+  computePgEssay6040,
 }) {
   const [selectedExamId, setSelectedExamId] = useState('__NONE__');
   const [statusFilter, setStatusFilter] = useState('ALL'); // ALL | WORKING | ISSUE | FINISHED
@@ -23,6 +25,7 @@ export default function LiveMonitoringPanel({
   const [updatingTimeId, setUpdatingTimeId] = useState(null);
   const [togglingRetakeId, setTogglingRetakeId] = useState(null);
   const [deletingSubId, setDeletingSubId] = useState(null);
+  const [finishingStudentId, setFinishingStudentId] = useState(null);
 
   const activeExam =
     selectedExamId && selectedExamId !== '__NONE__'
@@ -39,7 +42,7 @@ export default function LiveMonitoringPanel({
       const { data, error } = await supabase
         .from('exam_sessions')
         .select(
-          'id, exam_id, student_id, student_name, class_name, answered_count, total_questions, remaining_seconds, extra_minutes, status, last_active, started_at'
+          'id, exam_id, student_id, student_name, class_name, answers, answered_count, total_questions, remaining_seconds, extra_minutes, status, last_active, started_at'
         )
         .eq('exam_id', selectedExamId);
 
@@ -243,6 +246,119 @@ export default function LiveMonitoringPanel({
       }
     } finally {
       setDeletingSubId(null);
+    }
+  };
+
+
+  // ==================== SELESAIKAN SESI TERPUTUS OLEH ADMIN (PG DULU -> 60% PG + 40% ESAI) ====================
+  const handleAdminFinishDisconnected = async (stu, sess) => {
+    if (!activeExam || !stu || finishingStudentId) return;
+
+    const hasSavedAnswers =
+      sess &&
+      sess.answers &&
+      typeof sess.answers === 'object' &&
+      Object.keys(sess.answers).length > 0;
+
+    const confirmMsg = hasSavedAnswers
+      ? `Tandai ujian "${stu.name}" sebagai SELESAI berdasarkan jawaban auto-save yang tersimpan?\n\nNilai PG (skala 0–100) akan langsung dihitung terlebih dahulu, lalu akumulasi 60% PG + 40% Esai (status "Nilai Sementara" bila ada soal esai yang belum dikoreksi guru).`
+      : `Siswa "${stu.name}" terputus koneksi dan belum memiliki jawaban tersimpan.\n\nTandai status sebagai SELESAI dengan nilai awal 0?`;
+
+    if (!window.confirm(confirmMsg)) return;
+
+    setFinishingStudentId(stu.id);
+    try {
+      let examQuestions = Array.isArray(activeExam.questions) ? activeExam.questions : null;
+      if (!examQuestions) {
+        const { data: fullExam } = await supabase
+          .from('exams')
+          .select('questions')
+          .eq('id', activeExam.id)
+          .single();
+        examQuestions = Array.isArray(fullExam?.questions) ? fullExam.questions : [];
+      }
+
+      const savedAnswers = hasSavedAnswers ? sess.answers : {};
+      const hasEssayQuestions = examQuestions.some((q) => q.type === 'ESAI');
+
+      let pgScore = 0;
+      let essayScore = 0;
+      let totalScore = 0;
+      let isEssayGraded = !hasEssayQuestions;
+
+      if (typeof computePgEssay6040 === 'function') {
+        const calc = computePgEssay6040(examQuestions, savedAnswers, {}, false);
+        pgScore = calc.pgScore;
+        essayScore = calc.essayScore;
+        totalScore = calc.finalScore;
+        isEssayGraded = !calc.hasPendingEssay;
+      } else {
+        const pgQuestions = examQuestions.filter((q) => q.type !== 'ESAI');
+        let pgCorrect = 0;
+        pgQuestions.forEach((q) => {
+          const ans = savedAnswers?.[q.id];
+          if (ans !== undefined && ans !== null && String(ans).trim() !== '' && String(ans) === String(q.correct_answer)) {
+            pgCorrect += 1;
+          }
+        });
+        pgScore = pgQuestions.length > 0 ? Number(((pgCorrect / pgQuestions.length) * 100).toFixed(2)) : 100;
+        essayScore = hasEssayQuestions ? 0 : 100;
+        totalScore = Number((0.6 * pgScore + 0.4 * essayScore).toFixed(2));
+      }
+
+      const existingSub = examSubmissions.find((s) => String(s.student_id) === String(stu.id));
+      const submissionPayload = {
+        exam_id: activeExam.id,
+        student_id: stu.id,
+        answers: savedAnswers,
+        pg_score: pgScore,
+        essay_score: essayScore,
+        total_score: totalScore,
+        is_essay_graded: isEssayGraded,
+        status: 'completed',
+        allow_retake: false,
+        submitted_at: new Date().toISOString(),
+      };
+
+      if (existingSub) {
+        const { error: updErr } = await supabase
+          .from('submissions')
+          .update(submissionPayload)
+          .eq('id', existingSub.id);
+        if (updErr) {
+          showToast(`Gagal menyimpan nilai ke rekap: ${updErr.message}`, 'error');
+          return;
+        }
+      } else {
+        const { error: insErr } = await supabase
+          .from('submissions')
+          .insert([submissionPayload]);
+        if (insErr) {
+          showToast(`Gagal memasukkan nilai ke rekap: ${insErr.message}`, 'error');
+          return;
+        }
+      }
+
+      if (sess?.id) {
+        await supabase
+          .from('exam_sessions')
+          .update({
+            status: 'completed',
+            remaining_seconds: 0,
+            last_active: new Date().toISOString(),
+          })
+          .eq('id', sess.id);
+      }
+
+      showToast(
+        `Status ${stu.name} ditandai SELESAI! PG: ${pgScore} | Nilai Sementara/Akhir: ${totalScore}`
+      );
+      await fetchSessions();
+      if (refreshData) await refreshData();
+    } catch (err) {
+      showToast(`Gagal menyelesaikan sesi siswa: ${err.message}`, 'error');
+    } finally {
+      setFinishingStudentId(null);
     }
   };
 
@@ -537,6 +653,10 @@ export default function LiveMonitoringPanel({
                   const totalQ = activeExam?.questions?.length || sess?.total_questions || 0;
                   const answeredQ = sess?.answered_count || 0;
                   const pct = totalQ > 0 ? Math.min(100, Math.round((answeredQ / totalQ) * 100)) : 0;
+                  const diffSecNow = sess
+                    ? Math.max(0, Math.round((Date.now() - new Date(sess.last_active || 0).getTime()) / 1000))
+                    : 0;
+                  const isDisconnected = Boolean(!sub && sess && diffSecNow > 110);
 
                   let liveBadge = (
                     <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600">
@@ -701,6 +821,22 @@ export default function LiveMonitoringPanel({
                             >
                               +10m
                             </button>
+                            {allowFinishDisconnected && isDisconnected && (
+                              <button
+                                type="button"
+                                disabled={finishingStudentId === stu.id}
+                                onClick={() => handleAdminFinishDisconnected(stu, sess)}
+                                className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-400 text-white rounded-lg text-[11px] font-bold inline-flex items-center gap-1 shadow-xs transition"
+                                title="Selesaikan ujian siswa yang terputus koneksi & hitung nilai"
+                              >
+                                {finishingStudentId === stu.id ? (
+                                  <RefreshCw className="w-3 h-3 animate-spin" />
+                                ) : (
+                                  <CheckCircle2 className="w-3 h-3" />
+                                )}
+                                <span>{finishingStudentId === stu.id ? 'Memproses...' : 'Selesai'}</span>
+                              </button>
+                            )}
                             {sess && (
                               <button
                                 type="button"

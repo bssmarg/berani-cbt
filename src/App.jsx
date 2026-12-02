@@ -203,6 +203,33 @@ export default function App() {
       if (error || !data) {
         showToast('Username atau Password salah!', 'error');
       } else {
+        const nowIso = new Date().toISOString();
+
+        // Catat riwayat login ke tabel login_logs
+        const { error: logError } = await supabase
+          .from('login_logs')
+          .insert([
+            {
+              user_id: data.id,
+              role: data.role,
+              logged_in_at: nowIso,
+            },
+          ]);
+
+        if (logError) {
+          console.error('Gagal insert login_logs:', logError.message);
+        }
+
+        // Perbarui waktu login terakhir pada tabel users (jika kolom last_login_at tersedia)
+        const { error: updateUserError } = await supabase
+          .from('users')
+          .update({ last_login_at: nowIso })
+          .eq('id', data.id);
+
+        if (updateUserError) {
+          console.error('Gagal update last_login_at pada users:', updateUserError.message);
+        }
+
         setImpersonatorAdmin(null);
         sessionStorage.removeItem('ujianguard_impersonator_admin');
         sessionStorage.removeItem('ujianguard_impersonated_user');

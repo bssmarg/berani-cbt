@@ -4,7 +4,7 @@ import {
   Users, Calendar, KeyRound, Award, FileText, Activity,
   UserPlus, FileSpreadsheet, Download, Upload, Camera, Trash2,
   Printer, RefreshCw, Copy, CreditCard, Edit3, Settings, Plus, UserCheck,
-  BookOpen, AlertTriangle, TrendingUp, ArrowRightLeft
+  BookOpen, AlertTriangle, TrendingUp, ArrowRightLeft, History
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { compressPhotoFile } from '../../utils/mediaUpload';
@@ -212,11 +212,19 @@ export default function AdminDashboard({
     live: null,
     grades: null,
     berita_acara: null,
+    login_history: null,
   });
 
   // Main dropdown states for tabs that didn't have one yet (Live Monitoring & Berita Acara)
   const [liveExamFilter, setLiveExamFilter] = useState('');
   const [beritaDateFilter, setBeritaDateFilter] = useState('');
+
+  // Riwayat Login Sistem (ringan & hemat database: hanya di-fetch saat tab 'login_history' aktif)
+  const [loginRoleFilter, setLoginRoleFilter] = useState('');
+  const [loginSearch, setLoginSearch] = useState('');
+  const [loginHistoryRows, setLoginHistoryRows] = useState([]);
+  const [loadingLoginHistory, setLoadingLoginHistory] = useState(false);
+  const [loginHistoryUnavailable, setLoginHistoryUnavailable] = useState(false);
 
   // State Lihat Nilai Seluruh Mapel (WAJIB pilih kelas terlebih dahulu: '')
   const [gradeClassFilter, setGradeClassFilter] = useState('');
@@ -269,6 +277,83 @@ export default function AdminDashboard({
   useEffect(() => {
     loadAdminClassSubmissions();
   }, [loadAdminClassSubmissions]);
+
+  const loadLoginHistory = React.useCallback(async () => {
+    if (tab !== 'login_history') return;
+    setLoadingLoginHistory(true);
+    try {
+      const { data, error } = await supabase
+        .from('login_logs')
+        .select('id, user_id, username, role, logged_in_at')
+        .order('logged_in_at', { ascending: false })
+        .limit(200);
+
+      if (error) {
+        setLoginHistoryUnavailable(true);
+        const fallbackRows = (users || [])
+          .filter((u) => Boolean(u.last_login_at))
+          .map((u) => ({
+            id: `last_${u.id}`,
+            user_id: u.id,
+            username: u.username || '-',
+            role: u.role || 'siswa',
+            logged_in_at: u.last_login_at,
+          }))
+          .sort((a, b) => new Date(b.logged_in_at) - new Date(a.logged_in_at))
+          .slice(0, 200);
+        setLoginHistoryRows(fallbackRows);
+      } else {
+        setLoginHistoryUnavailable(false);
+        setLoginHistoryRows(data || []);
+      }
+    } finally {
+      setLoadingLoginHistory(false);
+    }
+  }, [tab, users]);
+
+  useEffect(() => {
+    loadLoginHistory();
+  }, [loadLoginHistory]);
+
+  const isLoginRoleFilterSelected = Boolean(loginRoleFilter);
+
+  const filteredLoginHistory = useMemo(() => {
+    if (!isLoginRoleFilterSelected) return [];
+    const userMap = new Map((users || []).map((u) => [String(u.id), u]));
+    const q = loginSearch.trim().toLowerCase();
+
+    return loginHistoryRows
+      .map((row) => {
+        const matchedUser =
+          userMap.get(String(row.user_id)) ||
+          (users || []).find(
+            (u) => String(u.username || '').toLowerCase() === String(row.username || '').toLowerCase()
+          );
+        const effectiveRole = row.role || matchedUser?.role || 'siswa';
+        return {
+          ...row,
+          effectiveRole,
+          userName: matchedUser?.name || row.username || '-',
+          className: matchedUser?.class_name || '-',
+        };
+      })
+      .filter((item) => {
+        if (loginRoleFilter !== 'ALL' && item.effectiveRole !== loginRoleFilter) return false;
+        if (!q) return true;
+        return (
+          String(item.userName || '').toLowerCase().includes(q) ||
+          String(item.username || '').toLowerCase().includes(q) ||
+          String(item.className || '').toLowerCase().includes(q)
+        );
+      });
+  }, [isLoginRoleFilterSelected, loginHistoryRows, users, loginRoleFilter, loginSearch]);
+
+  useEffect(() => {
+    setTabCounts((prev) => {
+      const nextVal = isLoginRoleFilterSelected ? filteredLoginHistory.length : null;
+      return prev.login_history === nextVal ? prev : { ...prev, login_history: nextVal };
+    });
+  }, [isLoginRoleFilterSelected, filteredLoginHistory.length]);
 
   const handleRecalculateClassGrades = async () => {
     if (!isGradeClassSelected || recalculatingGrades) return;
@@ -1928,6 +2013,12 @@ export default function AdminDashboard({
           icon={<FileText className="w-4 h-4" />}
           label={tabCounts.berita_acara === null ? 'Berita Acara & Absensi' : `Berita Acara & Absensi (${tabCounts.berita_acara})`}
         />
+        <TabButton
+          active={tab === 'login_history'}
+          onClick={() => setTab('login_history')}
+          icon={<History className="w-4 h-4" />}
+          label={tabCounts.login_history === null ? 'Riwayat Login' : `Riwayat Login (${tabCounts.login_history})`}
+        />
       </div>
 
       {/* TAB 1: KELOLA AKUN (WAJIB PILIH ROLE / KELAS TERLEBIH DAHULU) */}
@@ -3170,45 +3261,18 @@ export default function AdminDashboard({
 
       {/* TAB 4: LIVE MONITORING & IZIN ULANG UJIAN (GABUNGAN) */}
       {tab === 'live' && (
-        <div className="space-y-4">
-          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h2 className="font-bold text-slate-800 text-sm">Filter Konteks Live Monitoring & Izin Ulang</h2>
-              <p className="text-xs text-slate-500">
-                Pilih paket ujian terlebih dahulu untuk mengaktifkan hitungan data pada banner tab.
-              </p>
-            </div>
-            <select
-              value={liveExamFilter}
-              onChange={(e) => setLiveExamFilter(e.target.value)}
-              className={`sm:w-80 px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-bold outline-none transition ${
-                !liveExamFilter
-                  ? 'bg-amber-50/80 border-amber-400 ring-2 ring-amber-200 text-slate-800'
-                  : 'border-slate-300 text-slate-700 bg-white'
-              }`}
-            >
-              <option value="">-- Pilih Paket Ujian Terlebih Dahulu --</option>
-              {exams.map((ex) => (
-                <option key={ex.id} value={ex.id}>
-                  {ex.subject ? `${ex.subject} - ` : ''}{ex.title} ({ex.target_class || '-'})
-                </option>
-              ))}
-              {exams.length > 0 && <option value="ALL">Semua Paket Ujian</option>}
-            </select>
-          </div>
-          <LiveMonitoringPanel
-            exams={exams}
-            schedules={schedules}
-            users={users}
-            submissions={submissions}
-            currentUser={currentUser}
-            refreshData={refreshData}
-            showToast={showToast}
-            allowFinishDisconnected={true}
-            scoreFormulaMode="60_40_pg_first"
-            computePgEssay6040={computePgEssay6040}
-          />
-        </div>
+        <LiveMonitoringPanel
+          exams={exams}
+          schedules={schedules}
+          users={users}
+          submissions={submissions}
+          currentUser={currentUser}
+          refreshData={refreshData}
+          showToast={showToast}
+          allowFinishDisconnected={true}
+          scoreFormulaMode="60_40_pg_first"
+          computePgEssay6040={computePgEssay6040}
+        />
       )}
 
       {/* TAB 5: LIHAT NILAI SELURUH MAPEL, GRAFIK ANALISIS & PRINT PDF */}
@@ -3428,40 +3492,157 @@ export default function AdminDashboard({
 
       {/* TAB 6: BERITA ACARA */}
       {tab === 'berita_acara' && (
+        <BeritaAcaraAttendancePanel
+          exams={exams}
+          users={users}
+          submissions={submissions}
+          schedules={schedules}
+          defaultProctorName="Panitia Ujian"
+          showToast={showToast}
+        />
+      )}
+
+      {/* TAB 7: RIWAYAT LOGIN SISTEM (BY ROLE) */}
+      {tab === 'login_history' && (
         <div className="space-y-4">
-          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h2 className="font-bold text-slate-800 text-sm">Filter Tanggal Berita Acara & Absensi</h2>
-              <p className="text-xs text-slate-500">
-                Pilih tanggal jadwal ujian terlebih dahulu untuk mengaktifkan hitungan data pada banner tab.
+          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-bold text-slate-800 text-sm">Riwayat Login Masuk Sistem</h2>
+                <p className="text-xs text-slate-500">
+                  Catatan waktu masuk akun ke sistem (khusus riwayat login, bukan riwayat aksi). Pilih role terlebih dahulu.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={loadingLoginHistory}
+                onClick={loadLoginHistory}
+                className="px-3.5 py-2 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loadingLoginHistory ? 'animate-spin' : ''}`} />
+                <span>{loadingLoginHistory ? 'Memuat...' : 'Muat Ulang'}</span>
+              </button>
+            </div>
+
+            {loginHistoryUnavailable && (
+              <div className="px-3.5 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                Tabel <code>login_logs</code> belum tersedia — menampilkan waktu login terakhir (<code>last_login_at</code>) dari data pengguna.
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <select
+                value={loginRoleFilter}
+                onChange={(e) => setLoginRoleFilter(e.target.value)}
+                className={`px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-bold outline-none transition ${
+                  !isLoginRoleFilterSelected
+                    ? 'bg-amber-50/80 border-amber-400 ring-2 ring-amber-200 text-slate-800'
+                    : 'border-slate-300 text-slate-700 bg-white'
+                }`}
+              >
+                <option value="">-- Pilih Role Terlebih Dahulu --</option>
+                <option value="siswa">Siswa</option>
+                <option value="guru">Guru</option>
+                <option value="kepsek">Kepala Sekolah</option>
+                <option value="admin">Admin</option>
+                <option value="ALL">Semua Role</option>
+              </select>
+
+              {isLoginRoleFilterSelected && (
+                <input
+                  type="text"
+                  value={loginSearch}
+                  onChange={(e) => setLoginSearch(e.target.value)}
+                  placeholder="Cari nama / username / kelas..."
+                  className="px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm w-full sm:w-64"
+                />
+              )}
+            </div>
+          </div>
+
+          {!isLoginRoleFilterSelected ? (
+            <div className="bg-white p-12 rounded-2xl border border-dashed border-slate-300 text-center space-y-2">
+              <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center mx-auto">
+                <History className="w-6 h-6" />
+              </div>
+              <h3 className="font-bold text-slate-800 text-sm sm:text-base">
+                Silakan Pilih Role Terlebih Dahulu
+              </h3>
+              <p className="text-xs text-slate-500 max-w-md mx-auto">
+                Pilih role pada dropdown di atas (<strong>Siswa</strong>, <strong>Guru</strong>, <strong>Kepala Sekolah</strong>, atau <strong>Admin</strong>) untuk melihat riwayat masuk sistem.
               </p>
             </div>
-            <select
-              value={beritaDateFilter}
-              onChange={(e) => setBeritaDateFilter(e.target.value)}
-              className={`sm:w-80 px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-bold outline-none transition ${
-                !beritaDateFilter
-                  ? 'bg-amber-50/80 border-amber-400 ring-2 ring-amber-200 text-slate-800'
-                  : 'border-slate-300 text-slate-700 bg-white'
-              }`}
-            >
-              <option value="">-- Pilih Tanggal Ujian Terlebih Dahulu --</option>
-              {availableScheduleDates.map((dt) => (
-                <option key={dt} value={dt}>
-                  {formatIndoDate(dt)}
-                </option>
-              ))}
-              {availableScheduleDates.length > 0 && <option value="ALL">Semua Tanggal</option>}
-            </select>
-          </div>
-          <BeritaAcaraAttendancePanel
-            exams={exams}
-            users={users}
-            submissions={submissions}
-            schedules={schedules}
-            defaultProctorName="Panitia Ujian"
-            showToast={showToast}
-          />
+          ) : loadingLoginHistory ? (
+            <div className="bg-white p-10 rounded-2xl border border-slate-200 text-center space-y-2">
+              <RefreshCw className="w-6 h-6 animate-spin text-indigo-600 mx-auto" />
+              <p className="text-xs font-bold text-slate-600">Memuat riwayat login...</p>
+            </div>
+          ) : (
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-slate-50 text-slate-600 text-xs uppercase">
+                    <tr>
+                      <th className="px-4 py-3 w-12 text-center">No</th>
+                      <th className="px-4 py-3">Pengguna</th>
+                      <th className="px-4 py-3">Username</th>
+                      <th className="px-4 py-3">Role</th>
+                      <th className="px-4 py-3">Kelas</th>
+                      <th className="px-4 py-3">Waktu Login</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredLoginHistory.map((item, idx) => {
+                      const dt = item.logged_in_at ? new Date(item.logged_in_at) : null;
+                      const formattedTime =
+                        dt && !Number.isNaN(dt.getTime())
+                          ? dt.toLocaleString('id-ID', {
+                              day: '2-digit',
+                              month: 'short',
+                              year: 'numeric',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                              second: '2-digit',
+                            })
+                          : '-';
+
+                      return (
+                        <tr key={item.id || idx} className="hover:bg-slate-50">
+                          <td className="px-4 py-3 text-center text-xs font-bold text-slate-400">{idx + 1}</td>
+                          <td className="px-4 py-3 font-bold text-slate-800">{item.userName}</td>
+                          <td className="px-4 py-3 font-mono text-xs text-slate-600">{item.username || '-'}</td>
+                          <td className="px-4 py-3">
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase ${
+                                item.effectiveRole === 'admin'
+                                  ? 'bg-rose-100 text-rose-700'
+                                  : item.effectiveRole === 'kepsek'
+                                  ? 'bg-purple-100 text-purple-700'
+                                  : item.effectiveRole === 'guru'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-indigo-100 text-indigo-700'
+                              }`}
+                            >
+                              {item.effectiveRole === 'kepsek' ? 'Kepala Sekolah' : item.effectiveRole}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-xs font-bold text-slate-700">{item.className}</td>
+                          <td className="px-4 py-3 text-xs font-medium text-slate-700">{formattedTime}</td>
+                        </tr>
+                      );
+                    })}
+                    {filteredLoginHistory.length === 0 && (
+                      <tr>
+                        <td colSpan="6" className="text-center py-8 text-slate-400 text-xs">
+                          Belum ada riwayat login untuk role yang dipilih.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

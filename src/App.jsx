@@ -5,6 +5,8 @@ import {
   CheckCircle2,
   Eye,
   ArrowLeftCircle,
+  Smartphone,
+  Monitor,
 } from 'lucide-react';
 import { supabase } from './lib/supabase';
 import LoginPage from './components/auth/LoginPage';
@@ -14,6 +16,8 @@ import StudentDashboard from './components/student/StudentDashboard';
 import StudentExamRoom from './components/student/StudentExamRoom';
 import PrincipalDashboard from './components/kepsek/PrincipalDashboard';
 import Footer from './components/common/Footer';
+
+const VIEW_SUPPORTED_ROLES = new Set(['guru', 'admin', 'kepsek']);
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState(null);
@@ -31,10 +35,68 @@ export default function App() {
   // PIN Pengawas dinamis (opsional jika masih ada yang membuka lewat APK)
   const [proctorPin, setProctorPin] = useState('202602');
 
+  // Deteksi aplikasi terinstal (PWA standalone / APK) & opsi view khusus role guru, admin, kepsek
+  const [isInstalledApp, setIsInstalledApp] = useState(false);
+  const [viewMode, setViewMode] = useState(() => {
+    try {
+      return localStorage.getItem('ujianguard_installed_view_mode') || 'mobile';
+    } catch (e) {
+      return 'mobile';
+    }
+  });
+
   const showToast = (message, type = 'success') => {
     setToast({ message, type });
     setTimeout(() => setToast(null), 4000);
   };
+
+  useEffect(() => {
+    const checkStandalone = () => {
+      const standaloneMedia =
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(display-mode: standalone)').matches;
+      const iosStandalone = Boolean(window.navigator?.standalone);
+      const hasNativeBridge = Boolean(window.UjianGuardBridge);
+      setIsInstalledApp(Boolean(standaloneMedia || iosStandalone || hasNativeBridge));
+    };
+
+    checkStandalone();
+    const mediaQuery =
+      typeof window.matchMedia === 'function'
+        ? window.matchMedia('(display-mode: standalone)')
+        : null;
+
+    if (mediaQuery?.addEventListener) {
+      mediaQuery.addEventListener('change', checkStandalone);
+      return () => mediaQuery.removeEventListener('change', checkStandalone);
+    }
+  }, []);
+
+  const canUseViewSwitcher = Boolean(
+    isInstalledApp && currentUser && VIEW_SUPPORTED_ROLES.has(currentUser.role)
+  );
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('ujianguard_installed_view_mode', viewMode);
+    } catch (e) {}
+
+    let viewportMeta = document.querySelector('meta[name="viewport"]');
+    if (!viewportMeta) {
+      viewportMeta = document.createElement('meta');
+      viewportMeta.name = 'viewport';
+      document.head.appendChild(viewportMeta);
+    }
+
+    if (canUseViewSwitcher && viewMode === 'desktop') {
+      viewportMeta.setAttribute(
+        'content',
+        'width=1280, initial-scale=0.4, maximum-scale=2.0, user-scalable=yes'
+      );
+    } else {
+      viewportMeta.setAttribute('content', 'width=device-width, initial-scale=1.0');
+    }
+  }, [canUseViewSwitcher, viewMode]);
 
   useEffect(() => {
     const savedAdmin = sessionStorage.getItem('ujianguard_impersonator_admin');
@@ -205,7 +267,6 @@ export default function App() {
       } else {
         const nowIso = new Date().toISOString();
 
-        // Catat riwayat login ke tabel login_logs
         const { error: logError } = await supabase
           .from('login_logs')
           .insert([
@@ -220,7 +281,6 @@ export default function App() {
           console.error('Gagal insert login_logs:', logError.message);
         }
 
-        // Perbarui waktu login terakhir pada tabel users (jika kolom last_login_at tersedia)
         const { error: updateUserError } = await supabase
           .from('users')
           .update({ last_login_at: nowIso })
@@ -344,18 +404,50 @@ export default function App() {
       )}
 
       <header className={`bg-indigo-950 text-white shadow-md sticky ${impersonatorAdmin ? 'top-[44px]' : 'top-0'} z-30`}>
-        <div className="max-w-6xl mx-auto px-4 py-3.5 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <img src="/logo.png" alt="Logo" className="w-9 h-9 object-contain" />
-            <div>
-              <h1 className="font-bold text-base sm:text-lg leading-tight">Ujian Online MTs Subanul Yaum</h1>
+        <div className="max-w-6xl mx-auto px-4 py-3.5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <img src="/logo.png" alt="Logo" className="w-9 h-9 object-contain shrink-0" />
+            <div className="min-w-0">
+              <h1 className="font-bold text-base sm:text-lg leading-tight truncate">Ujian Online MTs Subanul Yaum</h1>
               <p className="text-[11px] text-indigo-300 uppercase tracking-wider font-semibold">
                 {getRoleLabel(currentUser.role)}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            {canUseViewSwitcher && (
+              <div
+                className="flex items-center bg-indigo-900/90 border border-indigo-700 rounded-xl p-0.5 text-[11px] font-bold"
+                title="Pilih tampilan untuk aplikasi terinstal (khusus Guru, Admin, dan Kepala Sekolah)"
+              >
+                <button
+                  type="button"
+                  onClick={() => setViewMode('mobile')}
+                  className={`px-2 py-1 rounded-lg inline-flex items-center gap-1 transition ${
+                    viewMode === 'mobile'
+                      ? 'bg-amber-400 text-slate-950'
+                      : 'text-indigo-200 hover:text-white'
+                  }`}
+                >
+                  <Smartphone className="w-3.5 h-3.5" />
+                  <span>Mobile</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('desktop')}
+                  className={`px-2 py-1 rounded-lg inline-flex items-center gap-1 transition ${
+                    viewMode === 'desktop'
+                      ? 'bg-amber-400 text-slate-950'
+                      : 'text-indigo-200 hover:text-white'
+                  }`}
+                >
+                  <Monitor className="w-3.5 h-3.5" />
+                  <span>Desktop</span>
+                </button>
+              </div>
+            )}
+
             <div className="hidden sm:block text-right">
               <p className="text-sm font-semibold">{currentUser.name}</p>
               <p className="text-xs text-indigo-300">

@@ -1,4 +1,228 @@
-prev.map((q) => {
+import React, { useState, useRef } from 'react';
+import {
+  Plus,
+  Trash2,
+  ChevronUp,
+  ChevronDown,
+  CheckCircle2,
+  AlertCircle,
+  Save,
+  ArrowUp,
+  ListChecks,
+} from 'lucide-react';
+
+const QUESTION_TYPES = [
+  { type: 'PG', label: '+ Pilihan Ganda', badge: 'PG', color: 'bg-[#4b42e8] hover:bg-[#3f37d1]' },
+  { type: 'BS', label: '+ Benar / Salah', badge: 'B/S', color: 'bg-[#0277bd] hover:bg-[#0265a1]' },
+  { type: 'MATCH', label: '+ Menjodohkan', badge: 'Jodohkan', color: 'bg-[#0f8a7a] hover:bg-[#0c7366]' },
+  { type: 'ESAI', label: '+ Esai / Uraian', badge: 'Esai', color: 'bg-[#d97706] hover:bg-[#b45309]' },
+];
+
+const OPTIONS_LIST = ['A', 'B', 'C', 'D', 'E'];
+
+function createEmptyQuestion(type = 'PG', index = 0) {
+  const uid = `q_${Date.now()}_${Math.random().toString(36).slice(2, 7)}_${index}`;
+  if (type === 'BS') {
+    return {
+      id: uid,
+      type: 'BS',
+      question_text: '',
+      correct_answer: 'BENAR',
+      points: 1,
+    };
+  }
+  if (type === 'MATCH') {
+    return {
+      id: uid,
+      type: 'MATCH',
+      question_text: '',
+      pairs: [
+        { left: '', right: '' },
+        { left: '', right: '' },
+      ],
+      points: 1,
+    };
+  }
+  if (type === 'ESAI') {
+    return {
+      id: uid,
+      type: 'ESAI',
+      question_text: '',
+      rubric_key: '',
+      points: 1,
+    };
+  }
+  return {
+    id: uid,
+    type: 'PG',
+    question_text: '',
+    options: { A: '', B: '', C: '', D: '' },
+    correct_answer: 'A',
+    points: 1,
+  };
+}
+
+function isQuestionComplete(q) {
+  if (!q || !String(q.question_text || '').trim()) return false;
+  if (q.type === 'PG') {
+    const opts = q.options || {};
+    const key = String(q.correct_answer || '').trim().toUpperCase();
+    return Boolean(key && String(opts[key] || '').trim());
+  }
+  if (q.type === 'BS') {
+    return q.correct_answer === 'BENAR' || q.correct_answer === 'SALAH';
+  }
+  if (q.type === 'MATCH') {
+    const pairs = Array.isArray(q.pairs) ? q.pairs : [];
+    return pairs.some((p) => String(p.left || '').trim() && String(p.right || '').trim());
+  }
+  if (q.type === 'ESAI') {
+    return true;
+  }
+  return false;
+}
+
+function getTypeBadgeStyle(type) {
+  switch (type) {
+    case 'BS':
+      return 'bg-sky-100 text-sky-800 border-sky-200';
+    case 'MATCH':
+      return 'bg-teal-100 text-teal-800 border-teal-200';
+    case 'ESAI':
+      return 'bg-amber-100 text-amber-800 border-amber-200';
+    default:
+      return 'bg-indigo-100 text-indigo-800 border-indigo-200';
+  }
+}
+
+function getTypeLabel(type) {
+  switch (type) {
+    case 'BS':
+      return 'Benar / Salah';
+    case 'MATCH':
+      return 'Menjodohkan';
+    case 'ESAI':
+      return 'Esai / Uraian';
+    default:
+      return 'Pilihan Ganda';
+  }
+}
+
+export default function QuestionEditorPanel({
+  questions = [],
+  onChangeQuestions,
+  onSaveAndPublish,
+  saving = false,
+  saveButtonLabel = 'Simpan & Terbitkan Paket Ujian (Skala 100)',
+  isActiveEditor = true,
+}) {
+  const [expandedId, setExpandedId] = useState(() =>
+    questions.length > 0 ? questions[questions.length - 1].id : null
+  );
+  const cardRefs = useRef({});
+  const topAnchorRef = useRef(null);
+
+  const updateQuestions = (updater) => {
+    if (typeof onChangeQuestions !== 'function') return;
+    const nextList = typeof updater === 'function' ? updater(questions) : updater;
+    onChangeQuestions(nextList);
+  };
+
+  const handleAddQuestion = (type) => {
+    const newQ = createEmptyQuestion(type, questions.length);
+    updateQuestions((prev) => [...prev, newQ]);
+    setExpandedId(newQ.id);
+
+    setTimeout(() => {
+      const el = cardRefs.current[newQ.id];
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 80);
+  };
+
+  const handleJumpToQuestion = (qId) => {
+    setExpandedId(qId);
+    setTimeout(() => {
+      const el = cardRefs.current[qId];
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 50);
+  };
+
+  const handleScrollToTop = () => {
+    if (topAnchorRef.current) {
+      topAnchorRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const handleQuestionFieldChange = (qId, field, value) => {
+    updateQuestions((prev) =>
+      prev.map((q) => (q.id === qId ? { ...q, [field]: value } : q))
+    );
+  };
+
+  const handleOptionTextChange = (qId, optKey, value) => {
+    updateQuestions((prev) =>
+      prev.map((q) => {
+        if (q.id !== qId) return q;
+        return {
+          ...q,
+          options: {
+            ...(q.options || {}),
+            [optKey]: value,
+          },
+        };
+      })
+    );
+  };
+
+  const handleToggleOptionE = (qId) => {
+    updateQuestions((prev) =>
+      prev.map((q) => {
+        if (q.id !== qId) return q;
+        const currentOpts = { ...(q.options || {}) };
+        if (Object.prototype.hasOwnProperty.call(currentOpts, 'E')) {
+          delete currentOpts.E;
+          const nextCorrect = q.correct_answer === 'E' ? 'A' : q.correct_answer;
+          return { ...q, options: currentOpts, correct_answer: nextCorrect };
+        }
+        currentOpts.E = '';
+        return { ...q, options: currentOpts };
+      })
+    );
+  };
+
+  const handlePairChange = (qId, pairIdx, side, value) => {
+    updateQuestions((prev) =>
+      prev.map((q) => {
+        if (q.id !== qId) return q;
+        const nextPairs = (q.pairs || []).map((p, idx) =>
+          idx === pairIdx ? { ...p, [side]: value } : p
+        );
+        return { ...q, pairs: nextPairs };
+      })
+    );
+  };
+
+  const handleAddPair = (qId) => {
+    updateQuestions((prev) =>
+      prev.map((q) => {
+        if (q.id !== qId) return q;
+        return {
+          ...q,
+          pairs: [...(q.pairs || []), { left: '', right: '' }],
+        };
+      })
+    );
+  };
+
+  const handleRemovePair = (qId, pairIdx) => {
+    updateQuestions((prev) =>
+      prev.map((q) => {
         if (q.id !== qId) return q;
         const nextPairs = (q.pairs || []).filter((_, idx) => idx !== pairIdx);
         return {

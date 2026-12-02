@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   WifiOff, ShieldAlert, CheckCircle2, RefreshCw, Cloud,
   Maximize, Clock, CheckSquare, AlertTriangle, Lock
@@ -9,10 +9,56 @@ import StudentQuestionAudioPlayer from '../common/StudentQuestionAudioPlayer';
 import LineMatchingCanvas from './LineMatchingCanvas';
 import MathText from '../common/MathText';
 
+function stringToSeed(str = '') {
+  let hash = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    hash ^= str.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+function createSeededRng(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function buildStudentPGView(question, examId, studentId) {
+  const keys = ['A', 'B', 'C', 'D'];
+  const rng = createSeededRng(stringToSeed(`${examId}:${studentId}:${question.id}`));
+  const pool = [...keys];
+
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+
+  const options = {};
+  const optionImages = {};
+  const displayToRaw = {};
+  const rawToDisplay = {};
+
+  keys.forEach((displayKey, idx) => {
+    const rawKey = pool[idx];
+    options[displayKey] = question.options?.[rawKey] ?? '';
+    optionImages[displayKey] = question.optionImages?.[rawKey] ?? null;
+    displayToRaw[displayKey] = rawKey;
+    rawToDisplay[rawKey] = displayKey;
+  });
+
+  return { options, optionImages, displayToRaw, rawToDisplay };
+}
+
 export default function StudentExamRoom({ exam, student, onFinish, showToast }) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [answers, setAnswers] = useState({});
-  const [timeLeft, setTimeLeft] = useState((exam.duration_minutes || 60) * 60);
+  const [timeLeft, setTimeLeft] = useState((Number(exam.duration_minutes) || 60) * 60);
   const [violations, setViolations] = useState([]);
   const [warningModal, setWarningModal] = useState(null);
   const [finalReport, setFinalReport] = useState(null);
@@ -23,6 +69,22 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
   const [failedSubmitPayload, setFailedSubmitPayload] = useState(null);
   const [audioPlaysMap, setAudioPlaysMap] = useState({});
   const extraMinutesRef = useRef(0);
+
+  const questionList = useMemo(
+    () => (Array.isArray(exam.questions) ? exam.questions : []),
+    [exam.questions]
+  );
+
+  // Acak tampilan opsi PG per siswa secara deterministik (0 query tambahan ke Supabase)
+  const studentPGViews = useMemo(() => {
+    const map = {};
+    questionList.forEach((q) => {
+      if (q.type === 'PG') {
+        map[q.id] = buildStudentPGView(q, exam.id, student.id);
+      }
+    });
+    return map;
+  }, [questionList, exam.id, student.id]);
 
   const [shuffledMatchingOptions] = useState(() => {
     const map = {};
@@ -42,8 +104,10 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
   const isFinishedRef = useRef(false);
   const violationsRef = useRef([]);
   const answersRef = useRef({});
-  const timeLeftRef = useRef((exam.duration_minutes || 60) * 60);
+  const timeLeftRef = useRef((Number(exam.duration_minutes) || 60) * 60);
   const lastViolationTimeRef = useRef(0);
+  const saveDebounceRef = useRef(null);
+  const submitFnRef = useRef(null);
 
   useEffect(() => {
     answersRef.current = answers;
@@ -55,7 +119,7 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
 
   const countAnswered = useCallback(
     (ansObj) => {
-      return (exam.questions || []).filter((q) => {
+      return questionList.filter((q) => {
         const ans = ansObj[q.id];
         if (!ans) return false;
         if (q.type === 'PG' && Array.isArray(ans)) {
@@ -67,19 +131,16 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
         return String(ans).trim().length > 0;
       }).length;
     },
-    [exam.questions]
+    [questionList]
   );
 
-  // Helper Anti-Gagal untuk menulis ke exam_sessions (Upsert + Fallback Select/Update/Insert)
   const writeExamSessionSafe = useCallback(async (sessionPayload) => {
-    // Percobaan 1: Upsert standar
     const { error: upsertErr } = await supabase
       .from('exam_sessions')
       .upsert([sessionPayload], { onConflict: 'exam_id,student_id' });
 
     if (!upsertErr) return { error: null };
 
-    // Percobaan 2 (Fallback jika constraint unik belum aktif): Cek baris lalu Update atau Insert
     const { data: existingRow, error: selErr } = await supabase
       .from('exam_sessions')
       .select('id')
@@ -95,12 +156,12 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
         .update(sessionPayload)
         .eq('id', existingRow.id);
       return { error: updErr };
-    } else {
-      const { error: insErr } = await supabase
-        .from('exam_sessions')
-        .insert([sessionPayload]);
-      return { error: insErr };
     }
+
+    const { error: insErr } = await supabase
+      .from('exam_sessions')
+      .insert([sessionPayload]);
+    return { error: insErr };
   }, []);
 
   const syncAutoSave = useCallback(
@@ -109,10 +170,12 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
       setSaveStatus('saving');
       try {
         const answeredCount = countAnswered(latestAnswers);
-        localStorage.setItem(
-          `ujianguard_backup_${exam.id}_${student.id}`,
-          JSON.stringify({ answers: latestAnswers, remaining_seconds: latestSeconds })
-        );
+        try {
+          localStorage.setItem(
+            `ujianguard_backup_${exam.id}_${student.id}`,
+            JSON.stringify({ answers: latestAnswers, remaining_seconds: latestSeconds })
+          );
+        } catch (e) {}
 
         const { error } = await writeExamSessionSafe({
           exam_id: exam.id,
@@ -121,30 +184,34 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
           class_name: student.class_name,
           answers: latestAnswers,
           answered_count: answeredCount,
-          total_questions: (exam.questions || []).length,
+          total_questions: questionList.length,
           remaining_seconds: latestSeconds,
           status: 'working',
           last_active: new Date().toISOString(),
         });
 
         if (error) {
-          console.error('Gagal sync exam_sessions:', error);
           setSaveStatus(navigator.onLine ? 'sync_warning' : 'error');
         } else {
           setSaveStatus('saved');
         }
       } catch (err) {
-        console.error('Exception sync exam_sessions:', err);
         setSaveStatus(navigator.onLine ? 'sync_warning' : 'error');
       }
     },
-    [countAnswered, exam.id, exam.questions, student.id, student.name, student.class_name, writeExamSessionSafe]
+    [countAnswered, exam.id, student.id, student.name, student.class_name, questionList.length, writeExamSessionSafe]
   );
 
   useEffect(() => {
     let isMounted = true;
     const initLiveSession = async () => {
       try {
+        let localBackup = null;
+        try {
+          const rawBackup = localStorage.getItem(`ujianguard_backup_${exam.id}_${student.id}`);
+          if (rawBackup) localBackup = JSON.parse(rawBackup);
+        } catch (e) {}
+
         const { data: existing } = await supabase
           .from('exam_sessions')
           .select('id, extra_minutes, remaining_seconds, answers')
@@ -152,23 +219,29 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
           .eq('student_id', student.id)
           .maybeSingle();
 
-        const initialSeconds =
-          existing && Number(existing.remaining_seconds) > 0
-            ? Number(existing.remaining_seconds)
-            : (Number(exam.duration_minutes) || 60) * 60;
+        const baseSeconds = (Number(exam.duration_minutes) || 60) * 60;
+        let initialSeconds = baseSeconds;
+
+        if (existing && Number(existing.remaining_seconds) > 0) {
+          initialSeconds = Number(existing.remaining_seconds);
+        } else if (localBackup && Number(localBackup.remaining_seconds) > 0) {
+          initialSeconds = Number(localBackup.remaining_seconds);
+        }
 
         if (existing && Number(existing.extra_minutes) > 0) {
           extraMinutesRef.current = Number(existing.extra_minutes);
         }
 
-        if (
-          existing &&
-          existing.answers &&
-          Object.keys(existing.answers).length > 0 &&
-          Object.keys(answersRef.current).length === 0
-        ) {
-          setAnswers(existing.answers);
-          answersRef.current = existing.answers;
+        const mergedAnswers =
+          existing && existing.answers && Object.keys(existing.answers).length > 0
+            ? existing.answers
+            : localBackup && localBackup.answers && Object.keys(localBackup.answers).length > 0
+            ? localBackup.answers
+            : answersRef.current || {};
+
+        if (Object.keys(mergedAnswers).length > 0) {
+          setAnswers(mergedAnswers);
+          answersRef.current = mergedAnswers;
         }
 
         setTimeLeft(initialSeconds);
@@ -179,9 +252,9 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
           student_id: student.id,
           student_name: student.name,
           class_name: student.class_name,
-          answers: existing?.answers || answersRef.current || {},
-          answered_count: countAnswered(existing?.answers || answersRef.current || {}),
-          total_questions: (exam.questions || []).length,
+          answers: mergedAnswers,
+          answered_count: countAnswered(mergedAnswers),
+          total_questions: questionList.length,
           remaining_seconds: initialSeconds,
           extra_minutes: Number(existing?.extra_minutes) || 0,
           status: 'working',
@@ -190,13 +263,12 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
         });
 
         if (error) {
-          console.error('Gagal initLiveSession:', error);
           if (isMounted) setSaveStatus(navigator.onLine ? 'sync_warning' : 'error');
         } else if (isMounted) {
           setSaveStatus('saved');
         }
       } catch (err) {
-        console.error('Exception inisialisasi sesi live:', err);
+        if (isMounted) setSaveStatus(navigator.onLine ? 'sync_warning' : 'error');
       } finally {
         if (isMounted) setSessionReady(true);
       }
@@ -209,17 +281,18 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
   }, [
     exam.id,
     exam.duration_minutes,
-    exam.questions,
     student.id,
     student.name,
     student.class_name,
+    questionList.length,
     countAnswered,
     writeExamSessionSafe,
   ]);
 
+  // Heartbeat ringan (~25-30 detik) untuk menjaga status aktif & cek tambahan waktu
   useEffect(() => {
     if (!sessionReady) return;
-    const jitterMs = 20000 + Math.floor(Math.random() * 5000);
+    const jitterMs = 25000 + Math.floor(Math.random() * 5000);
 
     const heartbeat = setInterval(async () => {
       if (isFinishedRef.current) return;
@@ -242,18 +315,25 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
           showToast(`Pengawas menambahkan waktu ujian +${addedMins} menit!`);
         }
 
-        const { error } = await writeExamSessionSafe({
-          exam_id: exam.id,
-          student_id: student.id,
-          student_name: student.name,
-          class_name: student.class_name,
-          answers: answersRef.current,
-          answered_count: countAnswered(answersRef.current),
-          total_questions: (exam.questions || []).length,
-          remaining_seconds: currentSecs,
-          status: 'working',
-          last_active: new Date().toISOString(),
-        });
+        const { error } = await supabase
+          .from('exam_sessions')
+          .upsert(
+            [
+              {
+                exam_id: exam.id,
+                student_id: student.id,
+                student_name: student.name,
+                class_name: student.class_name,
+                answers: answersRef.current,
+                answered_count: countAnswered(answersRef.current),
+                total_questions: questionList.length,
+                remaining_seconds: currentSecs,
+                status: 'working',
+                last_active: new Date().toISOString(),
+              },
+            ],
+            { onConflict: 'exam_id,student_id' }
+          );
 
         if (!error) {
           setSaveStatus('saved');
@@ -269,137 +349,149 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
   }, [
     sessionReady,
     exam.id,
-    exam.questions,
     student.id,
     student.name,
     student.class_name,
+    questionList.length,
     countAnswered,
     showToast,
-    writeExamSessionSafe,
   ]);
 
-  const saveDebounceRef = useRef(null);
-  const hasUnsyncedChangesRef = useRef(false);
+  const handleAnswerChange = useCallback(
+    (newAnswersObj) => {
+      setAnswers(newAnswersObj);
+      answersRef.current = newAnswersObj;
+      setSaveStatus('saving');
 
-  const handleAnswerChange = (newAnswersObj) => {
-    setAnswers(newAnswersObj);
-    answersRef.current = newAnswersObj;
-    hasUnsyncedChangesRef.current = true;
-    setSaveStatus('saving');
+      try {
+        localStorage.setItem(
+          `ujianguard_backup_${exam.id}_${student.id}`,
+          JSON.stringify({ answers: newAnswersObj, remaining_seconds: timeLeftRef.current })
+        );
+      } catch (e) {}
 
-    try {
-      localStorage.setItem(
-        `ujianguard_backup_${exam.id}_${student.id}`,
-        JSON.stringify({ answers: newAnswersObj, remaining_seconds: timeLeftRef.current })
-      );
-    } catch (e) {}
+      if (saveDebounceRef.current) clearTimeout(saveDebounceRef.current);
+      saveDebounceRef.current = setTimeout(() => {
+        syncAutoSave(newAnswersObj, timeLeftRef.current);
+      }, 4500);
+    },
+    [exam.id, student.id, syncAutoSave]
+  );
 
-    if (saveDebounceRef.current) clearTimeout(saveDebounceRef.current);
-    saveDebounceRef.current = setTimeout(() => {
-      hasUnsyncedChangesRef.current = false;
-      syncAutoSave(newAnswersObj, timeLeftRef.current);
-    }, 4500);
-  };
-
-  // Handler klik opsi PG (tunggal untuk 1 kunci, multi-toggle untuk >1 kunci)
-  const handleSelectPGOption = (q, opt) => {
+  // Klik opsi pada tampilan teracak -> konversi ke label/kunci asli soal
+  const handleSelectPGOption = (q, displayOpt) => {
+    const pgView = studentPGViews[q.id];
+    const rawOpt = pgView?.displayToRaw?.[displayOpt] || displayOpt;
     const isMultiKey = getPGCorrectAnswers(q).length > 1;
+
     if (!isMultiKey) {
-      handleAnswerChange({ ...answers, [q.id]: opt });
+      handleAnswerChange({ ...answersRef.current, [q.id]: rawOpt });
       return;
     }
 
-    const rawCur = answers[q.id];
-    const curArr = Array.isArray(rawCur)
-      ? [...rawCur]
-      : rawCur
-      ? [rawCur]
-      : [];
+    const rawCur = answersRef.current[q.id];
+    const curArr = Array.isArray(rawCur) ? [...rawCur] : rawCur ? [rawCur] : [];
 
-    const nextArr = curArr.includes(opt)
-      ? curArr.filter((item) => item !== opt)
-      : [...curArr, opt].sort();
+    const nextArr = curArr.includes(rawOpt)
+      ? curArr.filter((item) => item !== rawOpt)
+      : [...curArr, rawOpt].sort();
 
     handleAnswerChange({
-      ...answers,
+      ...answersRef.current,
       [q.id]: nextArr.length > 0 ? nextArr : null,
     });
   };
 
-  const retrySubmitPayload = async (payloadToSend) => {
-    setSubmitting(true);
-    try {
-      await supabase
-        .from('submissions')
-        .delete()
-        .eq('exam_id', exam.id)
-        .eq('student_id', student.id);
+  const retrySubmitPayload = useCallback(
+    async (payloadToSend) => {
+      setSubmitting(true);
+      try {
+        await supabase
+          .from('submissions')
+          .delete()
+          .eq('exam_id', exam.id)
+          .eq('student_id', student.id);
 
-      const { error } = await supabase.from('submissions').insert([payloadToSend]);
-      if (error) throw error;
+        const { error } = await supabase.from('submissions').insert([payloadToSend]);
+        if (error) throw error;
 
-      await supabase
-        .from('exam_sessions')
-        .update({
-          answers: payloadToSend.answers,
-          answered_count: countAnswered(payloadToSend.answers),
-          remaining_seconds: 0,
-          status: payloadToSend.status === 'terminated' ? 'kicked' : 'submitted',
-          last_active: new Date().toISOString(),
-        })
-        .eq('exam_id', exam.id)
-        .eq('student_id', student.id);
+        await supabase
+          .from('exam_sessions')
+          .update({
+            answers: payloadToSend.answers,
+            answered_count: countAnswered(payloadToSend.answers),
+            remaining_seconds: 0,
+            status: payloadToSend.status === 'terminated' ? 'kicked' : 'submitted',
+            last_active: new Date().toISOString(),
+          })
+          .eq('exam_id', exam.id)
+          .eq('student_id', student.id);
 
-      localStorage.removeItem(`ujianguard_backup_${exam.id}_${student.id}`);
-      setFailedSubmitPayload(null);
-      setSubmitting(false);
-      setFinalReport({
-        ...payloadToSend,
-        hasEssay: (exam.questions || []).some((q) => q.type === 'ESAI'),
-        hasAuto: (exam.questions || []).some((q) => q.type !== 'ESAI'),
-      });
-    } catch (err) {
-      setSubmitting(false);
-      setFailedSubmitPayload(payloadToSend);
-      showToast('Koneksi terputus! Jawaban aman tersimpan di HP/Laptop. Klik Kirim Ulang.', 'error');
-    }
-  };
+        try {
+          localStorage.removeItem(`ujianguard_backup_${exam.id}_${student.id}`);
+        } catch (e) {}
 
-  const submitExamToDatabase = async (forcedReason = null, latestViolations = violationsRef.current) => {
-    if (isFinishedRef.current) return;
-    isFinishedRef.current = true;
-    setSubmitting(true);
+        setFailedSubmitPayload(null);
+        setSubmitting(false);
+        setFinalReport({
+          ...payloadToSend,
+          hasEssay: questionList.some((q) => q.type === 'ESAI'),
+          hasAuto: questionList.some((q) => q.type !== 'ESAI'),
+        });
+      } catch (err) {
+        setSubmitting(false);
+        setFailedSubmitPayload(payloadToSend);
+        showToast('Koneksi terputus! Jawaban aman tersimpan di perangkat. Klik Kirim Ulang.', 'error');
+      }
+    },
+    [exam.id, student.id, countAnswered, questionList, showToast]
+  );
 
-    try {
-      if (document.fullscreenElement) await document.exitFullscreen();
-    } catch (e) {}
+  const submitExamToDatabase = useCallback(
+    async (forcedReason = null, latestViolations = violationsRef.current) => {
+      if (isFinishedRef.current) return;
+      isFinishedRef.current = true;
+      if (saveDebounceRef.current) clearTimeout(saveDebounceRef.current);
+      setSubmitting(true);
 
-    // Hitung nilai objektif skala 100 menggunakan fungsi pusat
-    const scoreResult = calculateExamScores(exam.questions || [], answersRef.current, {}, false);
+      try {
+        if (document.fullscreenElement) await document.exitFullscreen();
+      } catch (e) {}
 
-    const payload = {
-      exam_id: exam.id,
-      student_id: student.id,
-      answers: answersRef.current,
-      pg_score: scoreResult.pgScore,
-      essay_score: 0,
-      total_score: scoreResult.totalScore,
-      is_essay_graded: !scoreResult.hasEssay,
-      status: forcedReason ? 'terminated' : 'completed',
-      termination_reason: forcedReason,
-      violations: latestViolations,
-      allow_retake: false,
-      submitted_at: new Date().toISOString(),
-    };
+      const scoreResult = calculateExamScores(questionList, answersRef.current, {}, false);
 
-    localStorage.setItem(`ujianguard_final_${exam.id}_${student.id}`, JSON.stringify(payload));
-    await retrySubmitPayload(payload);
-  };
+      const payload = {
+        exam_id: exam.id,
+        student_id: student.id,
+        answers: answersRef.current,
+        pg_score: scoreResult.pgScore,
+        essay_score: 0,
+        total_score: scoreResult.totalScore,
+        is_essay_graded: !scoreResult.hasEssay,
+        status: forcedReason ? 'terminated' : 'completed',
+        termination_reason: forcedReason,
+        violations: latestViolations,
+        allow_retake: false,
+        submitted_at: new Date().toISOString(),
+      };
 
-  const triggerViolation = (reason) => {
+      try {
+        localStorage.setItem(`ujianguard_final_${exam.id}_${student.id}`, JSON.stringify(payload));
+      } catch (e) {}
+
+      await retrySubmitPayload(payload);
+    },
+    [exam.id, student.id, questionList, retrySubmitPayload]
+  );
+
+  useEffect(() => {
+    submitFnRef.current = submitExamToDatabase;
+  }, [submitExamToDatabase]);
+
+  const triggerViolation = useCallback((reason) => {
     if (isFinishedRef.current) return;
     const now = Date.now();
-    if (now - lastViolationTimeRef.current < 1500) return;
+    if (now - lastViolationTimeRef.current < 1800) return;
     lastViolationTimeRef.current = now;
 
     const timeStr = new Date().toLocaleTimeString('id-ID');
@@ -409,44 +501,58 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
 
     if (updatedViolations.length >= 3) {
       const stopMsg = `Ujian dihentikan paksa setelah 3x pelanggaran. Pelanggaran terakhir: ${reason}`;
-      submitExamToDatabase(stopMsg, updatedViolations);
+      submitFnRef.current?.(stopMsg, updatedViolations);
     } else {
       setWarningModal({
         count: updatedViolations.length,
         reason,
       });
     }
-  };
+  }, []);
 
   useEffect(() => {
+    const initialHeight = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+
     const handleVisibilityChange = () => {
       if (document.hidden) {
         triggerViolation('Meninggalkan halaman/tab ujian atau membuka aplikasi lain');
       }
     };
+
     const handleWindowBlur = () => {
-      triggerViolation('Layar ujian kehilangan fokus (membuka jendela/notifikasi lain)');
+      const activeTag = document.activeElement?.tagName;
+      if (activeTag === 'TEXTAREA' || activeTag === 'INPUT') return;
+      triggerViolation('Layar ujian kehilangan fokus');
     };
-    const handleFullscreenChange = () => {
-      if (!document.fullscreenElement && !isFinishedRef.current) {
-        triggerViolation('Keluar dari mode layar penuh (Fullscreen)');
+
+    const handleViewportResize = () => {
+      if (isFinishedRef.current) return;
+      const activeTag = document.activeElement?.tagName;
+      if (activeTag === 'TEXTAREA' || activeTag === 'INPUT') return;
+      const currentH = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+      if (initialHeight > 0 && currentH < initialHeight * 0.62) {
+        triggerViolation('Ukuran layar menyusut drastis (indikasi split screen / jendela terbagi)');
       }
     };
+
     const handlePaste = (e) => {
       e.preventDefault();
       triggerViolation('Mencoba melakukan Tempel (Paste) teks');
     };
+
     const handleCopyCut = (e) => {
       e.preventDefault();
       triggerViolation('Mencoba menyalin (Copy/Cut) soal ujian');
     };
+
     const handleContextMenu = (e) => {
       e.preventDefault();
     };
+
     const handleKeyDown = (e) => {
       if ((e.ctrlKey || e.metaKey) && ['c', 'v', 'x', 'a', 'p', 's', 'u'].includes(e.key.toLowerCase())) {
         e.preventDefault();
-        triggerViolation(`Menekan tombol pintasan terlarang (Ctrl+${e.key.toUpperCase()})`);
+        triggerViolation(`Menekan tombol pintasan terlarang (${e.key.toUpperCase()})`);
       }
       if (e.key === 'PrintScreen' || e.key === 'F12') {
         e.preventDefault();
@@ -456,7 +562,11 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('blur', handleWindowBlur);
-    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', handleViewportResize);
+    } else {
+      window.addEventListener('resize', handleViewportResize);
+    }
     document.addEventListener('paste', handlePaste);
     document.addEventListener('copy', handleCopyCut);
     document.addEventListener('cut', handleCopyCut);
@@ -466,14 +576,18 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('blur', handleWindowBlur);
-      document.removeEventListener('fullscreenchange', handleFullscreenChange);
+      if (window.visualViewport) {
+        window.visualViewport.removeEventListener('resize', handleViewportResize);
+      } else {
+        window.removeEventListener('resize', handleViewportResize);
+      }
       document.removeEventListener('paste', handlePaste);
       document.removeEventListener('copy', handleCopyCut);
       document.removeEventListener('cut', handleCopyCut);
       document.removeEventListener('contextmenu', handleContextMenu);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, []);
+  }, [triggerViolation]);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -481,7 +595,7 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
       setTimeLeft((prev) => {
         if (prev <= 1) {
           clearInterval(timer);
-          submitExamToDatabase(null);
+          submitFnRef.current?.(null);
           return 0;
         }
         return prev - 1;
@@ -601,6 +715,7 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
             )}
 
             <button
+              type="button"
               onClick={onFinish}
               className="w-full py-3.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-sm transition"
             >
@@ -612,7 +727,6 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
     );
   }
 
-  const questionList = Array.isArray(exam.questions) ? exam.questions : [];
   if (questionList.length === 0) {
     return (
       <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4">
@@ -633,32 +747,33 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
     );
   }
 
-  // Perhitungan syarat minimal waktu pengerjaan (50% / setengah dari total waktu ujian)
   const totalBaseSeconds = (Number(exam.duration_minutes) || 60) * 60;
   const minRequiredSeconds = Math.ceil(totalBaseSeconds / 2);
-  // Batas maksimal sisa waktu (timeLeft) agar diizinkan mengumpulkan jawaban
   const maxAllowedRemainingSeconds = totalBaseSeconds - minRequiredSeconds;
   const secondsUntilCanSubmit = Math.max(0, timeLeft - maxAllowedRemainingSeconds);
   const isMinTimeReached = secondsUntilCanSubmit === 0;
 
   const currentQuestion = questionList[currentIndex] || questionList[0];
-  const answeredCount = exam.questions.filter((q) => isQuestionAnswered(q)).length;
-  const isCurrentPGMulti = currentQuestion.type === 'PG' && getPGCorrectAnswers(currentQuestion).length > 1;
+  const answeredCount = questionList.filter((q) => isQuestionAnswered(q)).length;
+  const isCurrentPGMulti =
+    currentQuestion.type === 'PG' && getPGCorrectAnswers(currentQuestion).length > 1;
+  const currentPGView =
+    currentQuestion.type === 'PG' ? studentPGViews[currentQuestion.id] : null;
 
   let bsGroupStart = currentIndex;
   let bsGroupEnd = currentIndex;
   if (currentQuestion.type === 'BS' && !Array.isArray(currentQuestion.statements)) {
     while (
       bsGroupStart > 0 &&
-      exam.questions[bsGroupStart - 1].type === 'BS' &&
-      !Array.isArray(exam.questions[bsGroupStart - 1].statements)
+      questionList[bsGroupStart - 1].type === 'BS' &&
+      !Array.isArray(questionList[bsGroupStart - 1].statements)
     ) {
       bsGroupStart -= 1;
     }
     while (
-      bsGroupEnd < exam.questions.length - 1 &&
-      exam.questions[bsGroupEnd + 1].type === 'BS' &&
-      !Array.isArray(exam.questions[bsGroupEnd + 1].statements)
+      bsGroupEnd < questionList.length - 1 &&
+      questionList[bsGroupEnd + 1].type === 'BS' &&
+      !Array.isArray(questionList[bsGroupEnd + 1].statements)
     ) {
       bsGroupEnd += 1;
     }
@@ -702,6 +817,7 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
 
           <div className="flex items-center gap-2">
             <button
+              type="button"
               onClick={reEnterFullscreen}
               title="Aktifkan Layar Penuh"
               className="p-2 bg-slate-800 hover:bg-slate-700 rounded-xl text-slate-300"
@@ -722,7 +838,7 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
 
       <main className="flex-1 max-w-4xl w-full mx-auto p-3 sm:p-6 space-y-4">
         <div className="bg-white p-3 rounded-2xl border border-slate-200 flex gap-2 overflow-x-auto">
-          {exam.questions.map((q, idx) => {
+          {questionList.map((q, idx) => {
             const answered = isQuestionAnswered(q);
             const isCurrent = isGroupedBSTable
               ? idx >= bsGroupStart && idx <= bsGroupEnd
@@ -730,6 +846,7 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
             return (
               <button
                 key={q.id}
+                type="button"
                 onClick={() => setCurrentIndex(idx)}
                 className={`w-9 h-9 rounded-xl font-bold text-xs shrink-0 transition ${
                   isCurrent
@@ -749,8 +866,8 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <span className="px-3 py-1 bg-indigo-50 text-indigo-700 text-xs font-bold rounded-full">
               {isGroupedBSTable && bsGroupStart !== bsGroupEnd
-                ? `Soal Nomor ${bsGroupStart + 1} – ${bsGroupEnd + 1} dari ${exam.questions.length}`
-                : `Soal ${currentIndex + 1} dari ${exam.questions.length}`}
+                ? `Soal Nomor ${bsGroupStart + 1} – ${bsGroupEnd + 1} dari ${questionList.length}`
+                : `Soal ${currentIndex + 1} dari ${questionList.length}`}
             </span>
             <span className="text-xs font-semibold text-slate-400">
               {currentQuestion.type === 'PG'
@@ -800,17 +917,21 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
               )}
 
               <div className="space-y-2.5 pt-2">
-                {['A', 'B', 'C', 'D'].map((opt) => {
+                {['A', 'B', 'C', 'D'].map((displayOpt) => {
+                  const rawOpt = currentPGView?.displayToRaw?.[displayOpt] || displayOpt;
                   const curAns = answers[currentQuestion.id];
-                  const selected = Array.isArray(curAns) ? curAns.includes(opt) : curAns === opt;
-                  const optText = currentQuestion.options?.[opt];
-                  const optImg = currentQuestion.optionImages?.[opt];
+                  const selected = Array.isArray(curAns)
+                    ? curAns.includes(rawOpt)
+                    : curAns === rawOpt;
+                  const optText = currentPGView?.options?.[displayOpt] ?? currentQuestion.options?.[displayOpt];
+                  const optImg =
+                    currentPGView?.optionImages?.[displayOpt] ?? currentQuestion.optionImages?.[displayOpt];
 
                   return (
                     <button
-                      key={opt}
+                      key={displayOpt}
                       type="button"
-                      onClick={() => handleSelectPGOption(currentQuestion, opt)}
+                      onClick={() => handleSelectPGOption(currentQuestion, displayOpt)}
                       className={`w-full text-left p-3.5 sm:p-4 rounded-2xl border-2 transition flex items-start gap-3 ${
                         selected
                           ? 'border-indigo-600 bg-indigo-50/70 text-indigo-950'
@@ -822,7 +943,7 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
                           selected ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600'
                         }`}
                       >
-                        {isCurrentPGMulti && selected ? '✓' : opt}
+                        {isCurrentPGMulti && selected ? '✓' : displayOpt}
                       </span>
                       <div className="flex-1 space-y-2 pt-0.5">
                         {optText && (
@@ -834,7 +955,7 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
                           <div className="bg-white p-2 rounded-xl border border-slate-200 inline-block">
                             <img
                               src={optImg}
-                              alt={`Pilihan ${opt}`}
+                              alt={`Pilihan ${displayOpt}`}
                               className="max-h-44 w-auto rounded-lg object-contain"
                             />
                           </div>
@@ -866,7 +987,7 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200 text-sm sm:text-base">
-                    {exam.questions.slice(bsGroupStart, bsGroupEnd + 1).map((bsQ, offset) => {
+                    {questionList.slice(bsGroupStart, bsGroupEnd + 1).map((bsQ, offset) => {
                       const realIdx = bsGroupStart + offset;
                       const picked = answers[bsQ.id];
                       const isRowFocused = realIdx === currentIndex;
@@ -910,7 +1031,7 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                handleAnswerChange({ ...answers, [bsQ.id]: 'BENAR' });
+                                handleAnswerChange({ ...answersRef.current, [bsQ.id]: 'BENAR' });
                               }}
                               className={`w-9 h-9 rounded-xl border-2 mx-auto flex items-center justify-center font-extrabold text-base transition ${
                                 picked === 'BENAR'
@@ -927,7 +1048,7 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                handleAnswerChange({ ...answers, [bsQ.id]: 'SALAH' });
+                                handleAnswerChange({ ...answersRef.current, [bsQ.id]: 'SALAH' });
                               }}
                               className={`w-9 h-9 rounded-xl border-2 mx-auto flex items-center justify-center font-extrabold text-base transition ${
                                 picked === 'SALAH'
@@ -980,7 +1101,7 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
                               type="button"
                               onClick={() =>
                                 handleAnswerChange({
-                                  ...answers,
+                                  ...answersRef.current,
                                   [currentQuestion.id]: { ...currentTableAns, [sIdx]: 'BENAR' },
                                 })
                               }
@@ -998,7 +1119,7 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
                               type="button"
                               onClick={() =>
                                 handleAnswerChange({
-                                  ...answers,
+                                  ...answersRef.current,
                                   [currentQuestion.id]: { ...currentTableAns, [sIdx]: 'SALAH' },
                                 })
                               }
@@ -1054,7 +1175,9 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
                   (currentQuestion.pairs || []).map((p) => p.right)
                 }
                 valueObj={answers[currentQuestion.id] || {}}
-                onChange={(updatedMap) => handleAnswerChange({ ...answers, [currentQuestion.id]: updatedMap })}
+                onChange={(updatedMap) =>
+                  handleAnswerChange({ ...answersRef.current, [currentQuestion.id]: updatedMap })
+                }
               />
             </>
           )}
@@ -1093,7 +1216,9 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
                 <textarea
                   rows="6"
                   value={answers[currentQuestion.id] || ''}
-                  onChange={(e) => handleAnswerChange({ ...answers, [currentQuestion.id]: e.target.value })}
+                  onChange={(e) =>
+                    handleAnswerChange({ ...answersRef.current, [currentQuestion.id]: e.target.value })
+                  }
                   onPaste={(e) => {
                     e.preventDefault();
                     triggerViolation('Mencoba melakukan Paste pada kolom esai');
@@ -1120,14 +1245,14 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
             ← Sebelumnya
           </button>
 
-          {(isGroupedBSTable ? bsGroupEnd < exam.questions.length - 1 : currentIndex < exam.questions.length - 1) ? (
+          {(isGroupedBSTable ? bsGroupEnd < questionList.length - 1 : currentIndex < questionList.length - 1) ? (
             <button
               type="button"
               onClick={() =>
                 setCurrentIndex((prev) =>
                   isGroupedBSTable
-                    ? Math.min(exam.questions.length - 1, bsGroupEnd + 1)
-                    : Math.min(exam.questions.length - 1, prev + 1)
+                    ? Math.min(questionList.length - 1, bsGroupEnd + 1)
+                    : Math.min(questionList.length - 1, prev + 1)
                 )
               }
               className="px-5 py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold"
@@ -1148,7 +1273,7 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
                   return;
                 }
 
-                const unansweredIndices = exam.questions
+                const unansweredIndices = questionList
                   .map((q, idx) => (!isQuestionAnswered(q) ? idx : -1))
                   .filter((idx) => idx !== -1);
 
@@ -1168,7 +1293,7 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
 
                 if (
                   window.confirm(
-                    `Seluruh soal (${answeredCount} dari ${exam.questions.length}) sudah terisi. Kumpulkan ujian sekarang?`
+                    `Seluruh soal (${answeredCount} dari ${questionList.length}) sudah terisi. Kumpulkan ujian sekarang?`
                   )
                 ) {
                   submitExamToDatabase(null);
@@ -1177,7 +1302,7 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
               className={`px-6 py-3 rounded-2xl text-white text-sm font-extrabold shadow-lg flex items-center gap-2 transition ${
                 !isMinTimeReached
                   ? 'bg-slate-600 hover:bg-slate-700 shadow-slate-200 cursor-not-allowed'
-                  : answeredCount < exam.questions.length
+                  : answeredCount < questionList.length
                   ? 'bg-amber-600 hover:bg-amber-700 shadow-amber-200'
                   : 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-200'
               }`}
@@ -1188,8 +1313,8 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
                   ? 'Mengirim...'
                   : !isMinTimeReached
                   ? `Tunggu ${formatTimer(secondsUntilCanSubmit)} untuk Kumpul`
-                  : answeredCount < exam.questions.length
-                  ? `Belum Lengkap (${answeredCount}/${exam.questions.length})`
+                  : answeredCount < questionList.length
+                  ? `Belum Lengkap (${answeredCount}/${questionList.length})`
                   : 'Kumpulkan Ujian'}
               </span>
             </button>
@@ -1206,7 +1331,7 @@ export default function StudentExamRoom({ exam, student, onFinish, showToast }) 
             <span className="px-3 py-1 bg-rose-600 text-white text-xs font-extrabold rounded-full uppercase">
               Peringatan Pelanggaran Ke-{warningModal.count} dari 3
             </span>
-           <h3 className="text-xl font-extrabold text-slate-900">Jangan Keluar dari Layar Ujian!</h3>
+            <h3 className="text-xl font-extrabold text-slate-900">Jangan Keluar dari Layar Ujian!</h3>
             <p className="text-sm text-slate-600 leading-relaxed">
               Sistem mendeteksi aktivitas terlarang: <b className="text-rose-700">{warningModal.reason}</b>.
               Jika mencapai <b>3x pelanggaran</b>, ujian Anda akan otomatis dihentikan dan dikumpulkan!

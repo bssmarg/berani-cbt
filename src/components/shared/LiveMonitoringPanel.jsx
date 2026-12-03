@@ -4,7 +4,6 @@ import {
   Users, Trash2, CheckCircle2, AlertTriangle
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
-import LiveMonitoringExamSelector from '../common/LiveMonitoringExamSelector';
 
 export default function LiveMonitoringPanel({
   exams = [],
@@ -19,7 +18,6 @@ export default function LiveMonitoringPanel({
 }) {
   const [selectedSubject, setSelectedSubject] = useState('');
   const [selectedClass, setSelectedClass] = useState('');
-  const [selectedExamId, setSelectedExamId] = useState('__NONE__');
   const [statusFilter, setStatusFilter] = useState('ALL'); // ALL | WORKING | ISSUE | FINISHED
   const [sessions, setSessions] = useState([]);
   const [loadingSessions, setLoadingSessions] = useState(false);
@@ -77,13 +75,19 @@ export default function LiveMonitoringPanel({
     });
   }, [examsBySubject, selectedClass]);
 
-  const activeExam =
-    selectedExamId && selectedExamId !== '__NONE__'
-      ? safeExams.find((e) => String(e.id) === String(selectedExamId)) || null
-      : null;
+  const activeExams = useMemo(() => {
+    if (!selectedSubject && !selectedClass) return [];
+    return filteredExamsForDropdown;
+  }, [selectedSubject, selectedClass, filteredExamsForDropdown]);
+
+  const activeExam = activeExams[0] || null;
+  const activeExamIds = useMemo(
+    () => activeExams.map((e) => e.id).filter((id) => id !== undefined && id !== null),
+    [activeExams]
+  );
 
   const fetchSessions = useCallback(async () => {
-    if (!selectedExamId || selectedExamId === '__NONE__') {
+    if (activeExamIds.length === 0) {
       setSessions([]);
       return;
     }
@@ -94,7 +98,7 @@ export default function LiveMonitoringPanel({
         .select(
           'id, exam_id, student_id, student_name, class_name, answers, answered_count, total_questions, remaining_seconds, extra_minutes, status, last_active, started_at'
         )
-        .eq('exam_id', selectedExamId);
+        .in('exam_id', activeExamIds);
 
       if (!error && data) {
         const latestByStudent = {};
@@ -115,10 +119,10 @@ export default function LiveMonitoringPanel({
     } finally {
       setLoadingSessions(false);
     }
-  }, [selectedExamId]);
+  }, [activeExamIds]);
 
   useEffect(() => {
-    if (!selectedExamId || selectedExamId === '__NONE__') {
+    if (activeExamIds.length === 0) {
       setSessions([]);
       return;
     }
@@ -127,27 +131,34 @@ export default function LiveMonitoringPanel({
       fetchSessions();
     }, 8000);
     return () => clearInterval(interval);
-  }, [fetchSessions, selectedExamId]);
+  }, [fetchSessions, activeExamIds]);
 
   const targetStudents = useMemo(() => {
-    if (!activeExam) return [];
-    const targetCls = String(activeExam.target_class || '').trim().toUpperCase();
+    if (activeExams.length === 0) return [];
+    const targetClasses = new Set(
+      activeExams
+        .map((e) => String(e.target_class || '').trim().toUpperCase())
+        .filter(Boolean)
+    );
+    if (selectedClass && selectedClass !== 'ALL') {
+      targetClasses.clear();
+      targetClasses.add(String(selectedClass).trim().toUpperCase());
+    }
     return safeUsers
       .filter(
         (u) =>
           u.role === 'siswa' &&
-          (!targetCls ||
-            String(u.class_name || '').trim().toUpperCase() === targetCls)
+          (targetClasses.size === 0 ||
+            targetClasses.has(String(u.class_name || '').trim().toUpperCase()))
       )
       .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-  }, [activeExam, safeUsers]);
+  }, [activeExams, selectedClass, safeUsers]);
 
   const examSubmissions = useMemo(() => {
-    if (!activeExam) return [];
-    return safeSubmissions.filter(
-      (s) => String(s.exam_id) === String(activeExam.id)
-    );
-  }, [activeExam, safeSubmissions]);
+    if (activeExamIds.length === 0) return [];
+    const idSet = new Set(activeExamIds.map((id) => String(id)));
+    return safeSubmissions.filter((s) => idSet.has(String(s.exam_id)));
+  }, [activeExamIds, safeSubmissions]);
 
   const handleAddTimeStudent = async (stu, minutesToAdd) => {
     if (!activeExam || !minutesToAdd || Number(minutesToAdd) <= 0) return;
@@ -660,8 +671,8 @@ export default function LiveMonitoringPanel({
           )}
         </div>
 
-        {/* Dropdown bertingkat Mapel -> Kelas -> Paket Ujian (seluruh mapel aktif untuk guru) */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        {/* Filter Mata Pelajaran & Kelas (tanpa filter pilih paket ujian) */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div>
             <label className="block text-[11px] font-bold text-slate-600 mb-1">
               1. Pilih Mata Pelajaran
@@ -670,13 +681,15 @@ export default function LiveMonitoringPanel({
               value={selectedSubject}
               onChange={(e) => {
                 setSelectedSubject(e.target.value);
-                setSelectedClass('');
-                setSelectedExamId('__NONE__');
                 setStatusFilter('ALL');
               }}
-              className="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-bold text-slate-800 outline-none focus:border-indigo-500"
+              className={`w-full px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-bold text-slate-800 outline-none transition ${
+                !activeExam
+                  ? 'bg-amber-50/80 border-amber-400 ring-2 ring-amber-200'
+                  : 'border-slate-300 bg-white focus:border-indigo-500'
+              }`}
             >
-              <option value="">-- Semua / Pilih Mapel --</option>
+              <option value="">-- Pilih Mata Pelajaran --</option>
               <option value="ALL">Semua Mata Pelajaran</option>
               {availableSubjects.map((subj) => (
                 <option key={subj} value={subj}>
@@ -694,12 +707,15 @@ export default function LiveMonitoringPanel({
               value={selectedClass}
               onChange={(e) => {
                 setSelectedClass(e.target.value);
-                setSelectedExamId('__NONE__');
                 setStatusFilter('ALL');
               }}
-              className="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-bold text-slate-800 outline-none focus:border-indigo-500"
+              className={`w-full px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-bold text-slate-800 outline-none transition ${
+                !activeExam
+                  ? 'bg-amber-50/80 border-amber-400 ring-2 ring-amber-200'
+                  : 'border-slate-300 bg-white focus:border-indigo-500'
+              }`}
             >
-              <option value="">-- Semua / Pilih Kelas --</option>
+              <option value="">-- Pilih Kelas --</option>
               <option value="ALL">Semua Kelas</option>
               {availableClasses.map((cls) => (
                 <option key={cls} value={cls}>
@@ -708,47 +724,7 @@ export default function LiveMonitoringPanel({
               ))}
             </select>
           </div>
-
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">
-              3. Pilih Paket Ujian
-            </label>
-            <select
-              value={selectedExamId}
-              onChange={(e) => {
-                setSelectedExamId(e.target.value);
-                setStatusFilter('ALL');
-              }}
-              className={`w-full px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-bold outline-none transition ${
-                !activeExam
-                  ? 'bg-amber-50/80 border-amber-400 ring-2 ring-amber-200 text-slate-800'
-                  : 'border-slate-300 text-slate-800 bg-white'
-              }`}
-            >
-              <option value="__NONE__">-- Pilih Paket Ujian --</option>
-              {filteredExamsForDropdown.map((ex) => (
-                <option key={ex.id} value={ex.id}>
-                  [{ex.subject || '-'} • Kelas {ex.target_class || '-'}] {ex.title}
-                </option>
-              ))}
-            </select>
-          </div>
         </div>
-
-        {/* Selector bawaan tetap dirender tersembunyi bila diperlukan kompatibilitas */}
-        {false && (
-          <LiveMonitoringExamSelector
-            exams={filteredExamsForDropdown}
-            schedules={schedules}
-            users={safeUsers}
-            currentUser={{ ...currentUser, role: 'admin' }}
-            selectedExamId={selectedExamId}
-            onSelectExam={(id) => {
-              setSelectedExamId(id);
-              setStatusFilter('ALL');
-            }}
-          />
-        )}
 
         {activeExam && (
           <>
@@ -883,11 +859,10 @@ export default function LiveMonitoringPanel({
             <Users className="w-6 h-6" />
           </div>
           <h3 className="font-bold text-slate-800 text-sm sm:text-base">
-            Silakan Pilih Paket Ujian Terlebih Dahulu
+            Silakan Pilih Mata Pelajaran atau Kelas Terlebih Dahulu
           </h3>
           <p className="text-xs text-slate-500 max-w-md mx-auto">
-            Pilih mata pelajaran, kelas, lalu klik dropdown{' '}
-            <strong>"-- Pilih Paket Ujian --"</strong> di atas untuk memantau peserta dari seluruh mapel.
+            Pilih <strong>Mata Pelajaran</strong> atau <strong>Kelas</strong> di atas untuk memantau peserta ujian secara langsung.
           </p>
         </div>
       ) : (

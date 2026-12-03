@@ -4,7 +4,6 @@ import {
   Users, Trash2, CheckCircle2, AlertTriangle
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
-import LiveMonitoringExamSelector from '../common/LiveMonitoringExamSelector';
 
 export default function LiveMonitoringPanel({
   exams = [],
@@ -19,7 +18,6 @@ export default function LiveMonitoringPanel({
 }) {
   const [selectedSubject, setSelectedSubject] = useState('');
   const [selectedClass, setSelectedClass] = useState('');
-  const [selectedExamId, setSelectedExamId] = useState('__NONE__');
   const [statusFilter, setStatusFilter] = useState('ALL'); // ALL | WORKING | ISSUE | FINISHED
   const [sessions, setSessions] = useState([]);
   const [loadingSessions, setLoadingSessions] = useState(false);
@@ -36,7 +34,6 @@ export default function LiveMonitoringPanel({
     [submissions]
   );
 
-  // Jika mode guru monitor seluruh mapel aktif, izinkan semua mapel & kelas pada daftar ujian
   const canMonitorAllSubjects = Boolean(
     currentUser?.role === 'admin' || currentUser?.isTeacherMonitorAll
   );
@@ -54,7 +51,9 @@ export default function LiveMonitoringPanel({
   const examsBySubject = useMemo(() => {
     if (!selectedSubject || selectedSubject === 'ALL') return safeExams;
     return safeExams.filter(
-      (e) => String(e?.subject || '').trim().toLowerCase() === selectedSubject.toLowerCase()
+      (e) =>
+        String(e?.subject || '').trim().toLowerCase() ===
+        selectedSubject.toLowerCase()
     );
   }, [safeExams, selectedSubject]);
 
@@ -68,22 +67,32 @@ export default function LiveMonitoringPanel({
     return [...set].sort((a, b) => a.localeCompare(b));
   }, [examsBySubject]);
 
-  const filteredExamsForDropdown = useMemo(() => {
+  const isFilterReady = Boolean(selectedSubject || selectedClass);
+
+  // Paket ujian aktif yang sesuai dengan pilihan Mapel & Kelas (tanpa dropdown paket ujian terpisah)
+  const matchedExams = useMemo(() => {
+    if (!isFilterReady) return [];
     return examsBySubject.filter((e) => {
       if (!selectedClass || selectedClass === 'ALL') return true;
       return (
-        String(e?.target_class || '').trim().toUpperCase() === selectedClass.toUpperCase()
+        String(e?.target_class || '').trim().toUpperCase() ===
+        selectedClass.toUpperCase()
       );
     });
-  }, [examsBySubject, selectedClass]);
+  }, [isFilterReady, examsBySubject, selectedClass]);
 
-  const activeExam =
-    selectedExamId && selectedExamId !== '__NONE__'
-      ? safeExams.find((e) => String(e.id) === String(selectedExamId)) || null
-      : null;
+  const activeExam = matchedExams[0] || null;
+  const matchedExamIds = useMemo(
+    () => matchedExams.map((e) => e.id).filter((id) => id !== undefined && id !== null),
+    [matchedExams]
+  );
+  const matchedExamIdKey = useMemo(
+    () => matchedExamIds.map((id) => String(id)).sort().join(','),
+    [matchedExamIds]
+  );
 
   const fetchSessions = useCallback(async () => {
-    if (!selectedExamId || selectedExamId === '__NONE__') {
+    if (matchedExamIds.length === 0) {
       setSessions([]);
       return;
     }
@@ -94,7 +103,7 @@ export default function LiveMonitoringPanel({
         .select(
           'id, exam_id, student_id, student_name, class_name, answers, answered_count, total_questions, remaining_seconds, extra_minutes, status, last_active, started_at'
         )
-        .eq('exam_id', selectedExamId);
+        .in('exam_id', matchedExamIds);
 
       if (!error && data) {
         const latestByStudent = {};
@@ -115,10 +124,10 @@ export default function LiveMonitoringPanel({
     } finally {
       setLoadingSessions(false);
     }
-  }, [selectedExamId]);
+  }, [matchedExamIdKey]);
 
   useEffect(() => {
-    if (!selectedExamId || selectedExamId === '__NONE__') {
+    if (matchedExamIds.length === 0) {
       setSessions([]);
       return;
     }
@@ -127,11 +136,17 @@ export default function LiveMonitoringPanel({
       fetchSessions();
     }, 8000);
     return () => clearInterval(interval);
-  }, [fetchSessions, selectedExamId]);
+  }, [fetchSessions, matchedExamIds.length]);
 
   const targetStudents = useMemo(() => {
-    if (!activeExam) return [];
-    const targetCls = String(activeExam.target_class || '').trim().toUpperCase();
+    if (!isFilterReady) return [];
+    const targetCls =
+      selectedClass && selectedClass !== 'ALL'
+        ? String(selectedClass).trim().toUpperCase()
+        : activeExam?.target_class
+        ? String(activeExam.target_class).trim().toUpperCase()
+        : '';
+
     return safeUsers
       .filter(
         (u) =>
@@ -140,14 +155,23 @@ export default function LiveMonitoringPanel({
             String(u.class_name || '').trim().toUpperCase() === targetCls)
       )
       .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-  }, [activeExam, safeUsers]);
+  }, [isFilterReady, selectedClass, activeExam, safeUsers]);
 
   const examSubmissions = useMemo(() => {
-    if (!activeExam) return [];
-    return safeSubmissions.filter(
-      (s) => String(s.exam_id) === String(activeExam.id)
+    if (matchedExamIds.length === 0) return [];
+    const idSet = new Set(matchedExamIds.map((id) => String(id)));
+    return safeSubmissions.filter((s) => idSet.has(String(s.exam_id)));
+  }, [matchedExamIds, safeSubmissions]);
+
+  const totalQuestionsCount = useMemo(() => {
+    if (activeExam?.questions?.length) return activeExam.questions.length;
+    const fromMatched = matchedExams.find(
+      (e) => Array.isArray(e.questions) && e.questions.length > 0
     );
-  }, [activeExam, safeSubmissions]);
+    if (fromMatched) return fromMatched.questions.length;
+    const fromSess = sessions.find((s) => Number(s.total_questions) > 0);
+    return fromSess ? Number(fromSess.total_questions) : 0;
+  }, [activeExam, matchedExams, sessions]);
 
   const handleAddTimeStudent = async (stu, minutesToAdd) => {
     if (!activeExam || !minutesToAdd || Number(minutesToAdd) <= 0) return;
@@ -187,7 +211,7 @@ export default function LiveMonitoringPanel({
             class_name: stu.class_name,
             answers: {},
             answered_count: 0,
-            total_questions: activeExam.questions?.length || 0,
+            total_questions: totalQuestionsCount,
             remaining_seconds: baseSecs,
             extra_minutes: mins,
             status: 'working',
@@ -271,7 +295,7 @@ export default function LiveMonitoringPanel({
           await supabase
             .from('exam_sessions')
             .delete()
-            .eq('exam_id', activeExam.id)
+            .eq('exam_id', sub.exam_id || activeExam.id)
             .eq('student_id', stu.id);
         }
         showToast?.(
@@ -301,7 +325,7 @@ export default function LiveMonitoringPanel({
       await supabase
         .from('exam_sessions')
         .delete()
-        .eq('exam_id', activeExam.id)
+        .eq('exam_id', sub.exam_id || activeExam.id)
         .eq('student_id', stu.id);
 
       const { error } = await supabase
@@ -328,6 +352,10 @@ export default function LiveMonitoringPanel({
     const existingSub = examSubmissions.find(
       (s) => String(s.student_id) === String(stu.id)
     );
+    const targetExam =
+      matchedExams.find(
+        (e) => String(e.id) === String(sess?.exam_id || existingSub?.exam_id || activeExam.id)
+      ) || activeExam;
 
     const sessionAnswers =
       sess && sess.answers && typeof sess.answers === 'object'
@@ -363,14 +391,14 @@ export default function LiveMonitoringPanel({
 
     setFinishingStudentId(stu.id);
     try {
-      let examQuestions = Array.isArray(activeExam.questions)
-        ? activeExam.questions
+      let examQuestions = Array.isArray(targetExam.questions)
+        ? targetExam.questions
         : null;
       if (!examQuestions) {
         const { data: fullExam } = await supabase
           .from('exams')
           .select('questions')
-          .eq('id', activeExam.id)
+          .eq('id', targetExam.id)
           .single();
         examQuestions = Array.isArray(fullExam?.questions)
           ? fullExam.questions
@@ -430,7 +458,7 @@ export default function LiveMonitoringPanel({
       }
 
       const submissionPayload = {
-        exam_id: activeExam.id,
+        exam_id: targetExam.id,
         student_id: stu.id,
         answers: mergedAnswers,
         pg_score: pgScore,
@@ -598,7 +626,7 @@ export default function LiveMonitoringPanel({
                 <h2 className="font-bold text-slate-800 text-base">
                   Live Monitoring, Tambah Waktu & Izin Ulang Ujian
                 </h2>
-                {activeExam && (
+                {isFilterReady && matchedExams.length > 0 && (
                   <span className="px-2 py-0.5 bg-emerald-100 text-emerald-700 text-[10px] font-extrabold rounded-full uppercase animate-pulse">
                     LIVE 8s
                   </span>
@@ -606,13 +634,13 @@ export default function LiveMonitoringPanel({
               </div>
               <p className="text-xs text-slate-500">
                 {canMonitorAllSubjects
-                  ? 'Pilih mata pelajaran, kelas, dan paket ujian untuk memantau seluruh mapel secara real-time.'
+                  ? 'Cukup pilih Mata Pelajaran dan Kelas untuk memantau seluruh mapel secara real-time.'
                   : 'Pantau progres peserta secara real-time, tambah waktu pengerjaan, atau berikan izin ulang ujian.'}
               </p>
             </div>
           </div>
 
-          {activeExam && (
+          {isFilterReady && matchedExams.length > 0 && (
             <div className="flex flex-wrap items-center gap-2">
               {activeExam?.token && (
                 <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-900">
@@ -640,8 +668,8 @@ export default function LiveMonitoringPanel({
           )}
         </div>
 
-        {/* Dropdown bertingkat Mapel -> Kelas -> Paket Ujian (seluruh mapel aktif untuk guru) */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        {/* Cukup 2 filter: Mata Pelajaran & Kelas */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="block text-[11px] font-bold text-slate-600 mb-1">
               1. Pilih Mata Pelajaran
@@ -651,12 +679,15 @@ export default function LiveMonitoringPanel({
               onChange={(e) => {
                 setSelectedSubject(e.target.value);
                 setSelectedClass('');
-                setSelectedExamId('__NONE__');
                 setStatusFilter('ALL');
               }}
-              className="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-bold text-slate-800 outline-none focus:border-indigo-500"
+              className={`w-full px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-bold outline-none transition ${
+                !isFilterReady
+                  ? 'bg-amber-50/80 border-amber-400 ring-2 ring-amber-200 text-slate-800'
+                  : 'border-slate-300 text-slate-800 bg-white'
+              }`}
             >
-              <option value="">-- Semua / Pilih Mapel --</option>
+              <option value="">-- Pilih Mata Pelajaran --</option>
               <option value="ALL">Semua Mata Pelajaran</option>
               {availableSubjects.map((subj) => (
                 <option key={subj} value={subj}>
@@ -674,12 +705,15 @@ export default function LiveMonitoringPanel({
               value={selectedClass}
               onChange={(e) => {
                 setSelectedClass(e.target.value);
-                setSelectedExamId('__NONE__');
                 setStatusFilter('ALL');
               }}
-              className="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-bold text-slate-800 outline-none focus:border-indigo-500"
+              className={`w-full px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-bold outline-none transition ${
+                !isFilterReady
+                  ? 'bg-amber-50/80 border-amber-400 ring-2 ring-amber-200 text-slate-800'
+                  : 'border-slate-300 text-slate-800 bg-white'
+              }`}
             >
-              <option value="">-- Semua / Pilih Kelas --</option>
+              <option value="">-- Pilih Kelas --</option>
               <option value="ALL">Semua Kelas</option>
               {availableClasses.map((cls) => (
                 <option key={cls} value={cls}>
@@ -688,49 +722,9 @@ export default function LiveMonitoringPanel({
               ))}
             </select>
           </div>
-
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">
-              3. Pilih Paket Ujian
-            </label>
-            <select
-              value={selectedExamId}
-              onChange={(e) => {
-                setSelectedExamId(e.target.value);
-                setStatusFilter('ALL');
-              }}
-              className={`w-full px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-bold outline-none transition ${
-                !activeExam
-                  ? 'bg-amber-50/80 border-amber-400 ring-2 ring-amber-200 text-slate-800'
-                  : 'border-slate-300 text-slate-800 bg-white'
-              }`}
-            >
-              <option value="__NONE__">-- Pilih Paket Ujian --</option>
-              {filteredExamsForDropdown.map((ex) => (
-                <option key={ex.id} value={ex.id}>
-                  [{ex.subject || '-'} • Kelas {ex.target_class || '-'}] {ex.title}
-                </option>
-              ))}
-            </select>
-          </div>
         </div>
 
-        {/* Selector bawaan tetap dirender tersembunyi bila diperlukan kompatibilitas */}
-        {false && (
-          <LiveMonitoringExamSelector
-            exams={filteredExamsForDropdown}
-            schedules={schedules}
-            users={safeUsers}
-            currentUser={{ ...currentUser, role: 'admin' }}
-            selectedExamId={selectedExamId}
-            onSelectExam={(id) => {
-              setSelectedExamId(id);
-              setStatusFilter('ALL');
-            }}
-          />
-        )}
-
-        {activeExam && (
+        {isFilterReady && matchedExams.length > 0 && (
           <>
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
               <button
@@ -857,18 +851,21 @@ export default function LiveMonitoringPanel({
         )}
       </div>
 
-      {!activeExam ? (
+      {!isFilterReady ? (
         <div className="bg-white p-12 rounded-2xl border border-dashed border-slate-300 text-center space-y-2">
           <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center mx-auto">
             <Users className="w-6 h-6" />
           </div>
           <h3 className="font-bold text-slate-800 text-sm sm:text-base">
-            Silakan Pilih Paket Ujian Terlebih Dahulu
+            Silakan Pilih Mata Pelajaran atau Kelas Terlebih Dahulu
           </h3>
           <p className="text-xs text-slate-500 max-w-md mx-auto">
-            Pilih mata pelajaran, kelas, lalu klik dropdown{' '}
-            <strong>"-- Pilih Paket Ujian --"</strong> di atas untuk memantau peserta dari seluruh mapel.
+            Gunakan dropdown <strong>Mata Pelajaran</strong> dan <strong>Kelas</strong> di atas untuk langsung memantau peserta.
           </p>
+        </div>
+      ) : matchedExams.length === 0 ? (
+        <div className="bg-white p-10 rounded-2xl border border-dashed border-slate-300 text-center text-slate-400 text-sm">
+          Tidak ada ujian yang cocok dengan kombinasi Mata Pelajaran dan Kelas yang dipilih.
         </div>
       ) : (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
@@ -878,7 +875,7 @@ export default function LiveMonitoringPanel({
                 <tr>
                   <th className="px-4 py-3 w-10 text-center">No</th>
                   <th className="px-4 py-3">
-                    Peserta ({activeExam?.target_class})
+                    Peserta ({selectedClass && selectedClass !== 'ALL' ? selectedClass : activeExam?.target_class || 'Semua'})
                   </th>
                   <th className="px-4 py-3">Status Live & Nilai</th>
                   <th className="px-4 py-3">Progres Jawaban</th>
@@ -900,9 +897,7 @@ export default function LiveMonitoringPanel({
                     isFinished,
                   }) => {
                     const totalQ =
-                      activeExam?.questions?.length ||
-                      sess?.total_questions ||
-                      0;
+                      totalQuestionsCount || Number(sess?.total_questions) || 0;
                     const answeredQ = sess?.answered_count || 0;
                     const pct =
                       totalQ > 0
@@ -1042,7 +1037,7 @@ export default function LiveMonitoringPanel({
                             </div>
                           ) : (
                             <span className="text-xs text-slate-400">
-                              {activeExam?.duration_minutes}:00
+                              {activeExam?.duration_minutes || 60}:00
                             </span>
                           )}
                         </td>

@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import {
   BookOpen,
   Activity,
@@ -26,10 +26,11 @@ import {
 import TabButton from '../common/TabButton';
 import MathText from '../common/MathText';
 import QuestionEditorPanel from './QuestionEditorPanel';
+import GradesAndCorrectionPanel from './GradesAndCorrectionPanel';
 import CloneExamModal from '../shared/CloneExamModal';
 import LiveMonitoringPanel from '../shared/LiveMonitoringPanel';
 import BeritaAcaraAttendancePanel from '../shared/BeritaAcaraAttendancePanel';
-import GradesAndCorrectionPanel from './GradesAndCorrectionPanel';
+import AdminScheduleSection from '../admin/AdminScheduleSection';
 
 const EMPTY_FORM = {
   id: null,
@@ -49,10 +50,8 @@ export default function TeacherDashboard({
   refreshData,
   showToast,
 }) {
-  // Tab utama: exams (Bank Soal & Buat Paket) | all_schedules | proctor_schedules | live | grades | berita_acara
   const [tab, setTab] = useState('exams');
 
-  // State Gabungan Tab Bank Soal & Editor Soal
   const [isEditingExam, setIsEditingExam] = useState(false);
   const [examForm, setExamForm] = useState(EMPTY_FORM);
   const [questions, setQuestions] = useState([]);
@@ -61,49 +60,123 @@ export default function TeacherDashboard({
   const [deletingExamId, setDeletingExamId] = useState(null);
   const [cloningExam, setCloningExam] = useState(null);
 
-  // Filter Bank Soal Saya (WAJIB pilih Kelas/Mapel terlebih dahulu sebelum angka & data tampil)
   const [myExamClassFilter, setMyExamClassFilter] = useState('');
   const [myExamSubjectFilter, setMyExamSubjectFilter] = useState('');
 
-  // State Filter Jadwal Seluruh Ujian & Jadwal Mengawas Saya (WAJIB pilih Tanggal terlebih dahulu)
   const [allSchedDateFilter, setAllSchedDateFilter] = useState('');
   const [allSchedDayFilter, setAllSchedDayFilter] = useState('ALL');
   const [allSchedClassFilter, setAllSchedClassFilter] = useState('ALL');
   const [allSchedRoomFilter, setAllSchedRoomFilter] = useState('ALL');
+  const [showAdminScheduleSection, setShowAdminScheduleSection] = useState(false);
 
   const [proctorDateFilter, setProctorDateFilter] = useState('');
   const [proctorDayFilter, setProctorDayFilter] = useState('ALL');
 
-  // State Nilai & Koreksi Esai (angka tab muncul setelah filter paket/kelas dipilih di panel)
   const [loadedGradesCount, setLoadedGradesCount] = useState(null);
   const [gradingSubmission, setGradingSubmission] = useState(null);
   const [essayScoresInput, setEssayScoresInput] = useState({});
   const [savingEssay, setSavingEssay] = useState(false);
 
-  // Daftar Paket Ujian Milik Guru
+  const computePgEssay6040 = useCallback(
+    (qList = [], answers = {}, essayDetail = {}, isEssayGraded = false) => {
+      const list = Array.isArray(qList) ? qList : [];
+      const pgQuestions = list.filter((q) => q.type !== 'ESAI');
+      const essayQuestions = list.filter((q) => q.type === 'ESAI');
+
+      let pgCorrect = 0;
+      pgQuestions.forEach((q) => {
+        const userAns = answers?.[q.id];
+        if (
+          userAns !== undefined &&
+          userAns !== null &&
+          String(userAns).trim() !== '' &&
+          String(userAns) === String(q.correctAnswer ?? q.correct_answer)
+        ) {
+          pgCorrect += 1;
+        }
+      });
+      const pgScore =
+        pgQuestions.length > 0
+          ? Number(((pgCorrect / pgQuestions.length) * 100).toFixed(2))
+          : 100;
+
+      let essayScore = 0;
+      if (essayQuestions.length === 0) {
+        essayScore = 100;
+      } else if (
+        essayDetail &&
+        typeof essayDetail === 'object' &&
+        Object.keys(essayDetail).length > 0
+      ) {
+        const totalPts = essayQuestions.reduce(
+          (acc, q) => acc + (Number(q.points) > 0 ? Number(q.points) : 1),
+          0
+        );
+        const earnedPts = essayQuestions.reduce((acc, q) => {
+          const raw = essayDetail[q.id];
+          const num =
+            typeof raw === 'object' && raw !== null
+              ? Number(raw.score ?? raw.points ?? 0)
+              : Number(raw ?? 0);
+          return acc + (Number.isFinite(num) ? Math.max(0, num) : 0);
+        }, 0);
+        essayScore =
+          totalPts > 0
+            ? Number(Math.min(100, (earnedPts / totalPts) * 100).toFixed(2))
+            : 0;
+      }
+
+      const hasPendingEssay = essayQuestions.length > 0 && !isEssayGraded;
+      const finalScore = Number((0.6 * pgScore + 0.4 * essayScore).toFixed(2));
+
+      return {
+        pgScore,
+        essayScore,
+        finalScore,
+        hasPendingEssay,
+        statusLabel: hasPendingEssay ? 'Nilai Sementara' : 'Final',
+      };
+    },
+    []
+  );
+
   const myExams = useMemo(
     () =>
       exams.filter(
         (e) =>
-          String(e.teacher_id) === String(currentUser.id) || currentUser.role === 'admin'
+          String(e.teacher_id) === String(currentUser.id) ||
+          currentUser.role === 'admin'
       ),
     [exams, currentUser]
   );
 
   const mySubmissions = useMemo(
-    () => submissions.filter((s) => myExams.some((e) => String(e.id) === String(s.exam_id))),
+    () =>
+      submissions.filter((s) =>
+        myExams.some((e) => String(e.id) === String(s.exam_id))
+      ),
     [submissions, myExams]
   );
 
-  // Filter Bank Soal (WAJIB pilih Kelas atau Mata Pelajaran)
   const availableMyExamClasses = useMemo(
     () =>
-      [...new Set(myExams.map((e) => String(e.target_class || '').trim().toUpperCase()).filter(Boolean))].sort(),
+      [
+        ...new Set(
+          myExams
+            .map((e) => String(e.target_class || '').trim().toUpperCase())
+            .filter(Boolean)
+        ),
+      ].sort(),
     [myExams]
   );
 
   const availableMyExamSubjects = useMemo(
-    () => [...new Set(myExams.map((e) => String(e.subject || '').trim()).filter(Boolean))].sort(),
+    () =>
+      [
+        ...new Set(
+          myExams.map((e) => String(e.subject || '').trim()).filter(Boolean)
+        ),
+      ].sort(),
     [myExams]
   );
 
@@ -126,7 +199,6 @@ export default function TeacherDashboard({
     });
   }, [myExams, isMyExamFilterSelected, myExamClassFilter, myExamSubjectFilter]);
 
-  // Handler Buat / Edit / Duplikat / Hapus Paket Ujian
   const handleOpenCreateExam = () => {
     setExamForm({
       ...EMPTY_FORM,
@@ -259,7 +331,9 @@ export default function TeacherDashboard({
   };
 
   const handleDeleteExam = async (examObj) => {
-    const relatedCount = submissions.filter((s) => String(s.exam_id) === String(examObj.id)).length;
+    const relatedCount = submissions.filter(
+      (s) => String(s.exam_id) === String(examObj.id)
+    ).length;
     const warningMsg =
       relatedCount > 0
         ? `PERINGATAN: Paket ujian "${examObj.title}" memiliki ${relatedCount} data nilai siswa!\nMenghapus paket soal ini akan ikut menghapus seluruh nilai siswa pada ujian tersebut.\n\nLanjutkan hapus permanen?`
@@ -283,7 +357,6 @@ export default function TeacherDashboard({
     }
   };
 
-  // Helpers Jadwal Seluruh Ujian & Jadwal Mengawas Saya (Disamakan dengan Admin & TeacherDashboard (19))
   const formatIndoDate = (dateStr) => {
     if (!dateStr) return '-';
     const d = new Date(`${dateStr}T00:00:00`);
@@ -314,7 +387,9 @@ export default function TeacherDashboard({
   );
 
   const isMyProctorSlot = (slot) => {
-    const proctor = String(slot.proctor_name || slot.teacher_name || '').trim().toLowerCase();
+    const proctor = String(slot.proctor_name || slot.teacher_name || '')
+      .trim()
+      .toLowerCase();
     const myName = String(currentUser.name || '').trim().toLowerCase();
     return Boolean(
       proctor &&
@@ -323,14 +398,18 @@ export default function TeacherDashboard({
     );
   };
 
-  // Jadwal Seluruh Ujian (WAJIB pilih Tanggal terlebih dahulu + Filter Hari, Kelas, Ruang seperti Admin)
   const isAllSchedFilterSelected = Boolean(allSchedDateFilter);
 
   const baseDateDaySchedules = useMemo(() => {
     if (!isAllSchedFilterSelected) return [];
     return schedules.filter((sch) => {
-      if (allSchedDateFilter !== 'ALL' && sch.exam_date !== allSchedDateFilter) return false;
-      if (allSchedDayFilter !== 'ALL' && getDayName(sch.exam_date) !== allSchedDayFilter) return false;
+      if (allSchedDateFilter !== 'ALL' && sch.exam_date !== allSchedDateFilter)
+        return false;
+      if (
+        allSchedDayFilter !== 'ALL' &&
+        getDayName(sch.exam_date) !== allSchedDayFilter
+      )
+        return false;
       return true;
     });
   }, [schedules, isAllSchedFilterSelected, allSchedDateFilter, allSchedDayFilter]);
@@ -340,7 +419,9 @@ export default function TeacherDashboard({
       [
         ...new Set(
           baseDateDaySchedules.flatMap((sch) =>
-            (sch.slots || []).map((sl) => sl.class_name || sl.target_class).filter(Boolean)
+            (sch.slots || [])
+              .map((sl) => sl.class_name || sl.target_class)
+              .filter(Boolean)
           )
         ),
       ].sort(),
@@ -367,20 +448,30 @@ export default function TeacherDashboard({
         slots: (sch.slots || []).filter((sl) => {
           const clsVal = sl.class_name || sl.target_class || '';
           const rmVal = sl.room || '';
-          if (allSchedClassFilter !== 'ALL' && clsVal !== allSchedClassFilter) return false;
-          if (allSchedRoomFilter !== 'ALL' && rmVal !== allSchedRoomFilter) return false;
+          if (allSchedClassFilter !== 'ALL' && clsVal !== allSchedClassFilter)
+            return false;
+          if (allSchedRoomFilter !== 'ALL' && rmVal !== allSchedRoomFilter)
+            return false;
           return true;
         }),
       }))
       .filter((sch) => sch.slots.length > 0);
-  }, [isAllSchedFilterSelected, baseDateDaySchedules, allSchedClassFilter, allSchedRoomFilter]);
+  }, [
+    isAllSchedFilterSelected,
+    baseDateDaySchedules,
+    allSchedClassFilter,
+    allSchedRoomFilter,
+  ]);
 
   const filteredAllSchedSessionsCount = useMemo(
-    () => filteredAllSchedules.reduce((sum, sch) => sum + (sch.slots || []).length, 0),
+    () =>
+      filteredAllSchedules.reduce(
+        (sum, sch) => sum + (sch.slots || []).length,
+        0
+      ),
     [filteredAllSchedules]
   );
 
-  // Jadwal Mengawas Saya (WAJIB pilih Tanggal terlebih dahulu)
   const allMyProctorDays = useMemo(
     () =>
       schedules
@@ -398,7 +489,12 @@ export default function TeacherDashboard({
   );
 
   const availableProctorDays = useMemo(
-    () => [...new Set(allMyProctorDays.map((s) => getDayName(s.exam_date)).filter(Boolean))],
+    () =>
+      [
+        ...new Set(
+          allMyProctorDays.map((s) => getDayName(s.exam_date)).filter(Boolean)
+        ),
+      ],
     [allMyProctorDays]
   );
 
@@ -407,22 +503,35 @@ export default function TeacherDashboard({
   const myProctorSchedules = useMemo(() => {
     if (!isProctorFilterSelected) return [];
     return allMyProctorDays.filter((sch) => {
-      if (proctorDateFilter !== 'ALL' && sch.exam_date !== proctorDateFilter) return false;
-      if (proctorDayFilter !== 'ALL' && getDayName(sch.exam_date) !== proctorDayFilter) return false;
+      if (proctorDateFilter !== 'ALL' && sch.exam_date !== proctorDateFilter)
+        return false;
+      if (
+        proctorDayFilter !== 'ALL' &&
+        getDayName(sch.exam_date) !== proctorDayFilter
+      )
+        return false;
       return true;
     });
   }, [isProctorFilterSelected, allMyProctorDays, proctorDateFilter, proctorDayFilter]);
 
   const filteredProctorSessionsCount = useMemo(
-    () => myProctorSchedules.reduce((sum, sch) => sum + (sch.mySlots || []).length, 0),
+    () =>
+      myProctorSchedules.reduce(
+        (sum, sch) => sum + (sch.mySlots || []).length,
+        0
+      ),
     [myProctorSchedules]
   );
 
-  // Modal Koreksi Esai (Disamakan dengan TeacherDashboard (19))
   const openEssayGradingModal = async (sub, preloadedExam = null) => {
-    let examObj = preloadedExam || exams.find((e) => String(e.id) === String(sub.exam_id));
+    let examObj =
+      preloadedExam || exams.find((e) => String(e.id) === String(sub.exam_id));
     if (examObj && !Array.isArray(examObj.questions)) {
-      const { data, error } = await supabase.from('exams').select('*').eq('id', examObj.id).single();
+      const { data, error } = await supabase
+        .from('exams')
+        .select('*')
+        .eq('id', examObj.id)
+        .single();
       if (error || !data) {
         showToast('Gagal memuat butir soal ujian dari server.', 'error');
         return;
@@ -465,7 +574,9 @@ export default function TeacherDashboard({
         if (q.type === 'ESAI') {
           const pts = Number(q.points) || 0;
           const rawVal = Number(essayScoresInput[q.id]);
-          normalizedDetail[q.id] = Number.isFinite(rawVal) ? Math.min(pts, Math.max(0, rawVal)) : 0;
+          normalizedDetail[q.id] = Number.isFinite(rawVal)
+            ? Math.min(pts, Math.max(0, rawVal))
+            : 0;
         }
       });
 
@@ -476,7 +587,12 @@ export default function TeacherDashboard({
           : 0;
       }
 
-      const result = calculateExamScores(normalizedQs, sub.answers, normalizedDetail, true);
+      const result = calculateExamScores(
+        normalizedQs,
+        sub.answers,
+        normalizedDetail,
+        true
+      );
 
       const { error } = await supabase
         .from('submissions')
@@ -508,20 +624,28 @@ export default function TeacherDashboard({
     }
   };
 
-  // Cetak PDF Jadwal Mengawas Saya (Disamakan dengan TeacherDashboard (19))
   const handlePrintProctorSchedulePDF = () => {
     if (!isProctorFilterSelected) {
-      showToast('Silakan pilih tanggal mengawas terlebih dahulu sebelum mencetak PDF.', 'error');
+      showToast(
+        'Silakan pilih tanggal mengawas terlebih dahulu sebelum mencetak PDF.',
+        'error'
+      );
       return;
     }
     if (!myProctorSchedules || myProctorSchedules.length === 0) {
-      showToast('Tidak ada jadwal mengawas pada filter saat ini untuk dicetak.', 'error');
+      showToast(
+        'Tidak ada jadwal mengawas pada filter saat ini untuk dicetak.',
+        'error'
+      );
       return;
     }
 
     const printWindow = window.open('', '_blank', 'width=950,height=720');
     if (!printWindow) {
-      showToast('Pop-up diblokir oleh browser. Izinkan pop-up untuk mencetak PDF.', 'error');
+      showToast(
+        'Pop-up diblokir oleh browser. Izinkan pop-up untuk mencetak PDF.',
+        'error'
+      );
       return;
     }
 
@@ -677,7 +801,7 @@ export default function TeacherDashboard({
         <div class="header-kop">
           <img src="${logoUrl}" alt="Logo Sekolah" class="kop-logo" onerror="this.style.display='none'" />
           <div class="kop-text">
-            <h1>MTs Subanul Yaum</h1>
+            <h1>SMA IT RIJALUL GOD</h1>
             <p>Jadwal Tugas Pengawas Ruang Ujian Online</p>
           </div>
         </div>
@@ -720,7 +844,6 @@ export default function TeacherDashboard({
 
   return (
     <div className="space-y-6">
-      {/* NAVIGASI TAB GURU (Angka pada badge hanya muncul setelah user memilih data lewat dropdown) */}
       <div className="flex overflow-x-auto gap-2 pb-1">
         <TabButton
           active={tab === 'exams'}
@@ -791,7 +914,6 @@ export default function TeacherDashboard({
         />
       </div>
 
-      {/* TAB 1: BANK SOAL & BUAT/EDIT PAKET UJIAN (DIGABUNG) */}
       {tab === 'exams' && (
         <>
           {isEditingExam ? (
@@ -800,7 +922,9 @@ export default function TeacherDashboard({
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <h2 className="font-bold text-slate-800 text-base sm:text-lg">
-                      {examForm.id ? 'Edit Paket Ujian & Butir Soal' : 'Buat Paket Ujian Baru'}
+                      {examForm.id
+                        ? 'Edit Paket Ujian & Butir Soal'
+                        : 'Buat Paket Ujian Baru'}
                     </h2>
                     <p className="text-xs text-slate-500">
                       Lengkapi identitas paket ujian lalu susun butir soal menggunakan panel editor di bawah.
@@ -824,8 +948,10 @@ export default function TeacherDashboard({
                     <input
                       type="text"
                       value={examForm.title}
-                      onChange={(e) => setExamForm((f) => ({ ...f, title: e.target.value }))}
-                      placeholder="Contoh: Penilaian Akhir Semester IPA"
+                      onChange={(e) =>
+                        setExamForm((f) => ({ ...f, title: e.target.value }))
+                      }
+                      placeholder="Contoh: Penilaian Akhir Semester Kimia"
                       className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs sm:text-sm outline-none focus:border-indigo-500"
                     />
                   </div>
@@ -837,8 +963,10 @@ export default function TeacherDashboard({
                     <input
                       type="text"
                       value={examForm.subject}
-                      onChange={(e) => setExamForm((f) => ({ ...f, subject: e.target.value }))}
-                      placeholder="Contoh: Matematika"
+                      onChange={(e) =>
+                        setExamForm((f) => ({ ...f, subject: e.target.value }))
+                      }
+                      placeholder="Contoh: Kimia"
                       className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs sm:text-sm outline-none focus:border-indigo-500"
                     />
                   </div>
@@ -853,7 +981,7 @@ export default function TeacherDashboard({
                       onChange={(e) =>
                         setExamForm((f) => ({ ...f, target_class: e.target.value }))
                       }
-                      placeholder="Contoh: VII-A"
+                      placeholder="Contoh: X-A"
                       className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs sm:text-sm uppercase outline-none focus:border-indigo-500"
                     />
                   </div>
@@ -869,7 +997,10 @@ export default function TeacherDashboard({
                         max="300"
                         value={examForm.duration_minutes}
                         onChange={(e) =>
-                          setExamForm((f) => ({ ...f, duration_minutes: e.target.value }))
+                          setExamForm((f) => ({
+                            ...f,
+                            duration_minutes: e.target.value,
+                          }))
                         }
                         className="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs sm:text-sm outline-none focus:border-indigo-500"
                       />
@@ -883,7 +1014,10 @@ export default function TeacherDashboard({
                           type="text"
                           value={examForm.token}
                           onChange={(e) =>
-                            setExamForm((f) => ({ ...f, token: e.target.value.toUpperCase() }))
+                            setExamForm((f) => ({
+                              ...f,
+                              token: e.target.value.toUpperCase(),
+                            }))
                           }
                           className="w-full rounded-xl border border-slate-300 px-2 py-2 text-xs font-mono font-bold uppercase outline-none focus:border-indigo-500"
                         />
@@ -920,7 +1054,7 @@ export default function TeacherDashboard({
                       Bank Soal & Paket Ujian Saya
                     </h2>
                     <p className="text-xs text-slate-500">
-                      Pilih kelas atau mata pelajaran terlebih dahulu untuk menampilkan paket soal, atau klik tombol untuk membuat paket baru.
+                      Pilih kelas atau mata pelajaran terlebih dahulu melalui dropdown untuk menampilkan data, atau klik tombol untuk membuat paket baru.
                     </p>
                   </div>
                   <button
@@ -936,7 +1070,7 @@ export default function TeacherDashboard({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                      1. Pilih Target Kelas
+                      1. Pilih Kelas Tujuan
                     </label>
                     <select
                       value={myExamClassFilter}
@@ -995,7 +1129,7 @@ export default function TeacherDashboard({
                     Silakan Pilih Kelas atau Mata Pelajaran Terlebih Dahulu
                   </h3>
                   <p className="text-xs text-slate-500 max-w-md mx-auto">
-                    Pilih dropdown di atas untuk memuat daftar paket soal dan token ujian Anda, atau klik <strong>"Buat Paket Ujian Baru"</strong> untuk menyusun soal baru.
+                    Klik dropdown di atas untuk memuat daftar paket soal dan token ujian Anda, atau klik <strong>"Buat Paket Ujian Baru"</strong>.
                   </p>
                 </div>
               ) : (
@@ -1024,7 +1158,9 @@ export default function TeacherDashboard({
                             </h3>
                             <p className="text-xs text-slate-500">
                               {ex.subject} • {ex.duration_minutes} Menit
-                              {Array.isArray(ex.questions) ? ` • ${ex.questions.length} Soal` : ''}
+                              {Array.isArray(ex.questions)
+                                ? ` • ${ex.questions.length} Soal`
+                                : ''}
                             </p>
                           </div>
 
@@ -1047,7 +1183,9 @@ export default function TeacherDashboard({
                                 title="Edit Soal / Pengaturan Ujian"
                               >
                                 <Edit3 className="w-3.5 h-3.5" />
-                                <span>{loadingExamId === ex.id ? 'Memuat...' : 'Edit'}</span>
+                                <span>
+                                  {loadingExamId === ex.id ? 'Memuat...' : 'Edit'}
+                                </span>
                               </button>
 
                               <button
@@ -1090,7 +1228,9 @@ export default function TeacherDashboard({
                                 ) : (
                                   <Trash2 className="w-3.5 h-3.5" />
                                 )}
-                                <span>{deletingExamId === ex.id ? 'Menghapus...' : 'Hapus'}</span>
+                                <span>
+                                  {deletingExamId === ex.id ? 'Menghapus...' : 'Hapus'}
+                                </span>
                               </button>
                             </div>
                           </div>
@@ -1111,209 +1251,236 @@ export default function TeacherDashboard({
         </>
       )}
 
-      {/* TAB 2: JADWAL SELURUH UJIAN (WAJIB PILIH TANGGAL TERLEBIH DAHULU + FILTER KELAS & RUANG SEPERTI ADMIN) */}
       {tab === 'all_schedules' && (
         <div className="space-y-4">
           <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
-            <div>
-              <h2 className="font-bold text-slate-800 text-sm">
-                Jadwal Seluruh Pelaksanaan Ujian
-              </h2>
-              <p className="text-xs text-slate-500">
-                Silakan pilih tanggal pelaksanaan ujian terlebih dahulu untuk menampilkan jadwal seluruh mata pelajaran, kelas, dan ruang.
-              </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-bold text-slate-800 text-sm">
+                  Jadwal Seluruh Pelaksanaan Ujian
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Pilih tanggal pelaksanaan ujian terlebih dahulu untuk menampilkan rincian sesi, kelas, ruang, dan pengawas.
+                </p>
+              </div>
+              {currentUser.role === 'admin' && (
+                <button
+                  type="button"
+                  onClick={() => setShowAdminScheduleSection((v) => !v)}
+                  className="px-3.5 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold transition"
+                >
+                  {showAdminScheduleSection
+                    ? 'Tutup Panel Kelola Jadwal Admin'
+                    : 'Buka Panel Kelola Jadwal Admin'}
+                </button>
+              )}
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  1. Pilih Tanggal Pelaksanaan (Wajib)
-                </label>
-                <select
-                  value={allSchedDateFilter}
-                  onChange={(e) => {
-                    setAllSchedDateFilter(e.target.value);
-                    setAllSchedClassFilter('ALL');
-                    setAllSchedRoomFilter('ALL');
-                  }}
-                  className={`w-full px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-bold outline-none transition ${
-                    !isAllSchedFilterSelected
-                      ? 'bg-amber-50/80 border-amber-400 ring-2 ring-amber-200 text-slate-800'
-                      : 'border-slate-300 text-slate-700 bg-white'
-                  }`}
-                >
-                  <option value="">-- Pilih Tanggal Ujian Terlebih Dahulu --</option>
-                  {availableScheduleDates.map((dt) => (
-                    <option key={dt} value={dt}>
-                      {formatIndoDate(dt)}
-                    </option>
-                  ))}
-                  {availableScheduleDates.length > 0 && (
-                    <option value="ALL">Tampilkan Semua Tanggal</option>
-                  )}
-                </select>
-              </div>
 
-              <div>
-                <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                  2. Filter Hari
-                </label>
-                <select
-                  disabled={!isAllSchedFilterSelected}
-                  value={allSchedDayFilter}
-                  onChange={(e) => setAllSchedDayFilter(e.target.value)}
-                  className={`w-full px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-bold ${
-                    !isAllSchedFilterSelected
-                      ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
-                      : 'border-slate-300 text-slate-700 bg-white'
-                  }`}
-                >
-                  {!isAllSchedFilterSelected ? (
-                    <option value="ALL">Pilih tanggal terlebih dahulu...</option>
-                  ) : (
-                    <>
-                      <option value="ALL">Semua Hari</option>
-                      {availableScheduleDays.map((day) => (
-                        <option key={day} value={day}>
-                          {day}
-                        </option>
-                      ))}
-                    </>
-                  )}
-                </select>
-              </div>
+            {showAdminScheduleSection && currentUser.role === 'admin' ? (
+              <AdminScheduleSection
+                schedules={schedules}
+                users={users}
+                refreshData={refreshData}
+                showToast={showToast}
+              />
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    1. Pilih Tanggal Pelaksanaan (Wajib)
+                  </label>
+                  <select
+                    value={allSchedDateFilter}
+                    onChange={(e) => {
+                      setAllSchedDateFilter(e.target.value);
+                      setAllSchedClassFilter('ALL');
+                      setAllSchedRoomFilter('ALL');
+                    }}
+                    className={`w-full px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-bold outline-none transition ${
+                      !isAllSchedFilterSelected
+                        ? 'bg-amber-50/80 border-amber-400 ring-2 ring-amber-200 text-slate-800'
+                        : 'border-slate-300 text-slate-700 bg-white'
+                    }`}
+                  >
+                    <option value="">-- Pilih Tanggal Ujian Terlebih Dahulu --</option>
+                    {availableScheduleDates.map((dt) => (
+                      <option key={dt} value={dt}>
+                        {formatIndoDate(dt)}
+                      </option>
+                    ))}
+                    {availableScheduleDates.length > 0 && (
+                      <option value="ALL">Tampilkan Semua Tanggal</option>
+                    )}
+                  </select>
+                </div>
 
-              <div>
-                <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                  3. Filter Kelas
-                </label>
-                <select
-                  disabled={!isAllSchedFilterSelected}
-                  value={allSchedClassFilter}
-                  onChange={(e) => setAllSchedClassFilter(e.target.value)}
-                  className={`w-full px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-bold ${
-                    !isAllSchedFilterSelected
-                      ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
-                      : 'border-slate-300 text-slate-700 bg-white'
-                  }`}
-                >
-                  {!isAllSchedFilterSelected ? (
-                    <option value="ALL">Pilih tanggal terlebih dahulu...</option>
-                  ) : (
-                    <>
-                      <option value="ALL">Semua Kelas</option>
-                      {availableAllSchedClasses.map((cls) => (
-                        <option key={cls} value={cls}>
-                          Kelas {cls}
-                        </option>
-                      ))}
-                    </>
-                  )}
-                </select>
-              </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                    2. Filter Hari
+                  </label>
+                  <select
+                    disabled={!isAllSchedFilterSelected}
+                    value={allSchedDayFilter}
+                    onChange={(e) => setAllSchedDayFilter(e.target.value)}
+                    className={`w-full px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-bold ${
+                      !isAllSchedFilterSelected
+                        ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
+                        : 'border-slate-300 text-slate-700 bg-white'
+                    }`}
+                  >
+                    {!isAllSchedFilterSelected ? (
+                      <option value="ALL">Pilih tanggal terlebih dahulu...</option>
+                    ) : (
+                      <>
+                        <option value="ALL">Semua Hari</option>
+                        {availableScheduleDays.map((day) => (
+                          <option key={day} value={day}>
+                            {day}
+                          </option>
+                        ))}
+                      </>
+                    )}
+                  </select>
+                </div>
 
-              <div>
-                <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                  4. Filter Ruang
-                </label>
-                <select
-                  disabled={!isAllSchedFilterSelected}
-                  value={allSchedRoomFilter}
-                  onChange={(e) => setAllSchedRoomFilter(e.target.value)}
-                  className={`w-full px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-bold ${
-                    !isAllSchedFilterSelected
-                      ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
-                      : 'border-slate-300 text-slate-700 bg-white'
-                  }`}
-                >
-                  {!isAllSchedFilterSelected ? (
-                    <option value="ALL">Pilih tanggal terlebih dahulu...</option>
-                  ) : (
-                    <>
-                      <option value="ALL">Semua Ruang</option>
-                      {availableAllSchedRooms.map((rm) => (
-                        <option key={rm} value={rm}>
-                          {rm}
-                        </option>
-                      ))}
-                    </>
-                  )}
-                </select>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                    3. Filter Kelas
+                  </label>
+                  <select
+                    disabled={!isAllSchedFilterSelected}
+                    value={allSchedClassFilter}
+                    onChange={(e) => setAllSchedClassFilter(e.target.value)}
+                    className={`w-full px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-bold ${
+                      !isAllSchedFilterSelected
+                        ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
+                        : 'border-slate-300 text-slate-700 bg-white'
+                    }`}
+                  >
+                    {!isAllSchedFilterSelected ? (
+                      <option value="ALL">Pilih tanggal terlebih dahulu...</option>
+                    ) : (
+                      <>
+                        <option value="ALL">Semua Kelas</option>
+                        {availableAllSchedClasses.map((cls) => (
+                          <option key={cls} value={cls}>
+                            Kelas {cls}
+                          </option>
+                        ))}
+                      </>
+                    )}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                    4. Filter Ruang
+                  </label>
+                  <select
+                    disabled={!isAllSchedFilterSelected}
+                    value={allSchedRoomFilter}
+                    onChange={(e) => setAllSchedRoomFilter(e.target.value)}
+                    className={`w-full px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-bold ${
+                      !isAllSchedFilterSelected
+                        ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
+                        : 'border-slate-300 text-slate-700 bg-white'
+                    }`}
+                  >
+                    {!isAllSchedFilterSelected ? (
+                      <option value="ALL">Pilih tanggal terlebih dahulu...</option>
+                    ) : (
+                      <>
+                        <option value="ALL">Semua Ruang</option>
+                        {availableAllSchedRooms.map((rm) => (
+                          <option key={rm} value={rm}>
+                            {rm}
+                          </option>
+                        ))}
+                      </>
+                    )}
+                  </select>
+                </div>
               </div>
-            </div>
+            )}
           </div>
 
-          {!isAllSchedFilterSelected ? (
-            <div className="bg-white p-12 rounded-2xl border border-dashed border-slate-300 text-center space-y-2">
-              <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center mx-auto">
-                <Calendar className="w-6 h-6" />
-              </div>
-              <h3 className="font-bold text-slate-800 text-sm sm:text-base">
-                Silakan Pilih Tanggal Ujian Terlebih Dahulu
-              </h3>
-              <p className="text-xs text-slate-500 max-w-md mx-auto">
-                Klik dropdown <strong>"-- Pilih Tanggal Ujian Terlebih Dahulu --"</strong> di atas untuk melihat rincian sesi, kelas, ruang, dan pengawas ujian.
-              </p>
-            </div>
-          ) : (
+          {!showAdminScheduleSection && (
             <>
-              {filteredAllSchedules.map((sch) => (
-                <div
-                  key={sch.id}
-                  className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden"
-                >
-                  <div className="bg-slate-800 text-white px-5 py-3 flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-bold text-sm">{formatIndoDate(sch.exam_date)}</span>
-                    <span className="text-xs bg-white/15 px-2.5 py-1 rounded-lg">
-                      {(sch.slots || []).length} Sesi Ujian
-                    </span>
+              {!isAllSchedFilterSelected ? (
+                <div className="bg-white p-12 rounded-2xl border border-dashed border-slate-300 text-center space-y-2">
+                  <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center mx-auto">
+                    <Calendar className="w-6 h-6" />
                   </div>
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs">
-                      <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
-                        <tr>
-                          <th className="px-4 py-2.5">Sesi & Waktu</th>
-                          <th className="px-4 py-2.5">Mata Pelajaran</th>
-                          <th className="px-4 py-2.5">Kelas</th>
-                          <th className="px-4 py-2.5">Ruang</th>
-                          <th className="px-4 py-2.5">Pengawas</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {(sch.slots || []).map((slot, i) => (
-                          <tr key={i} className="hover:bg-slate-50">
-                            <td className="px-4 py-3 font-bold text-indigo-700">
-                              Sesi {slot.session || i + 1} ({slot.start_time || '-'} -{' '}
-                              {slot.end_time || '-'})
-                            </td>
-                            <td className="px-4 py-3 font-semibold text-slate-800">
-                              {slot.subject || '-'}
-                            </td>
-                            <td className="px-4 py-3 font-bold">
-                              {slot.class_name || slot.target_class || '-'}
-                            </td>
-                            <td className="px-4 py-3">{slot.room || '-'}</td>
-                            <td className="px-4 py-3 font-medium text-slate-700">
-                              {slot.proctor_name || '-'}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                  <h3 className="font-bold text-slate-800 text-sm sm:text-base">
+                    Silakan Pilih Tanggal Ujian Terlebih Dahulu
+                  </h3>
+                  <p className="text-xs text-slate-500 max-w-md mx-auto">
+                    Klik dropdown <strong>"-- Pilih Tanggal Ujian Terlebih Dahulu --"</strong> di atas untuk melihat rincian sesi, ruang, dan pengawas ujian.
+                  </p>
                 </div>
-              ))}
+              ) : (
+                <>
+                  {filteredAllSchedules.map((sch) => (
+                    <div
+                      key={sch.id}
+                      className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden"
+                    >
+                      <div className="bg-slate-800 text-white px-5 py-3 flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-bold text-sm">
+                          {formatIndoDate(sch.exam_date)}
+                        </span>
+                        <span className="text-xs bg-white/15 px-2.5 py-1 rounded-lg">
+                          {(sch.slots || []).length} Sesi Ujian
+                        </span>
+                      </div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs">
+                          <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
+                            <tr>
+                              <th className="px-4 py-2.5">Sesi & Waktu</th>
+                              <th className="px-4 py-2.5">Mata Pelajaran</th>
+                              <th className="px-4 py-2.5">Kelas</th>
+                              <th className="px-4 py-2.5">Ruang</th>
+                              <th className="px-4 py-2.5">Pengawas</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {(sch.slots || []).map((slot, i) => (
+                              <tr key={i} className="hover:bg-slate-50">
+                                <td className="px-4 py-3 font-bold text-indigo-700">
+                                  Sesi {slot.session || i + 1} (
+                                  {slot.start_time || '-'} - {slot.end_time || '-'})
+                                </td>
+                                <td className="px-4 py-3 font-semibold text-slate-800">
+                                  {slot.subject || '-'}
+                                </td>
+                                <td className="px-4 py-3 font-bold">
+                                  {slot.class_name || slot.target_class || '-'}
+                                </td>
+                                <td className="px-4 py-3">{slot.room || '-'}</td>
+                                <td className="px-4 py-3 font-medium text-slate-700">
+                                  {slot.proctor_name || '-'}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  ))}
 
-              {filteredAllSchedules.length === 0 && (
-                <div className="bg-white p-10 rounded-2xl border border-dashed border-slate-300 text-center text-slate-400 text-sm">
-                  Belum ada jadwal ujian pada filter yang dipilih.
-                </div>
+                  {filteredAllSchedules.length === 0 && (
+                    <div className="bg-white p-10 rounded-2xl border border-dashed border-slate-300 text-center text-slate-400 text-sm">
+                      Belum ada jadwal ujian pada filter yang dipilih.
+                    </div>
+                  )}
+                </>
               )}
             </>
           )}
         </div>
       )}
 
-      {/* TAB 3: JADWAL MENGAWAS SAYA (WAJIB PILIH TANGGAL TERLEBIH DAHULU + CETAK PDF) */}
       {tab === 'proctor_schedules' && (
         <div className="space-y-4">
           <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
@@ -1415,7 +1582,9 @@ export default function TeacherDashboard({
                   className="bg-white rounded-2xl border border-amber-300 shadow-sm overflow-hidden"
                 >
                   <div className="bg-indigo-950 text-white px-5 py-3 flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-bold text-sm">{formatIndoDate(sch.exam_date)}</span>
+                    <span className="font-bold text-sm">
+                      {formatIndoDate(sch.exam_date)}
+                    </span>
                     <span className="text-xs bg-amber-400 text-slate-950 font-extrabold px-2.5 py-0.5 rounded-lg">
                       {sch.mySlots.length} Sesi Mengawas
                     </span>
@@ -1433,10 +1602,13 @@ export default function TeacherDashboard({
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {sch.mySlots.map((slot, i) => (
-                          <tr key={i} className="bg-amber-50/30 hover:bg-amber-50/70">
+                          <tr
+                            key={i}
+                            className="bg-amber-50/30 hover:bg-amber-50/70"
+                          >
                             <td className="px-4 py-3 font-bold text-indigo-700">
-                              Sesi {slot.session || i + 1} ({slot.start_time || '-'} -{' '}
-                              {slot.end_time || '-'})
+                              Sesi {slot.session || i + 1} (
+                              {slot.start_time || '-'} - {slot.end_time || '-'})
                             </td>
                             <td className="px-4 py-3 font-semibold text-slate-800">
                               {slot.subject || '-'}
@@ -1468,7 +1640,6 @@ export default function TeacherDashboard({
         </div>
       )}
 
-      {/* TAB 4: LIVE MONITORING */}
       {tab === 'live' && (
         <LiveMonitoringPanel
           exams={exams}
@@ -1478,10 +1649,12 @@ export default function TeacherDashboard({
           currentUser={currentUser}
           refreshData={refreshData}
           showToast={showToast}
+          allowFinishDisconnected={true}
+          scoreFormulaMode="60_40_pg_first"
+          computePgEssay6040={computePgEssay6040}
         />
       )}
 
-      {/* TAB 5: NILAI & KOREKSI ESAI */}
       {tab === 'grades' && (
         <GradesAndCorrectionPanel
           exams={exams}
@@ -1492,12 +1665,11 @@ export default function TeacherDashboard({
           refreshData={refreshData}
           showToast={showToast}
           onSubmissionsLoaded={(rows) =>
-            setLoadedGradesCount(Array.isArray(rows) ? rows.length : 0)
+            setLoadedGradesCount(Array.isArray(rows) ? rows.length : null)
           }
         />
       )}
 
-      {/* TAB 6: BERITA ACARA & ABSENSI */}
       {tab === 'berita_acara' && (
         <BeritaAcaraAttendancePanel
           exams={exams}
@@ -1509,7 +1681,6 @@ export default function TeacherDashboard({
         />
       )}
 
-      {/* MODAL KOREKSI ESAI */}
       {gradingSubmission && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-2xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden">
@@ -1530,8 +1701,9 @@ export default function TeacherDashboard({
             </div>
 
             <div className="p-6 overflow-y-auto space-y-5 flex-1">
-              {(gradingSubmission.exam?.questions || []).filter((q) => q.type === 'ESAI')
-                .length === 0 ? (
+              {(gradingSubmission.exam?.questions || []).filter(
+                (q) => q.type === 'ESAI'
+              ).length === 0 ? (
                 <div className="space-y-3 bg-amber-50 p-4 rounded-2xl border border-amber-200">
                   <p className="text-xs text-amber-900 font-semibold">
                     Paket ini tidak memiliki butir bertipe ESAI, namun Anda dapat memasukkan skor esai manual (0 – 100):
@@ -1556,7 +1728,8 @@ export default function TeacherDashboard({
                   .filter((q) => q.type === 'ESAI')
                   .map((q, idx) => {
                     const maxPts = Number(q.points) || 0;
-                    const studentAns = gradingSubmission.sub?.answers?.[q.id] || '';
+                    const studentAns =
+                      gradingSubmission.sub?.answers?.[q.id] || '';
                     return (
                       <div
                         key={q.id}
@@ -1564,7 +1737,9 @@ export default function TeacherDashboard({
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="text-sm font-bold text-slate-800">
-                            <span className="text-indigo-600 mr-1.5">Esai #{idx + 1}:</span>
+                            <span className="text-indigo-600 mr-1.5">
+                              Esai #{idx + 1}:
+                            </span>
                             <MathText text={q.question} />
                           </div>
                           <span className="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-900 text-xs font-extrabold shrink-0">
@@ -1579,7 +1754,9 @@ export default function TeacherDashboard({
                           {studentAns ? (
                             studentAns
                           ) : (
-                            <em className="text-slate-400">(Siswa tidak mengisi jawaban)</em>
+                            <em className="text-slate-400">
+                              (Siswa tidak mengisi jawaban)
+                            </em>
                           )}
                         </div>
 
@@ -1591,7 +1768,10 @@ export default function TeacherDashboard({
                             <button
                               type="button"
                               onClick={() =>
-                                setEssayScoresInput({ ...essayScoresInput, [q.id]: 0 })
+                                setEssayScoresInput({
+                                  ...essayScoresInput,
+                                  [q.id]: 0,
+                                })
                               }
                               className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold"
                             >
@@ -1612,7 +1792,10 @@ export default function TeacherDashboard({
                             <button
                               type="button"
                               onClick={() =>
-                                setEssayScoresInput({ ...essayScoresInput, [q.id]: maxPts })
+                                setEssayScoresInput({
+                                  ...essayScoresInput,
+                                  [q.id]: maxPts,
+                                })
                               }
                               className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold"
                             >
@@ -1666,7 +1849,6 @@ export default function TeacherDashboard({
         </div>
       )}
 
-      {/* MODAL DUPLIKAT PAKET SOAL */}
       {cloningExam && (
         <CloneExamModal
           sourceExam={cloningExam}

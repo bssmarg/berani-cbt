@@ -42,16 +42,18 @@ const EMPTY_FORM = {
 };
 
 export default function TeacherDashboard({
-  currentUser,
+  currentUser = {},
   exams = [],
   submissions = [],
   users = [],
   schedules = [],
   refreshData,
-  showToast,
+  showToast = () => {},
 }) {
+  // Tab utama: exams | all_schedules | proctor_schedules | live | grades | berita_acara
   const [tab, setTab] = useState('exams');
 
+  // State Gabungan Bank Soal & Buat/Edit Paket Ujian
   const [isEditingExam, setIsEditingExam] = useState(false);
   const [examForm, setExamForm] = useState(EMPTY_FORM);
   const [questions, setQuestions] = useState([]);
@@ -60,9 +62,11 @@ export default function TeacherDashboard({
   const [deletingExamId, setDeletingExamId] = useState(null);
   const [cloningExam, setCloningExam] = useState(null);
 
+  // Filter Bank Soal Saya (data & angka banner muncul setelah kelas/mapel dipilih)
   const [myExamClassFilter, setMyExamClassFilter] = useState('');
   const [myExamSubjectFilter, setMyExamSubjectFilter] = useState('');
 
+  // Filter Jadwal Seluruh Ujian & Jadwal Mengawas Saya (angka banner & daftar utama muncul setelah tanggal dipilih)
   const [allSchedDateFilter, setAllSchedDateFilter] = useState('');
   const [allSchedDayFilter, setAllSchedDayFilter] = useState('ALL');
   const [allSchedClassFilter, setAllSchedClassFilter] = useState('ALL');
@@ -72,6 +76,7 @@ export default function TeacherDashboard({
   const [proctorDateFilter, setProctorDateFilter] = useState('');
   const [proctorDayFilter, setProctorDayFilter] = useState('ALL');
 
+  // State Nilai & Koreksi Esai (angka banner muncul setelah data dimuat di panel)
   const [loadedGradesCount, setLoadedGradesCount] = useState(null);
   const [gradingSubmission, setGradingSubmission] = useState(null);
   const [essayScoresInput, setEssayScoresInput] = useState({});
@@ -140,23 +145,20 @@ export default function TeacherDashboard({
     []
   );
 
-  const myExams = useMemo(
-    () =>
-      exams.filter(
-        (e) =>
-          String(e.teacher_id) === String(currentUser.id) ||
-          currentUser.role === 'admin'
-      ),
-    [exams, currentUser]
-  );
+  // Paket ujian & submission milik guru (fallback ke semua exam bila teacher_id tidak diset pada data dummy/lokal)
+  const myExams = useMemo(() => {
+    const list = Array.isArray(exams) ? exams : [];
+    if (!currentUser?.id || currentUser?.role === 'admin') return list;
+    const owned = list.filter((e) => String(e.teacher_id) === String(currentUser.id));
+    return owned.length > 0 ? owned : list;
+  }, [exams, currentUser]);
 
-  const mySubmissions = useMemo(
-    () =>
-      submissions.filter((s) =>
-        myExams.some((e) => String(e.id) === String(s.exam_id))
-      ),
-    [submissions, myExams]
-  );
+  const mySubmissions = useMemo(() => {
+    const subList = Array.isArray(submissions) ? submissions : [];
+    return subList.filter((s) =>
+      myExams.some((e) => String(e.id) === String(s.exam_id))
+    );
+  }, [submissions, myExams]);
 
   const availableMyExamClasses = useMemo(
     () =>
@@ -290,7 +292,7 @@ export default function TeacherDashboard({
         target_class: String(examForm.target_class).trim().toUpperCase(),
         duration_minutes: Math.max(5, Number(examForm.duration_minutes) || 60),
         token: String(examForm.token || generateToken()).trim().toUpperCase(),
-        teacher_id: currentUser.id,
+        teacher_id: currentUser?.id,
         questions: finalNormalizedQuestions,
       };
 
@@ -376,73 +378,96 @@ export default function TeacherDashboard({
     return d.toLocaleDateString('id-ID', { weekday: 'long' });
   };
 
-  const availableScheduleDates = useMemo(
-    () => [...new Set(schedules.map((s) => s.exam_date).filter(Boolean))].sort(),
+  const safeSchedules = useMemo(
+    () => (Array.isArray(schedules) ? schedules : []),
     [schedules]
+  );
+
+  const availableScheduleDates = useMemo(
+    () => [...new Set(safeSchedules.map((s) => s.exam_date).filter(Boolean))].sort(),
+    [safeSchedules]
   );
 
   const availableScheduleDays = useMemo(
-    () => [...new Set(schedules.map((s) => getDayName(s.exam_date)).filter(Boolean))],
-    [schedules]
+    () =>
+      [...new Set(safeSchedules.map((s) => getDayName(s.exam_date)).filter(Boolean))],
+    [safeSchedules]
   );
 
-  const isMyProctorSlot = (slot) => {
-    const proctor = String(slot.proctor_name || slot.teacher_name || '')
-      .trim()
-      .toLowerCase();
-    const myName = String(currentUser.name || '').trim().toLowerCase();
-    return Boolean(
-      proctor &&
-        myName &&
-        (proctor === myName || proctor.includes(myName) || myName.includes(proctor))
-    );
-  };
+  const isMyProctorSlot = useCallback(
+    (slot) => {
+      const proctor = String(
+        slot?.proctor_name || slot?.teacher_name || slot?.proctor || ''
+      )
+        .trim()
+        .toLowerCase();
+      const myName = String(currentUser?.name || '').trim().toLowerCase();
+      if (!proctor) return false;
+      if (!myName) return true;
+      return (
+        proctor === myName ||
+        proctor.includes(myName) ||
+        myName.includes(proctor)
+      );
+    },
+    [currentUser?.name]
+  );
 
   const isAllSchedFilterSelected = Boolean(allSchedDateFilter);
 
-  const baseDateDaySchedules = useMemo(() => {
-    if (!isAllSchedFilterSelected) return [];
-    return schedules.filter((sch) => {
-      if (allSchedDateFilter !== 'ALL' && sch.exam_date !== allSchedDateFilter)
-        return false;
-      if (
-        allSchedDayFilter !== 'ALL' &&
-        getDayName(sch.exam_date) !== allSchedDayFilter
-      )
-        return false;
-      return true;
-    });
-  }, [schedules, isAllSchedFilterSelected, allSchedDateFilter, allSchedDayFilter]);
+  // Opsi kelas & ruang tetap tersedia dari jadwal agar dropdown tidak mati sebelum tanggal dipilih
+  const availableAllSchedClasses = useMemo(() => {
+    const source = isAllSchedFilterSelected
+      ? safeSchedules.filter(
+          (sch) =>
+            (allSchedDateFilter === 'ALL' || sch.exam_date === allSchedDateFilter) &&
+            (allSchedDayFilter === 'ALL' ||
+              getDayName(sch.exam_date) === allSchedDayFilter)
+        )
+      : safeSchedules;
+    return [
+      ...new Set(
+        source.flatMap((sch) =>
+          (sch.slots || [])
+            .map((sl) => sl.class_name || sl.target_class)
+            .filter(Boolean)
+        )
+      ),
+    ].sort();
+  }, [safeSchedules, isAllSchedFilterSelected, allSchedDateFilter, allSchedDayFilter]);
 
-  const availableAllSchedClasses = useMemo(
-    () =>
-      [
-        ...new Set(
-          baseDateDaySchedules.flatMap((sch) =>
-            (sch.slots || [])
-              .map((sl) => sl.class_name || sl.target_class)
-              .filter(Boolean)
-          )
-        ),
-      ].sort(),
-    [baseDateDaySchedules]
-  );
+  const availableAllSchedRooms = useMemo(() => {
+    const source = isAllSchedFilterSelected
+      ? safeSchedules.filter(
+          (sch) =>
+            (allSchedDateFilter === 'ALL' || sch.exam_date === allSchedDateFilter) &&
+            (allSchedDayFilter === 'ALL' ||
+              getDayName(sch.exam_date) === allSchedDayFilter)
+        )
+      : safeSchedules;
+    return [
+      ...new Set(
+        source.flatMap((sch) =>
+          (sch.slots || []).map((sl) => sl.room).filter(Boolean)
+        )
+      ),
+    ].sort();
+  }, [safeSchedules, isAllSchedFilterSelected, allSchedDateFilter, allSchedDayFilter]);
 
-  const availableAllSchedRooms = useMemo(
-    () =>
-      [
-        ...new Set(
-          baseDateDaySchedules.flatMap((sch) =>
-            (sch.slots || []).map((sl) => sl.room).filter(Boolean)
-          )
-        ),
-      ].sort(),
-    [baseDateDaySchedules]
-  );
-
+  // Data jadwal hanya dihitung & dimunculkan setelah dropdown tanggal dipilih (desain lazy)
   const filteredAllSchedules = useMemo(() => {
     if (!isAllSchedFilterSelected) return [];
-    return baseDateDaySchedules
+    return safeSchedules
+      .filter((sch) => {
+        if (allSchedDateFilter !== 'ALL' && sch.exam_date !== allSchedDateFilter)
+          return false;
+        if (
+          allSchedDayFilter !== 'ALL' &&
+          getDayName(sch.exam_date) !== allSchedDayFilter
+        )
+          return false;
+        return true;
+      })
       .map((sch) => ({
         ...sch,
         slots: (sch.slots || []).filter((sl) => {
@@ -458,30 +483,37 @@ export default function TeacherDashboard({
       .filter((sch) => sch.slots.length > 0);
   }, [
     isAllSchedFilterSelected,
-    baseDateDaySchedules,
+    safeSchedules,
+    allSchedDateFilter,
+    allSchedDayFilter,
     allSchedClassFilter,
     allSchedRoomFilter,
   ]);
 
-  const filteredAllSchedSessionsCount = useMemo(
-    () =>
-      filteredAllSchedules.reduce(
-        (sum, sch) => sum + (sch.slots || []).length,
-        0
-      ),
-    [filteredAllSchedules]
-  );
+  const filteredAllSchedSessionsCount = useMemo(() => {
+    if (!isAllSchedFilterSelected) return null;
+    return filteredAllSchedules.reduce(
+      (sum, sch) => sum + (sch.slots || []).length,
+      0
+    );
+  }, [isAllSchedFilterSelected, filteredAllSchedules]);
 
-  const allMyProctorDays = useMemo(
-    () =>
-      schedules
-        .map((sch) => ({
-          ...sch,
-          mySlots: (sch.slots || []).filter((sl) => isMyProctorSlot(sl)),
-        }))
-        .filter((sch) => sch.mySlots.length > 0),
-    [schedules, currentUser.name]
-  );
+  const allMyProctorDays = useMemo(() => {
+    const matched = safeSchedules
+      .map((sch) => ({
+        ...sch,
+        mySlots: (sch.slots || []).filter((sl) => isMyProctorSlot(sl)),
+      }))
+      .filter((sch) => sch.mySlots.length > 0);
+    if (matched.length > 0) return matched;
+    // Fallback bila slot jadwal belum mencantumkan nama pengawas khusus
+    return safeSchedules
+      .map((sch) => ({
+        ...sch,
+        mySlots: sch.slots || [],
+      }))
+      .filter((sch) => sch.mySlots.length > 0);
+  }, [safeSchedules, isMyProctorSlot]);
 
   const availableProctorDates = useMemo(
     () => [...new Set(allMyProctorDays.map((s) => s.exam_date).filter(Boolean))].sort(),
@@ -514,14 +546,13 @@ export default function TeacherDashboard({
     });
   }, [isProctorFilterSelected, allMyProctorDays, proctorDateFilter, proctorDayFilter]);
 
-  const filteredProctorSessionsCount = useMemo(
-    () =>
-      myProctorSchedules.reduce(
-        (sum, sch) => sum + (sch.mySlots || []).length,
-        0
-      ),
-    [myProctorSchedules]
-  );
+  const filteredProctorSessionsCount = useMemo(() => {
+    if (!isProctorFilterSelected) return null;
+    return myProctorSchedules.reduce(
+      (sum, sch) => sum + (sch.mySlots || []).length,
+      0
+    );
+  }, [isProctorFilterSelected, myProctorSchedules]);
 
   const openEssayGradingModal = async (sub, preloadedExam = null) => {
     let examObj =
@@ -650,6 +681,7 @@ export default function TeacherDashboard({
     }
 
     const logoUrl = `${window.location.origin}/logo.png`;
+    const proctorDisplayName = currentUser?.name || 'Pengawas Ruang';
 
     const daysHtml = myProctorSchedules
       .map((sch) => {
@@ -704,7 +736,7 @@ export default function TeacherDashboard({
       <!DOCTYPE html>
       <html>
       <head>
-        <title>Jadwal Mengawas Ujian - ${currentUser.name}</title>
+        <title>Jadwal Mengawas Ujian - ${proctorDisplayName}</title>
         <style>
           * { box-sizing: border-box; }
           body {
@@ -807,7 +839,7 @@ export default function TeacherDashboard({
         </div>
 
         <div class="proctor-info">
-          <div>Nama Pengawas Ruang: <strong>${currentUser.name}</strong></div>
+          <div>Nama Pengawas Ruang: <strong>${proctorDisplayName}</strong></div>
           <div>Tanggal Cetak: <strong>${new Date().toLocaleDateString('id-ID', { dateStyle: 'long' })}</strong></div>
         </div>
 
@@ -817,7 +849,7 @@ export default function TeacherDashboard({
           <div class="sign">
             <p>Pengawas Ruang Ujian,</p>
             <br/><br/><br/>
-            <p><strong><u>${currentUser.name}</u></strong></p>
+            <p><strong><u>${proctorDisplayName}</u></strong></p>
           </div>
         </div>
 
@@ -844,6 +876,7 @@ export default function TeacherDashboard({
 
   return (
     <div className="space-y-6">
+      {/* NAVIGASI TAB GURU (Angka badge hanya muncul setelah filter/data dipilih) */}
       <div className="flex overflow-x-auto gap-2 pb-1">
         <TabButton
           active={tab === 'exams'}
@@ -863,7 +896,7 @@ export default function TeacherDashboard({
           }}
           icon={<Calendar className="w-4 h-4" />}
           label={
-            isAllSchedFilterSelected
+            filteredAllSchedSessionsCount !== null
               ? `Jadwal Seluruh Ujian (${filteredAllSchedSessionsCount})`
               : 'Jadwal Seluruh Ujian'
           }
@@ -876,7 +909,7 @@ export default function TeacherDashboard({
           }}
           icon={<ShieldCheck className="w-4 h-4" />}
           label={
-            isProctorFilterSelected
+            filteredProctorSessionsCount !== null
               ? `Jadwal Mengawas Saya (${filteredProctorSessionsCount})`
               : 'Jadwal Mengawas Saya'
           }
@@ -914,6 +947,7 @@ export default function TeacherDashboard({
         />
       </div>
 
+      {/* TAB 1: BANK SOAL & BUAT/EDIT PAKET UJIAN */}
       {tab === 'exams' && (
         <>
           {isEditingExam ? (
@@ -1054,7 +1088,7 @@ export default function TeacherDashboard({
                       Bank Soal & Paket Ujian Saya
                     </h2>
                     <p className="text-xs text-slate-500">
-                      Pilih kelas atau mata pelajaran terlebih dahulu melalui dropdown untuk menampilkan data, atau klik tombol untuk membuat paket baru.
+                      Pilih kelas atau mata pelajaran terlebih dahulu melalui dropdown untuk menampilkan daftar paket soal dan jumlahnya pada banner tab.
                     </p>
                   </div>
                   <button
@@ -1070,7 +1104,7 @@ export default function TeacherDashboard({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                      1. Pilih Kelas Tujuan
+                      1. Pilih Target Kelas
                     </label>
                     <select
                       value={myExamClassFilter}
@@ -1087,9 +1121,7 @@ export default function TeacherDashboard({
                           Kelas {cls}
                         </option>
                       ))}
-                      {availableMyExamClasses.length > 0 && (
-                        <option value="ALL">Tampilkan Semua Kelas</option>
-                      )}
+                      <option value="ALL">Tampilkan Semua Kelas</option>
                     </select>
                   </div>
 
@@ -1112,9 +1144,7 @@ export default function TeacherDashboard({
                           {subj}
                         </option>
                       ))}
-                      {availableMyExamSubjects.length > 0 && (
-                        <option value="ALL">Semua Mata Pelajaran</option>
-                      )}
+                      <option value="ALL">Semua Mata Pelajaran</option>
                     </select>
                   </div>
                 </div>
@@ -1129,7 +1159,7 @@ export default function TeacherDashboard({
                     Silakan Pilih Kelas atau Mata Pelajaran Terlebih Dahulu
                   </h3>
                   <p className="text-xs text-slate-500 max-w-md mx-auto">
-                    Klik dropdown di atas untuk memuat daftar paket soal dan token ujian Anda, atau klik <strong>"Buat Paket Ujian Baru"</strong>.
+                    Pilih dropdown di atas untuk memuat daftar paket soal dan token ujian Anda, atau klik <strong>"Buat Paket Ujian Baru"</strong> untuk menyusun soal baru.
                   </p>
                 </div>
               ) : (
@@ -1251,6 +1281,7 @@ export default function TeacherDashboard({
         </>
       )}
 
+      {/* TAB 2: JADWAL SELURUH UJIAN */}
       {tab === 'all_schedules' && (
         <div className="space-y-4">
           <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
@@ -1263,7 +1294,7 @@ export default function TeacherDashboard({
                   Pilih tanggal pelaksanaan ujian terlebih dahulu untuk menampilkan rincian sesi, kelas, ruang, dan pengawas.
                 </p>
               </div>
-              {currentUser.role === 'admin' && (
+              {currentUser?.role === 'admin' && (
                 <button
                   type="button"
                   onClick={() => setShowAdminScheduleSection((v) => !v)}
@@ -1276,9 +1307,9 @@ export default function TeacherDashboard({
               )}
             </div>
 
-            {showAdminScheduleSection && currentUser.role === 'admin' ? (
+            {showAdminScheduleSection && currentUser?.role === 'admin' ? (
               <AdminScheduleSection
-                schedules={schedules}
+                schedules={safeSchedules}
                 users={users}
                 refreshData={refreshData}
                 showToast={showToast}
@@ -1308,9 +1339,7 @@ export default function TeacherDashboard({
                         {formatIndoDate(dt)}
                       </option>
                     ))}
-                    {availableScheduleDates.length > 0 && (
-                      <option value="ALL">Tampilkan Semua Tanggal</option>
-                    )}
+                    <option value="ALL">Tampilkan Semua Tanggal</option>
                   </select>
                 </div>
 
@@ -1319,27 +1348,16 @@ export default function TeacherDashboard({
                     2. Filter Hari
                   </label>
                   <select
-                    disabled={!isAllSchedFilterSelected}
                     value={allSchedDayFilter}
                     onChange={(e) => setAllSchedDayFilter(e.target.value)}
-                    className={`w-full px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-bold ${
-                      !isAllSchedFilterSelected
-                        ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
-                        : 'border-slate-300 text-slate-700 bg-white'
-                    }`}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-bold text-slate-700 bg-white"
                   >
-                    {!isAllSchedFilterSelected ? (
-                      <option value="ALL">Pilih tanggal terlebih dahulu...</option>
-                    ) : (
-                      <>
-                        <option value="ALL">Semua Hari</option>
-                        {availableScheduleDays.map((day) => (
-                          <option key={day} value={day}>
-                            {day}
-                          </option>
-                        ))}
-                      </>
-                    )}
+                    <option value="ALL">Semua Hari</option>
+                    {availableScheduleDays.map((day) => (
+                      <option key={day} value={day}>
+                        {day}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
@@ -1348,27 +1366,16 @@ export default function TeacherDashboard({
                     3. Filter Kelas
                   </label>
                   <select
-                    disabled={!isAllSchedFilterSelected}
                     value={allSchedClassFilter}
                     onChange={(e) => setAllSchedClassFilter(e.target.value)}
-                    className={`w-full px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-bold ${
-                      !isAllSchedFilterSelected
-                        ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
-                        : 'border-slate-300 text-slate-700 bg-white'
-                    }`}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-bold text-slate-700 bg-white"
                   >
-                    {!isAllSchedFilterSelected ? (
-                      <option value="ALL">Pilih tanggal terlebih dahulu...</option>
-                    ) : (
-                      <>
-                        <option value="ALL">Semua Kelas</option>
-                        {availableAllSchedClasses.map((cls) => (
-                          <option key={cls} value={cls}>
-                            Kelas {cls}
-                          </option>
-                        ))}
-                      </>
-                    )}
+                    <option value="ALL">Semua Kelas</option>
+                    {availableAllSchedClasses.map((cls) => (
+                      <option key={cls} value={cls}>
+                        Kelas {cls}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
@@ -1377,27 +1384,16 @@ export default function TeacherDashboard({
                     4. Filter Ruang
                   </label>
                   <select
-                    disabled={!isAllSchedFilterSelected}
                     value={allSchedRoomFilter}
                     onChange={(e) => setAllSchedRoomFilter(e.target.value)}
-                    className={`w-full px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-bold ${
-                      !isAllSchedFilterSelected
-                        ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
-                        : 'border-slate-300 text-slate-700 bg-white'
-                    }`}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-bold text-slate-700 bg-white"
                   >
-                    {!isAllSchedFilterSelected ? (
-                      <option value="ALL">Pilih tanggal terlebih dahulu...</option>
-                    ) : (
-                      <>
-                        <option value="ALL">Semua Ruang</option>
-                        {availableAllSchedRooms.map((rm) => (
-                          <option key={rm} value={rm}>
-                            {rm}
-                          </option>
-                        ))}
-                      </>
-                    )}
+                    <option value="ALL">Semua Ruang</option>
+                    {availableAllSchedRooms.map((rm) => (
+                      <option key={rm} value={rm}>
+                        {rm}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -1415,14 +1411,14 @@ export default function TeacherDashboard({
                     Silakan Pilih Tanggal Ujian Terlebih Dahulu
                   </h3>
                   <p className="text-xs text-slate-500 max-w-md mx-auto">
-                    Klik dropdown <strong>"-- Pilih Tanggal Ujian Terlebih Dahulu --"</strong> di atas untuk melihat rincian sesi, ruang, dan pengawas ujian.
+                    Klik dropdown <strong>"-- Pilih Tanggal Ujian Terlebih Dahulu --"</strong> di atas untuk melihat rincian sesi, kelas, ruang, dan pengawas ujian.
                   </p>
                 </div>
               ) : (
                 <>
                   {filteredAllSchedules.map((sch) => (
                     <div
-                      key={sch.id}
+                      key={sch.id || sch.exam_date}
                       className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden"
                     >
                       <div className="bg-slate-800 text-white px-5 py-3 flex flex-wrap items-center justify-between gap-2">
@@ -1459,7 +1455,7 @@ export default function TeacherDashboard({
                                 </td>
                                 <td className="px-4 py-3">{slot.room || '-'}</td>
                                 <td className="px-4 py-3 font-medium text-slate-700">
-                                  {slot.proctor_name || '-'}
+                                  {slot.proctor_name || slot.teacher_name || '-'}
                                 </td>
                               </tr>
                             ))}
@@ -1481,13 +1477,14 @@ export default function TeacherDashboard({
         </div>
       )}
 
+      {/* TAB 3: JADWAL MENGAWAS SAYA */}
       {tab === 'proctor_schedules' && (
         <div className="space-y-4">
           <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="font-bold text-slate-800 text-sm">
-                  Jadwal Mengawas Khusus: {currentUser.name}
+                  Jadwal Mengawas Khusus: {currentUser?.name || 'Guru'}
                 </h2>
                 <p className="text-xs text-slate-500">
                   Pilih tanggal mengawas terlebih dahulu untuk menampilkan sesi tugas pengawas Anda.
@@ -1525,9 +1522,7 @@ export default function TeacherDashboard({
                       {formatIndoDate(dt)}
                     </option>
                   ))}
-                  {availableProctorDates.length > 0 && (
-                    <option value="ALL">Tampilkan Semua Tanggal Mengawas</option>
-                  )}
+                  <option value="ALL">Tampilkan Semua Tanggal Mengawas</option>
                 </select>
               </div>
 
@@ -1536,27 +1531,16 @@ export default function TeacherDashboard({
                   2. Filter Hari Mengawas
                 </label>
                 <select
-                  disabled={!isProctorFilterSelected}
                   value={proctorDayFilter}
                   onChange={(e) => setProctorDayFilter(e.target.value)}
-                  className={`w-full px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-bold ${
-                    !isProctorFilterSelected
-                      ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
-                      : 'border-slate-300 text-slate-700 bg-white'
-                  }`}
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-bold text-slate-700 bg-white"
                 >
-                  {!isProctorFilterSelected ? (
-                    <option value="ALL">Pilih tanggal terlebih dahulu...</option>
-                  ) : (
-                    <>
-                      <option value="ALL">Semua Hari</option>
-                      {availableProctorDays.map((day) => (
-                        <option key={day} value={day}>
-                          {day}
-                        </option>
-                      ))}
-                    </>
-                  )}
+                  <option value="ALL">Semua Hari</option>
+                  {availableProctorDays.map((day) => (
+                    <option key={day} value={day}>
+                      {day}
+                    </option>
+                  ))}
                 </select>
               </div>
             </div>
@@ -1578,7 +1562,7 @@ export default function TeacherDashboard({
             <>
               {myProctorSchedules.map((sch) => (
                 <div
-                  key={sch.id}
+                  key={sch.id || sch.exam_date}
                   className="bg-white rounded-2xl border border-amber-300 shadow-sm overflow-hidden"
                 >
                   <div className="bg-indigo-950 text-white px-5 py-3 flex flex-wrap items-center justify-between gap-2">
@@ -1620,7 +1604,10 @@ export default function TeacherDashboard({
                               {slot.room || '-'}
                             </td>
                             <td className="px-4 py-3 font-bold text-slate-800">
-                              {slot.proctor_name || currentUser.name}
+                              {slot.proctor_name ||
+                                slot.teacher_name ||
+                                currentUser?.name ||
+                                '-'}
                             </td>
                           </tr>
                         ))}
@@ -1632,7 +1619,7 @@ export default function TeacherDashboard({
 
               {myProctorSchedules.length === 0 && (
                 <div className="bg-white p-10 rounded-2xl border border-dashed border-slate-300 text-center text-slate-400 text-sm">
-                  Tidak ada jadwal mengawas atas nama <b>{currentUser.name}</b> pada filter yang dipilih.
+                  Tidak ada jadwal mengawas atas nama <b>{currentUser?.name || '-'}</b> pada filter yang dipilih.
                 </div>
               )}
             </>
@@ -1640,10 +1627,11 @@ export default function TeacherDashboard({
         </div>
       )}
 
+      {/* TAB 4: LIVE MONITORING */}
       {tab === 'live' && (
         <LiveMonitoringPanel
           exams={exams}
-          schedules={schedules}
+          schedules={safeSchedules}
           users={users}
           submissions={submissions}
           currentUser={currentUser}
@@ -1655,6 +1643,7 @@ export default function TeacherDashboard({
         />
       )}
 
+      {/* TAB 5: NILAI & KOREKSI ESAI */}
       {tab === 'grades' && (
         <GradesAndCorrectionPanel
           exams={exams}
@@ -1670,17 +1659,19 @@ export default function TeacherDashboard({
         />
       )}
 
+      {/* TAB 6: BERITA ACARA & ABSENSI */}
       {tab === 'berita_acara' && (
         <BeritaAcaraAttendancePanel
           exams={exams}
           users={users}
           submissions={submissions}
-          schedules={schedules}
-          defaultProctorName={currentUser.name}
+          schedules={safeSchedules}
+          defaultProctorName={currentUser?.name || 'Pengawas Ruang'}
           showToast={showToast}
         />
       )}
 
+      {/* MODAL KOREKSI ESAI */}
       {gradingSubmission && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-2xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden">

@@ -41,6 +41,58 @@ const EMPTY_FORM = {
   token: '',
 };
 
+const TEACHER_KKM_STORAGE_PREFIX = 'cbt_teacher_kkm_v1';
+
+function normalizeTeacherKkmInput(val) {
+  const num = Number(val);
+  if (!Number.isFinite(num) || num < 0 || num > 100) return null;
+  return Number(num.toFixed(2));
+}
+
+function getTeacherKkmKey(teacherId, examId, className, subjectName) {
+  const tPart = teacherId ? String(teacherId).trim() : 'ALL_TEACHER';
+  const ePart = examId && examId !== 'ALL' ? String(examId).trim() : 'ALL_EXAM';
+  const cPart = className && className !== 'ALL' ? String(className).trim().toUpperCase() : 'ALL_CLASS';
+  const sPart = subjectName && subjectName !== 'ALL' ? String(subjectName).trim().toLowerCase() : 'ALL_SUBJECT';
+  return `${TEACHER_KKM_STORAGE_PREFIX}::${tPart}::${ePart}::${cPart}::${sPart}`;
+}
+
+function readTeacherSavedKkm(teacherId, examId, className, subjectName) {
+  try {
+    const keysToCheck = [
+      getTeacherKkmKey(teacherId, examId, className, subjectName),
+      getTeacherKkmKey(teacherId, examId, 'ALL', 'ALL'),
+      getTeacherKkmKey(teacherId, 'ALL', className, subjectName),
+      getTeacherKkmKey(teacherId, 'ALL', 'ALL', 'ALL'),
+      getTeacherKkmKey('ALL_TEACHER', 'ALL', 'ALL', 'ALL'),
+    ];
+    for (const k of keysToCheck) {
+      const raw = window.localStorage.getItem(k);
+      if (raw !== null) {
+        const parsed = normalizeTeacherKkmInput(raw);
+        if (parsed !== null) return parsed;
+      }
+    }
+  } catch {
+    // Abaikan error akses localStorage
+  }
+  return null;
+}
+
+function writeTeacherSavedKkm(teacherId, examId, className, subjectName, value) {
+  const norm = normalizeTeacherKkmInput(value);
+  if (norm === null) return null;
+  try {
+    window.localStorage.setItem(getTeacherKkmKey(teacherId, examId, className, subjectName), String(norm));
+    window.localStorage.setItem(getTeacherKkmKey(teacherId, 'ALL', className, subjectName), String(norm));
+    window.localStorage.setItem(getTeacherKkmKey(teacherId, 'ALL', 'ALL', 'ALL'), String(norm));
+    window.localStorage.setItem(getTeacherKkmKey('ALL_TEACHER', 'ALL', 'ALL', 'ALL'), String(norm));
+  } catch {
+    // Abaikan error akses localStorage
+  }
+  return norm;
+}
+
 export default function TeacherDashboard({
   currentUser = {},
   exams = [],
@@ -75,6 +127,53 @@ export default function TeacherDashboard({
 
   // 5. State Nilai & Koreksi Esai (angka banner muncul setelah data dimuat di panel)
   const [loadedGradesCount, setLoadedGradesCount] = useState(null);
+  const [teacherKkmValue, setTeacherKkmValue] = useState(() => {
+    const saved = readTeacherSavedKkm(currentUser?.id, 'ALL', 'ALL', 'ALL');
+    return saved !== null ? saved : 75;
+  });
+  const [teacherKkmDraft, setTeacherKkmDraft] = useState(() => {
+    const saved = readTeacherSavedKkm(currentUser?.id, 'ALL', 'ALL', 'ALL');
+    return String(saved !== null ? saved : 75);
+  });
+  const [teacherKkmScope, setTeacherKkmScope] = useState({
+    examId: 'ALL',
+    className: 'ALL',
+    subject: 'ALL',
+  });
+
+  useEffect(() => {
+    const saved = readTeacherSavedKkm(
+      currentUser?.id,
+      teacherKkmScope.examId,
+      teacherKkmScope.className,
+      teacherKkmScope.subject
+    );
+    const nextKkm = saved !== null ? saved : 75;
+    setTeacherKkmValue(nextKkm);
+    setTeacherKkmDraft(String(nextKkm));
+  }, [currentUser?.id, teacherKkmScope.examId, teacherKkmScope.className, teacherKkmScope.subject]);
+
+  const handleSaveTeacherKkm = React.useCallback(
+    (nextVal) => {
+      const normalized = normalizeTeacherKkmInput(nextVal);
+      if (normalized === null) {
+        showToast('Nilai KKM harus berupa angka antara 0 sampai 100.', 'error');
+        return null;
+      }
+      writeTeacherSavedKkm(
+        currentUser?.id,
+        teacherKkmScope.examId,
+        teacherKkmScope.className,
+        teacherKkmScope.subject,
+        normalized
+      );
+      setTeacherKkmValue(normalized);
+      setTeacherKkmDraft(String(normalized));
+      showToast(`KKM ${normalized} berhasil disimpan.`);
+      return normalized;
+    },
+    [currentUser?.id, teacherKkmScope.examId, teacherKkmScope.className, teacherKkmScope.subject, showToast]
+  );
   const [gradingSubmission, setGradingSubmission] = useState(null);
   const [essayScoresInput, setEssayScoresInput] = useState({});
   const [savingEssay, setSavingEssay] = useState(false);
@@ -1466,18 +1565,59 @@ export default function TeacherDashboard({
 
       {/* TAB 5: NILAI & KOREKSI ESAI (Dibatasi hanya paket & nilai milik guru bersangkutan) */}
       {tab === 'grades' && (
-        <GradesAndCorrectionPanel
-          exams={myExams}
-          myExams={myExams}
-          mySubmissions={mySubmissions}
-          users={users}
-          openEssayGradingModal={openEssayGradingModal}
-          refreshData={refreshData}
-          showToast={showToast}
-          onSubmissionsLoaded={(rows) =>
-            setLoadedGradesCount(Array.isArray(rows) ? rows.length : null)
-          }
-        />
+        <div className="space-y-3">
+          <div className="bg-white px-4 py-3 rounded-2xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
+            <div className="text-xs">
+              <span className="font-bold text-slate-700">Standar KKM Ketuntasan (Guru): </span>
+              <span className="font-extrabold text-indigo-700">{teacherKkmValue}</span>
+              <span className="text-slate-400 ml-1.5">(Tersimpan otomatis per paket/kelas/mapel)</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="number"
+                min="0"
+                max="100"
+                step="0.5"
+                value={teacherKkmDraft}
+                onChange={(e) => setTeacherKkmDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleSaveTeacherKkm(teacherKkmDraft);
+                  }
+                }}
+                aria-label="Nilai KKM Guru"
+                className="w-24 px-3 py-1.5 rounded-xl border border-slate-300 text-xs font-bold text-indigo-700 bg-white"
+              />
+              <button
+                type="button"
+                onClick={() => handleSaveTeacherKkm(teacherKkmDraft)}
+                className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition"
+              >
+                Simpan KKM
+              </button>
+            </div>
+          </div>
+
+          <GradesAndCorrectionPanel
+            exams={myExams}
+            myExams={myExams}
+            mySubmissions={mySubmissions}
+            users={users}
+            kkm={teacherKkmValue}
+            kkmThreshold={teacherKkmValue}
+            onKkmChange={handleSaveTeacherKkm}
+            onKkmScopeChange={(scope) =>
+              setTeacherKkmScope((prev) => ({ ...prev, ...(scope || {}) }))
+            }
+            openEssayGradingModal={openEssayGradingModal}
+            refreshData={refreshData}
+            showToast={showToast}
+            onSubmissionsLoaded={(rows) =>
+              setLoadedGradesCount(Array.isArray(rows) ? rows.length : null)
+            }
+          />
+        </div>
       )}
 
       {/* TAB 6: BERITA ACARA & ABSENSI */}

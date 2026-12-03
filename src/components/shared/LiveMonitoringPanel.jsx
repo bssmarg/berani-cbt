@@ -4,6 +4,7 @@ import {
   Users, Trash2, CheckCircle2, AlertTriangle
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
+import LiveMonitoringExamSelector from '../common/LiveMonitoringExamSelector';
 
 export default function LiveMonitoringPanel({
   exams = [],
@@ -18,6 +19,7 @@ export default function LiveMonitoringPanel({
 }) {
   const [selectedSubject, setSelectedSubject] = useState('');
   const [selectedClass, setSelectedClass] = useState('');
+  const [selectedExamId, setSelectedExamId] = useState('__NONE__');
   const [statusFilter, setStatusFilter] = useState('ALL'); // ALL | WORKING | ISSUE | FINISHED
   const [sessions, setSessions] = useState([]);
   const [loadingSessions, setLoadingSessions] = useState(false);
@@ -34,6 +36,7 @@ export default function LiveMonitoringPanel({
     [submissions]
   );
 
+  // Jika mode guru monitor seluruh mapel aktif, izinkan semua mapel & kelas pada daftar ujian
   const canMonitorAllSubjects = Boolean(
     currentUser?.role === 'admin' || currentUser?.isTeacherMonitorAll
   );
@@ -51,9 +54,7 @@ export default function LiveMonitoringPanel({
   const examsBySubject = useMemo(() => {
     if (!selectedSubject || selectedSubject === 'ALL') return safeExams;
     return safeExams.filter(
-      (e) =>
-        String(e?.subject || '').trim().toLowerCase() ===
-        selectedSubject.toLowerCase()
+      (e) => String(e?.subject || '').trim().toLowerCase() === selectedSubject.toLowerCase()
     );
   }, [safeExams, selectedSubject]);
 
@@ -67,32 +68,22 @@ export default function LiveMonitoringPanel({
     return [...set].sort((a, b) => a.localeCompare(b));
   }, [examsBySubject]);
 
-  const isFilterReady = Boolean(selectedSubject || selectedClass);
-
-  // Paket ujian aktif yang sesuai dengan pilihan Mapel & Kelas (tanpa dropdown paket ujian terpisah)
-  const matchedExams = useMemo(() => {
-    if (!isFilterReady) return [];
+  const filteredExamsForDropdown = useMemo(() => {
     return examsBySubject.filter((e) => {
       if (!selectedClass || selectedClass === 'ALL') return true;
       return (
-        String(e?.target_class || '').trim().toUpperCase() ===
-        selectedClass.toUpperCase()
+        String(e?.target_class || '').trim().toUpperCase() === selectedClass.toUpperCase()
       );
     });
-  }, [isFilterReady, examsBySubject, selectedClass]);
+  }, [examsBySubject, selectedClass]);
 
-  const activeExam = matchedExams[0] || null;
-  const matchedExamIds = useMemo(
-    () => matchedExams.map((e) => e.id).filter((id) => id !== undefined && id !== null),
-    [matchedExams]
-  );
-  const matchedExamIdKey = useMemo(
-    () => matchedExamIds.map((id) => String(id)).sort().join(','),
-    [matchedExamIds]
-  );
+  const activeExam =
+    selectedExamId && selectedExamId !== '__NONE__'
+      ? safeExams.find((e) => String(e.id) === String(selectedExamId)) || null
+      : null;
 
   const fetchSessions = useCallback(async () => {
-    if (matchedExamIds.length === 0) {
+    if (!selectedExamId || selectedExamId === '__NONE__') {
       setSessions([]);
       return;
     }
@@ -103,7 +94,7 @@ export default function LiveMonitoringPanel({
         .select(
           'id, exam_id, student_id, student_name, class_name, answers, answered_count, total_questions, remaining_seconds, extra_minutes, status, last_active, started_at'
         )
-        .in('exam_id', matchedExamIds);
+        .eq('exam_id', selectedExamId);
 
       if (!error && data) {
         const latestByStudent = {};
@@ -124,10 +115,10 @@ export default function LiveMonitoringPanel({
     } finally {
       setLoadingSessions(false);
     }
-  }, [matchedExamIdKey]);
+  }, [selectedExamId]);
 
   useEffect(() => {
-    if (matchedExamIds.length === 0) {
+    if (!selectedExamId || selectedExamId === '__NONE__') {
       setSessions([]);
       return;
     }
@@ -136,17 +127,11 @@ export default function LiveMonitoringPanel({
       fetchSessions();
     }, 8000);
     return () => clearInterval(interval);
-  }, [fetchSessions, matchedExamIds.length]);
+  }, [fetchSessions, selectedExamId]);
 
   const targetStudents = useMemo(() => {
-    if (!isFilterReady) return [];
-    const targetCls =
-      selectedClass && selectedClass !== 'ALL'
-        ? String(selectedClass).trim().toUpperCase()
-        : activeExam?.target_class
-        ? String(activeExam.target_class).trim().toUpperCase()
-        : '';
-
+    if (!activeExam) return [];
+    const targetCls = String(activeExam.target_class || '').trim().toUpperCase();
     return safeUsers
       .filter(
         (u) =>
@@ -155,23 +140,14 @@ export default function LiveMonitoringPanel({
             String(u.class_name || '').trim().toUpperCase() === targetCls)
       )
       .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-  }, [isFilterReady, selectedClass, activeExam, safeUsers]);
+  }, [activeExam, safeUsers]);
 
   const examSubmissions = useMemo(() => {
-    if (matchedExamIds.length === 0) return [];
-    const idSet = new Set(matchedExamIds.map((id) => String(id)));
-    return safeSubmissions.filter((s) => idSet.has(String(s.exam_id)));
-  }, [matchedExamIds, safeSubmissions]);
-
-  const totalQuestionsCount = useMemo(() => {
-    if (activeExam?.questions?.length) return activeExam.questions.length;
-    const fromMatched = matchedExams.find(
-      (e) => Array.isArray(e.questions) && e.questions.length > 0
+    if (!activeExam) return [];
+    return safeSubmissions.filter(
+      (s) => String(s.exam_id) === String(activeExam.id)
     );
-    if (fromMatched) return fromMatched.questions.length;
-    const fromSess = sessions.find((s) => Number(s.total_questions) > 0);
-    return fromSess ? Number(fromSess.total_questions) : 0;
-  }, [activeExam, matchedExams, sessions]);
+  }, [activeExam, safeSubmissions]);
 
   const handleAddTimeStudent = async (stu, minutesToAdd) => {
     if (!activeExam || !minutesToAdd || Number(minutesToAdd) <= 0) return;
@@ -211,7 +187,7 @@ export default function LiveMonitoringPanel({
             class_name: stu.class_name,
             answers: {},
             answered_count: 0,
-            total_questions: totalQuestionsCount,
+            total_questions: activeExam.questions?.length || 0,
             remaining_seconds: baseSecs,
             extra_minutes: mins,
             status: 'working',
@@ -295,7 +271,7 @@ export default function LiveMonitoringPanel({
           await supabase
             .from('exam_sessions')
             .delete()
-            .eq('exam_id', sub.exam_id || activeExam.id)
+            .eq('exam_id', activeExam.id)
             .eq('student_id', stu.id);
         }
         showToast?.(
@@ -325,7 +301,7 @@ export default function LiveMonitoringPanel({
       await supabase
         .from('exam_sessions')
         .delete()
-        .eq('exam_id', sub.exam_id || activeExam.id)
+        .eq('exam_id', activeExam.id)
         .eq('student_id', stu.id);
 
       const { error } = await supabase
@@ -349,70 +325,77 @@ export default function LiveMonitoringPanel({
   const handleAdminFinishDisconnected = async (stu, sess) => {
     if (!activeExam || !stu || finishingStudentId) return;
 
-    const existingSub = examSubmissions.find(
+    const existingSubLocal = examSubmissions.find(
       (s) => String(s.student_id) === String(stu.id)
     );
-    const targetExam =
-      matchedExams.find(
-        (e) => String(e.id) === String(sess?.exam_id || existingSub?.exam_id || activeExam.id)
-      ) || activeExam;
 
-    const sessionAnswers =
-      sess && sess.answers && typeof sess.answers === 'object'
-        ? sess.answers
-        : {};
-    const existingSubAnswers =
-      existingSub &&
-      existingSub.answers &&
-      typeof existingSub.answers === 'object'
-        ? existingSub.answers
-        : {};
-
-    const mergedAnswers =
-      Object.keys(sessionAnswers).length > 0
-        ? { ...existingSubAnswers, ...sessionAnswers }
-        : existingSubAnswers;
-
-    const hasAnyAnswers = Object.keys(mergedAnswers).length > 0;
-    const existingEssayDetail =
-      existingSub &&
-      existingSub.essay_detail &&
-      typeof existingSub.essay_detail === 'object'
-        ? existingSub.essay_detail
-        : {};
-
-    const confirmMsg = hasAnyAnswers
-      ? `Tandai ujian "${stu.name}" sebagai SELESAI berdasarkan jawaban yang tersimpan?\n\nNilai PG (skala 0-100) akan dihitung dari jawaban yang masuk, lalu diakumulasikan dengan bobot 60% PG + 40% Esai.`
-      : existingSub && Number(existingSub.total_score) > 0
-      ? `Siswa "${stu.name}" sudah memiliki nilai tersimpan (${existingSub.total_score}). Tandai status sebagai SELESAI tanpa menghapus nilai yang sudah ada?`
-      : `Siswa "${stu.name}" terputus koneksi dan belum memiliki jawaban tersimpan.\n\nTandai status sebagai SELESAI dengan nilai awal 0?`;
+    const confirmMsg = `Tandai ujian "${stu.name}" sebagai SELESAI berdasarkan jawaban terbaru dari server?\n\nNilai PG (skala 0-100) akan dihitung otomatis (60% PG + 40% Esai), dan tidak akan menimpa nilai yang sudah tersimpan menjadi 0.`;
 
     if (!window.confirm(confirmMsg)) return;
 
     setFinishingStudentId(stu.id);
     try {
-      let examQuestions = Array.isArray(targetExam.questions)
-        ? targetExam.questions
-        : null;
-      if (!examQuestions) {
-        const { data: fullExam } = await supabase
-          .from('exams')
-          .select('questions')
-          .eq('id', targetExam.id)
-          .single();
-        examQuestions = Array.isArray(fullExam?.questions)
-          ? fullExam.questions
-          : [];
-      }
+      // 1. Tarik data terbaru langsung dari Supabase agar tidak memakai state stale (answers kosong)
+      const [sessionRes, subRes, examRes] = await Promise.all([
+        supabase
+          .from('exam_sessions')
+          .select('id, answers, status')
+          .eq('exam_id', activeExam.id)
+          .eq('student_id', stu.id)
+          .order('last_active', { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+        supabase
+          .from('submissions')
+          .select('id, answers, pg_score, essay_score, essay_detail, total_score, is_essay_graded')
+          .eq('exam_id', activeExam.id)
+          .eq('student_id', stu.id)
+          .order('submitted_at', { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+        Array.isArray(activeExam.questions) && activeExam.questions.length > 0
+          ? Promise.resolve({ data: { questions: activeExam.questions } })
+          : supabase
+              .from('exams')
+              .select('questions')
+              .eq('id', activeExam.id)
+              .single(),
+      ]);
+
+      const latestSess = sessionRes?.data || sess || null;
+      const existingSub = subRes?.data || existingSubLocal || null;
+      const examQuestions = Array.isArray(examRes?.data?.questions)
+        ? examRes.data.questions
+        : [];
+
+      const sessionAnswers =
+        latestSess && latestSess.answers && typeof latestSess.answers === 'object'
+          ? latestSess.answers
+          : {};
+      const existingSubAnswers =
+        existingSub &&
+        existingSub.answers &&
+        typeof existingSub.answers === 'object'
+          ? existingSub.answers
+          : {};
+
+      const mergedAnswers = { ...existingSubAnswers, ...sessionAnswers };
+      const hasAnyAnswers = Object.keys(mergedAnswers).length > 0;
+      const existingEssayDetail =
+        existingSub &&
+        existingSub.essay_detail &&
+        typeof existingSub.essay_detail === 'object'
+          ? existingSub.essay_detail
+          : {};
 
       const hasEssayQuestions = examQuestions.some((q) => q.type === 'ESAI');
       const hasGradedEssay =
         Object.keys(existingEssayDetail).length > 0 ||
         Boolean(existingSub?.is_essay_graded);
 
-      let pgScore = 0;
-      let essayScore = 0;
-      let totalScore = 0;
+      let pgScore = Number(existingSub?.pg_score ?? 0);
+      let essayScore = Number(existingSub?.essay_score ?? 0);
+      let totalScore = Number(existingSub?.total_score ?? 0);
       let isEssayGraded = !hasEssayQuestions || hasGradedEssay;
 
       if (hasAnyAnswers && examQuestions.length > 0) {
@@ -432,12 +415,13 @@ export default function LiveMonitoringPanel({
           let pgCorrect = 0;
           pgQuestions.forEach((q) => {
             const ans = mergedAnswers?.[q.id];
+            const rawCorrect = q.correct_answer ?? q.correctAnswer ?? '';
             if (
               ans !== undefined &&
               ans !== null &&
               String(ans).trim() !== '' &&
               String(ans).trim().toUpperCase() ===
-                String(q.correct_answer ?? '').trim().toUpperCase()
+                String(rawCorrect).trim().toUpperCase()
             ) {
               pgCorrect += 1;
             }
@@ -451,14 +435,21 @@ export default function LiveMonitoringPanel({
             : 100;
           totalScore = Number((0.6 * pgScore + 0.4 * essayScore).toFixed(2));
         }
-      } else if (existingSub) {
-        pgScore = Number(existingSub.pg_score ?? 0);
-        essayScore = Number(existingSub.essay_score ?? 0);
-        totalScore = Number(existingSub.total_score ?? 0);
+
+        // Pengaman: jangan sampai hasil hitung ulang menimpa nilai lama > 0 menjadi 0 jika key soal tidak cocok
+        if (
+          totalScore === 0 &&
+          existingSub &&
+          Number(existingSub.total_score) > 0
+        ) {
+          pgScore = Number(existingSub.pg_score ?? pgScore);
+          essayScore = Number(existingSub.essay_score ?? essayScore);
+          totalScore = Number(existingSub.total_score);
+        }
       }
 
       const submissionPayload = {
-        exam_id: targetExam.id,
+        exam_id: activeExam.id,
         student_id: stu.id,
         answers: mergedAnswers,
         pg_score: pgScore,
@@ -470,7 +461,7 @@ export default function LiveMonitoringPanel({
         submitted_at: new Date().toISOString(),
       };
 
-      if (existingSub) {
+      if (existingSub?.id) {
         const { error: updErr } = await supabase
           .from('submissions')
           .update(submissionPayload)
@@ -492,7 +483,8 @@ export default function LiveMonitoringPanel({
         }
       }
 
-      if (sess?.id) {
+      const targetSessionId = latestSess?.id || sess?.id;
+      if (targetSessionId) {
         await supabase
           .from('exam_sessions')
           .update({
@@ -500,7 +492,7 @@ export default function LiveMonitoringPanel({
             remaining_seconds: 0,
             last_active: new Date().toISOString(),
           })
-          .eq('id', sess.id);
+          .eq('id', targetSessionId);
       }
 
       showToast?.(
@@ -626,7 +618,7 @@ export default function LiveMonitoringPanel({
                 <h2 className="font-bold text-slate-800 text-base">
                   Live Monitoring, Tambah Waktu & Izin Ulang Ujian
                 </h2>
-                {isFilterReady && matchedExams.length > 0 && (
+                {activeExam && (
                   <span className="px-2 py-0.5 bg-emerald-100 text-emerald-700 text-[10px] font-extrabold rounded-full uppercase animate-pulse">
                     LIVE 8s
                   </span>
@@ -634,13 +626,13 @@ export default function LiveMonitoringPanel({
               </div>
               <p className="text-xs text-slate-500">
                 {canMonitorAllSubjects
-                  ? 'Cukup pilih Mata Pelajaran dan Kelas untuk memantau seluruh mapel secara real-time.'
+                  ? 'Pilih mata pelajaran, kelas, dan paket ujian untuk memantau seluruh mapel secara real-time.'
                   : 'Pantau progres peserta secara real-time, tambah waktu pengerjaan, atau berikan izin ulang ujian.'}
               </p>
             </div>
           </div>
 
-          {isFilterReady && matchedExams.length > 0 && (
+          {activeExam && (
             <div className="flex flex-wrap items-center gap-2">
               {activeExam?.token && (
                 <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-900">
@@ -668,8 +660,8 @@ export default function LiveMonitoringPanel({
           )}
         </div>
 
-        {/* Cukup 2 filter: Mata Pelajaran & Kelas */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {/* Dropdown bertingkat Mapel -> Kelas -> Paket Ujian (seluruh mapel aktif untuk guru) */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <div>
             <label className="block text-[11px] font-bold text-slate-600 mb-1">
               1. Pilih Mata Pelajaran
@@ -679,15 +671,12 @@ export default function LiveMonitoringPanel({
               onChange={(e) => {
                 setSelectedSubject(e.target.value);
                 setSelectedClass('');
+                setSelectedExamId('__NONE__');
                 setStatusFilter('ALL');
               }}
-              className={`w-full px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-bold outline-none transition ${
-                !isFilterReady
-                  ? 'bg-amber-50/80 border-amber-400 ring-2 ring-amber-200 text-slate-800'
-                  : 'border-slate-300 text-slate-800 bg-white'
-              }`}
+              className="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-bold text-slate-800 outline-none focus:border-indigo-500"
             >
-              <option value="">-- Pilih Mata Pelajaran --</option>
+              <option value="">-- Semua / Pilih Mapel --</option>
               <option value="ALL">Semua Mata Pelajaran</option>
               {availableSubjects.map((subj) => (
                 <option key={subj} value={subj}>
@@ -705,15 +694,12 @@ export default function LiveMonitoringPanel({
               value={selectedClass}
               onChange={(e) => {
                 setSelectedClass(e.target.value);
+                setSelectedExamId('__NONE__');
                 setStatusFilter('ALL');
               }}
-              className={`w-full px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-bold outline-none transition ${
-                !isFilterReady
-                  ? 'bg-amber-50/80 border-amber-400 ring-2 ring-amber-200 text-slate-800'
-                  : 'border-slate-300 text-slate-800 bg-white'
-              }`}
+              className="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-bold text-slate-800 outline-none focus:border-indigo-500"
             >
-              <option value="">-- Pilih Kelas --</option>
+              <option value="">-- Semua / Pilih Kelas --</option>
               <option value="ALL">Semua Kelas</option>
               {availableClasses.map((cls) => (
                 <option key={cls} value={cls}>
@@ -722,9 +708,49 @@ export default function LiveMonitoringPanel({
               ))}
             </select>
           </div>
+
+          <div>
+            <label className="block text-[11px] font-bold text-slate-600 mb-1">
+              3. Pilih Paket Ujian
+            </label>
+            <select
+              value={selectedExamId}
+              onChange={(e) => {
+                setSelectedExamId(e.target.value);
+                setStatusFilter('ALL');
+              }}
+              className={`w-full px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-bold outline-none transition ${
+                !activeExam
+                  ? 'bg-amber-50/80 border-amber-400 ring-2 ring-amber-200 text-slate-800'
+                  : 'border-slate-300 text-slate-800 bg-white'
+              }`}
+            >
+              <option value="__NONE__">-- Pilih Paket Ujian --</option>
+              {filteredExamsForDropdown.map((ex) => (
+                <option key={ex.id} value={ex.id}>
+                  [{ex.subject || '-'} • Kelas {ex.target_class || '-'}] {ex.title}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
-        {isFilterReady && matchedExams.length > 0 && (
+        {/* Selector bawaan tetap dirender tersembunyi bila diperlukan kompatibilitas */}
+        {false && (
+          <LiveMonitoringExamSelector
+            exams={filteredExamsForDropdown}
+            schedules={schedules}
+            users={safeUsers}
+            currentUser={{ ...currentUser, role: 'admin' }}
+            selectedExamId={selectedExamId}
+            onSelectExam={(id) => {
+              setSelectedExamId(id);
+              setStatusFilter('ALL');
+            }}
+          />
+        )}
+
+        {activeExam && (
           <>
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
               <button
@@ -851,21 +877,18 @@ export default function LiveMonitoringPanel({
         )}
       </div>
 
-      {!isFilterReady ? (
+      {!activeExam ? (
         <div className="bg-white p-12 rounded-2xl border border-dashed border-slate-300 text-center space-y-2">
           <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center mx-auto">
             <Users className="w-6 h-6" />
           </div>
           <h3 className="font-bold text-slate-800 text-sm sm:text-base">
-            Silakan Pilih Mata Pelajaran atau Kelas Terlebih Dahulu
+            Silakan Pilih Paket Ujian Terlebih Dahulu
           </h3>
           <p className="text-xs text-slate-500 max-w-md mx-auto">
-            Gunakan dropdown <strong>Mata Pelajaran</strong> dan <strong>Kelas</strong> di atas untuk langsung memantau peserta.
+            Pilih mata pelajaran, kelas, lalu klik dropdown{' '}
+            <strong>"-- Pilih Paket Ujian --"</strong> di atas untuk memantau peserta dari seluruh mapel.
           </p>
-        </div>
-      ) : matchedExams.length === 0 ? (
-        <div className="bg-white p-10 rounded-2xl border border-dashed border-slate-300 text-center text-slate-400 text-sm">
-          Tidak ada ujian yang cocok dengan kombinasi Mata Pelajaran dan Kelas yang dipilih.
         </div>
       ) : (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
@@ -875,7 +898,7 @@ export default function LiveMonitoringPanel({
                 <tr>
                   <th className="px-4 py-3 w-10 text-center">No</th>
                   <th className="px-4 py-3">
-                    Peserta ({selectedClass && selectedClass !== 'ALL' ? selectedClass : activeExam?.target_class || 'Semua'})
+                    Peserta ({activeExam?.target_class})
                   </th>
                   <th className="px-4 py-3">Status Live & Nilai</th>
                   <th className="px-4 py-3">Progres Jawaban</th>
@@ -897,7 +920,9 @@ export default function LiveMonitoringPanel({
                     isFinished,
                   }) => {
                     const totalQ =
-                      totalQuestionsCount || Number(sess?.total_questions) || 0;
+                      activeExam?.questions?.length ||
+                      sess?.total_questions ||
+                      0;
                     const answeredQ = sess?.answered_count || 0;
                     const pct =
                       totalQ > 0
@@ -1037,7 +1062,7 @@ export default function LiveMonitoringPanel({
                             </div>
                           ) : (
                             <span className="text-xs text-slate-400">
-                              {activeExam?.duration_minutes || 60}:00
+                              {activeExam?.duration_minutes}:00
                             </span>
                           )}
                         </td>

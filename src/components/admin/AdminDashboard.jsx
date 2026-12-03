@@ -25,11 +25,11 @@ import {
 } from '../../utils/examHelpers';
 import TabButton from '../common/TabButton';
 import MathText from '../common/MathText';
-import QuestionEditorPanel from './QuestionEditorPanel';
+
 import CloneExamModal from '../shared/CloneExamModal';
 import LiveMonitoringPanel from '../shared/LiveMonitoringPanel';
 import BeritaAcaraAttendancePanel from '../shared/BeritaAcaraAttendancePanel';
-import GradesAndCorrectionPanel from './GradesAndCorrectionPanel';
+
 import AdminScheduleSection from '../admin/AdminScheduleSection';
 
 const EMPTY_FORM = {

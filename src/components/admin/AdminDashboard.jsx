@@ -20,6 +20,65 @@ import {
   calculateExamScores,
 } from '../../utils/examHelpers';
 
+const KKM_STORAGE_PREFIX = 'cbt_admin_kkm_v1';
+
+function normalizeKkmInput(val) {
+  const num = Number(val);
+  if (!Number.isFinite(num) || num < 0 || num > 100) return null;
+  return Number(num.toFixed(2));
+}
+
+function getKkmStorageKey(className, subjectName) {
+  const clsPart = className && className !== 'ALL' ? String(className).trim().toUpperCase() : 'ALL_CLASS';
+  const subjPart = subjectName && subjectName !== 'ALL' ? String(subjectName).trim().toLowerCase() : 'ALL_SUBJECT';
+  return `${KKM_STORAGE_PREFIX}::${clsPart}::${subjPart}`;
+}
+
+function readSavedKkm(className, subjectName) {
+  try {
+    if (!className) return null;
+    const exactKey = getKkmStorageKey(className, subjectName);
+    const rawExact = window.localStorage.getItem(exactKey);
+    if (rawExact !== null) {
+      const parsed = normalizeKkmInput(rawExact);
+      if (parsed !== null) return parsed;
+    }
+    const classOnlyKey = getKkmStorageKey(className, 'ALL');
+    const rawClass = window.localStorage.getItem(classOnlyKey);
+    if (rawClass !== null) {
+      const parsedClass = normalizeKkmInput(rawClass);
+      if (parsedClass !== null) return parsedClass;
+    }
+    const globalKey = getKkmStorageKey('ALL', 'ALL');
+    const rawGlobal = window.localStorage.getItem(globalKey);
+    if (rawGlobal !== null) {
+      const parsedGlobal = normalizeKkmInput(rawGlobal);
+      if (parsedGlobal !== null) return parsedGlobal;
+    }
+  } catch {
+    // Abaikan error akses localStorage
+  }
+  return null;
+}
+
+function writeSavedKkm(className, subjectName, value) {
+  const norm = normalizeKkmInput(value);
+  if (norm === null) return null;
+  try {
+    window.localStorage.setItem(getKkmStorageKey(className, subjectName), String(norm));
+    if (!subjectName || subjectName === 'ALL') {
+      window.localStorage.setItem(getKkmStorageKey(className, 'ALL'), String(norm));
+    }
+    if (!className || className === 'ALL') {
+      window.localStorage.setItem(getKkmStorageKey('ALL', subjectName), String(norm));
+    }
+    window.localStorage.setItem(getKkmStorageKey('ALL', 'ALL'), String(norm));
+  } catch {
+    // Abaikan error akses localStorage
+  }
+  return norm;
+}
+
 export default function AdminDashboard({
   currentUser,
   users = [],
@@ -123,7 +182,38 @@ export default function AdminDashboard({
 
   const [gradeClassFilter, setGradeClassFilter] = useState('');
   const [gradeSubjectFilter, setGradeSubjectFilter] = useState('ALL');
-  const [gradeKkmThreshold, setGradeKkmThreshold] = useState(75);
+  const [gradeKkmThreshold, setGradeKkmThreshold] = useState(() => {
+    const saved = readSavedKkm('', 'ALL');
+    return saved !== null ? saved : 75;
+  });
+  const [kkmDraftInput, setKkmDraftInput] = useState(() => {
+    const saved = readSavedKkm('', 'ALL');
+    return String(saved !== null ? saved : 75);
+  });
+
+  useEffect(() => {
+    if (!gradeClassFilter) return;
+    const saved = readSavedKkm(gradeClassFilter, gradeSubjectFilter);
+    const nextKkm = saved !== null ? saved : 75;
+    setGradeKkmThreshold(nextKkm);
+    setKkmDraftInput(String(nextKkm));
+  }, [gradeClassFilter, gradeSubjectFilter]);
+
+  const handleSaveKkmThreshold = () => {
+    const normalized = normalizeKkmInput(kkmDraftInput);
+    if (normalized === null) {
+      showToast('Nilai KKM harus berupa angka antara 0 sampai 100.', 'error');
+      return;
+    }
+    writeSavedKkm(gradeClassFilter || 'ALL', gradeSubjectFilter || 'ALL', normalized);
+    setGradeKkmThreshold(normalized);
+    setKkmDraftInput(String(normalized));
+    showToast(
+      `KKM ${normalized} disimpan${gradeClassFilter ? ` untuk Kelas ${gradeClassFilter}` : ''}${
+        gradeSubjectFilter && gradeSubjectFilter !== 'ALL' ? ` (${gradeSubjectFilter})` : ''
+      }.`
+    );
+  };
   const [recalculatingGrades, setRecalculatingGrades] = useState(false);
   const [fetchedAdminSubmissions, setFetchedAdminSubmissions] = useState([]);
   const [loadingAdminGrades, setLoadingAdminGrades] = useState(false);
@@ -2157,21 +2247,42 @@ export default function AdminDashboard({
 
               <div>
                 <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-                  3. Standar KKM Ketuntasan
+                  3. Standar KKM Ketuntasan (Aktif: {gradeKkmThreshold})
                 </label>
-                <input
-                  type="number"
-                  min="0"
-                  max="100"
-                  disabled={!isGradeClassSelected}
-                  value={gradeKkmThreshold}
-                  onChange={(e) => setGradeKkmThreshold(Number(e.target.value) || 0)}
-                  className={`w-full px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-bold ${
-                    !isGradeClassSelected
-                      ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
-                      : 'border-slate-300 text-indigo-700 bg-white'
-                  }`}
-                />
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.5"
+                    disabled={!isGradeClassSelected}
+                    value={kkmDraftInput}
+                    onChange={(e) => setKkmDraftInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && isGradeClassSelected) {
+                        e.preventDefault();
+                        handleSaveKkmThreshold();
+                      }
+                    }}
+                    className={`w-full px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-bold ${
+                      !isGradeClassSelected
+                        ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
+                        : 'border-slate-300 text-indigo-700 bg-white'
+                    }`}
+                  />
+                  <button
+                    type="button"
+                    disabled={!isGradeClassSelected}
+                    onClick={handleSaveKkmThreshold}
+                    className={`px-3.5 py-2.5 rounded-xl text-xs font-bold shrink-0 transition ${
+                      !isGradeClassSelected
+                        ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'
+                        : 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs'
+                    }`}
+                  >
+                    Simpan KKM
+                  </button>
+                </div>
               </div>
             </div>
           </div>

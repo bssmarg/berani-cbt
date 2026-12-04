@@ -881,7 +881,7 @@ export default function TeacherDashboard({
   return (
     <div className="space-y-6">
       {/* NAVIGASI TAB GURU (Angka badge hanya muncul setelah filter/data dipilih) */}
-      <div className="flex overflow-x-auto gap-2 pb-1">
+      <div className="flex flex-wrap gap-2 pb-1">
         <TabButton
           active={tab === 'exams'}
           onClick={() => setTab('exams')}

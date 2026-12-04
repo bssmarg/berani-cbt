@@ -49,7 +49,7 @@ export default function ERaporDinasPanel({
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  // Data tabel rapor dari Supabase
+  // Data tabel rapor dari Supabase sesuai skema aktual
   const [settingsRow, setSettingsRow] = useState(null);
   const [homerooms, setHomerooms] = useState([]);
   const [profiles, setProfiles] = useState([]);
@@ -58,7 +58,6 @@ export default function ERaporDinasPanel({
   const [reportGrades, setReportGrades] = useState([]);
   const [homeroomRecords, setHomeroomRecords] = useState([]);
   const [p5Records, setP5Records] = useState([]);
-  const [extracurriculars, setExtracurriculars] = useState([]);
 
   // Filter & Navigasi
   const [selectedClass, setSelectedClass] = useState('');
@@ -72,27 +71,38 @@ export default function ERaporDinasPanel({
   // Draft input nilai, wali kelas, ekskul, kokurikuler, & profil pelengkap
   const [gradeDrafts, setGradeDrafts] = useState({});
   const [homeroomDraft, setHomeroomDraft] = useState({
-    sakit: 0,
-    izin: 0,
-    alpa: 0,
-    catatan_wali_kelas: '',
-    keputusan_naik_lulus: 'Naik ke kelas berikutnya',
+    sick_days: 0,
+    permit_days: 0,
+    alpha_days: 0,
+    homeroom_note: '',
+    promotion_status: 'Naik ke kelas berikutnya',
   });
   const [excurDrafts, setExcurDrafts] = useState([]);
   const [kokurikulerDrafts, setKokurikulerDrafts] = useState([]);
   const [profileDraft, setProfileDraft] = useState({
     nis: '',
     nisn: '',
-    ttl: '',
-    address: '',
+    gender: '',
+    birth_place: '',
+    birth_date: '',
+    religion: '',
     family_status: 'Anak Kandung',
     child_order: '',
+    student_address: '',
+    student_phone: '',
     previous_school: '',
-    accepted_class: '',
+    accepted_grade: '',
     accepted_date: '',
     father_name: '',
     mother_name: '',
+    parent_address: '',
+    parent_phone: '',
+    father_job: '',
+    mother_job: '',
     guardian_name: '',
+    guardian_address: '',
+    guardian_phone: '',
+    guardian_job: '',
   });
 
   const fetchAllReportData = useCallback(async () => {
@@ -116,7 +126,6 @@ export default function ERaporDinasPanel({
         grList,
         hrRecList,
         p5List,
-        excurList,
       ] = await Promise.all([
         safeSelect('report_settings'),
         safeSelect('report_homerooms'),
@@ -126,7 +135,6 @@ export default function ERaporDinasPanel({
         safeSelect('report_grades'),
         safeSelect('report_homeroom_records'),
         safeSelect('report_p5_records'),
-        safeSelect('report_extracurriculars'),
       ]);
 
       setSettingsRow(settList[0] || null);
@@ -137,7 +145,6 @@ export default function ERaporDinasPanel({
       setReportGrades(grList);
       setHomeroomRecords(hrRecList);
       setP5Records(p5List);
-      setExtracurriculars(excurList);
     } finally {
       setLoading(false);
     }
@@ -147,33 +154,87 @@ export default function ERaporDinasPanel({
     fetchAllReportData();
   }, [fetchAllReportData]);
 
-  // Daftar siswa dari tabel users + profil rapor
+  // Informasi identitas sekolah, logo, TTD, & periode dari report_settings
+  const raporMeta = useMemo(() => {
+    const s = settingsRow || {};
+    return {
+      school_name: pickVal(s, ['school_name'], 'SMA NEGERI 1 MERDEKA'),
+      npsn: pickVal(s, ['npsn'], '-'),
+      school_address: pickVal(s, ['school_address'], '-'),
+      city_name: pickVal(s, ['city_name'], '-'),
+      province_name: pickVal(s, ['province_name'], '-'),
+      school_logo_url: pickVal(
+        s,
+        ['school_logo_url'],
+        `${window.location.origin}/logo.png`
+      ),
+      principal_signature_url: pickVal(s, ['principal_signature_url'], ''),
+      cocurricular_mode: pickVal(s, ['cocurricular_mode'], 'kokurikuler'),
+      semester: String(pickVal(s, ['semester'], '1')),
+      academic_year: String(pickVal(s, ['academic_year'], '2026/2027')),
+      report_date: pickVal(
+        s,
+        ['report_date'],
+        new Date().toLocaleDateString('id-ID', {
+          day: 'numeric',
+          month: 'long',
+          year: 'numeric',
+        })
+      ),
+      principal_name: pickVal(s, ['principal_name'], 'Kepala Sekolah'),
+      principal_nip: pickVal(s, ['principal_nip'], '-'),
+      kktp_default: toNum(pickVal(s, ['kktp'], 75), 75),
+      weight_slm: toNum(pickVal(s, ['weight_slm'], 0), 0),
+      weight_sts: toNum(pickVal(s, ['weight_sts'], 0), 0),
+      weight_sas: toNum(pickVal(s, ['weight_sas'], 0), 0),
+      allow_teacher_input: s.allow_teacher_input !== false,
+      allow_homeroom_input: s.allow_homeroom_input !== false,
+      allow_student_download: s.allow_student_download !== false,
+    };
+  }, [settingsRow]);
+
+  // Daftar siswa dari users + report_student_profiles
   const studentList = useMemo(() => {
     const fromUsers = (Array.isArray(users) ? users : []).filter(
       (u) => String(u.role || '').toLowerCase() === 'siswa'
     );
     return fromUsers.map((u) => {
       const prof = profiles.find(
-        (p) => String(pickVal(p, ['student_id', 'user_id', 'id'])) === String(u.id)
+        (p) => String(pickVal(p, ['student_id'])) === String(u.id)
       );
-      const cls =
-        pickVal(prof, ['class_name', 'kelas', 'rombel']) ||
-        pickVal(u, ['class_name', 'kelas'], '');
+      const cls = String(u.class_name || '').trim().toUpperCase();
+      const ttlParts = [
+        pickVal(prof, ['birth_place'], ''),
+        pickVal(prof, ['birth_date'], ''),
+      ].filter(Boolean);
+
       return {
         ...u,
-        class_name: String(cls).trim().toUpperCase(),
+        class_name: cls,
         nis: pickVal(prof, ['nis'], u.exam_number || u.username || '-'),
         nisn: pickVal(prof, ['nisn'], u.username || '-'),
-        tempat_tanggal_lahir: pickVal(prof, ['ttl', 'birth_place_date', 'tempat_lahir'], '-'),
-        alamat: pickVal(prof, ['address', 'alamat'], '-'),
-        family_status: pickVal(prof, ['family_status', 'status_keluarga'], 'Anak Kandung'),
-        child_order: pickVal(prof, ['child_order', 'anak_ke'], '-'),
-        previous_school: pickVal(prof, ['previous_school', 'asal_sekolah'], '-'),
-        accepted_class: pickVal(prof, ['accepted_class', 'diterima_kelas'], cls || '-'),
-        accepted_date: pickVal(prof, ['accepted_date', 'tanggal_diterima'], '-'),
-        nama_ayah: pickVal(prof, ['father_name', 'nama_ayah'], '-'),
-        nama_ibu: pickVal(prof, ['mother_name', 'nama_ibu'], '-'),
-        nama_wali: pickVal(prof, ['guardian_name', 'nama_wali'], '-'),
+        gender: pickVal(prof, ['gender'], '-'),
+        birth_place: pickVal(prof, ['birth_place'], ''),
+        birth_date: pickVal(prof, ['birth_date'], ''),
+        ttl: ttlParts.length > 0 ? ttlParts.join(', ') : '-',
+        religion: pickVal(prof, ['religion'], '-'),
+        family_status: pickVal(prof, ['family_status'], 'Anak Kandung'),
+        child_order: pickVal(prof, ['child_order'], '-'),
+        student_address: pickVal(prof, ['student_address'], '-'),
+        student_phone: pickVal(prof, ['student_phone'], '-'),
+        previous_school: pickVal(prof, ['previous_school'], '-'),
+        accepted_grade: pickVal(prof, ['accepted_grade'], cls || '-'),
+        accepted_date: pickVal(prof, ['accepted_date'], '-'),
+        father_name: pickVal(prof, ['father_name'], '-'),
+        mother_name: pickVal(prof, ['mother_name'], '-'),
+        parent_address: pickVal(prof, ['parent_address'], '-'),
+        parent_phone: pickVal(prof, ['parent_phone'], '-'),
+        father_job: pickVal(prof, ['father_job'], '-'),
+        mother_job: pickVal(prof, ['mother_job'], '-'),
+        guardian_name: pickVal(prof, ['guardian_name'], '-'),
+        guardian_address: pickVal(prof, ['guardian_address'], '-'),
+        guardian_phone: pickVal(prof, ['guardian_phone'], '-'),
+        guardian_job: pickVal(prof, ['guardian_job'], '-'),
       };
     });
   }, [users, profiles]);
@@ -182,8 +243,7 @@ export default function ERaporDinasPanel({
     const set = new Set();
     studentList.forEach((s) => s.class_name && set.add(s.class_name));
     homerooms.forEach((h) => {
-      const c = pickVal(h, ['class_name', 'kelas', 'rombel']);
-      if (c) set.add(String(c).trim().toUpperCase());
+      if (h.class_name) set.add(String(h.class_name).trim().toUpperCase());
     });
     return [...set].sort();
   }, [studentList, homerooms]);
@@ -232,42 +292,13 @@ export default function ERaporDinasPanel({
     [filteredStudents, selectedStudentId]
   );
 
-  // Informasi identitas sekolah, logo, & semester dari report_settings
-  const raporMeta = useMemo(() => {
-    const s = settingsRow || {};
-    return {
-      school_name: pickVal(s, ['school_name', 'nama_sekolah'], 'SMA NEGERI 1 MERDEKA'),
-      npsn: pickVal(s, ['npsn'], '-'),
-      nis_nss_nds: pickVal(s, ['nis_nss_nds', 'nss', 'nis_sekolah'], '-'),
-      address: pickVal(s, ['address', 'alamat', 'school_address'], '-'),
-      village: pickVal(s, ['village', 'kelurahan', 'desa'], '-'),
-      district: pickVal(s, ['district', 'kecamatan'], '-'),
-      regency: pickVal(s, ['regency', 'kota_kabupaten', 'city'], '-'),
-      province: pickVal(s, ['province', 'provinsi'], '-'),
-      website: pickVal(s, ['website'], '-'),
-      email: pickVal(s, ['email'], '-'),
-      pemda_logo_url: pickVal(s, ['pemda_logo_url', 'logo_pemda'], ''),
-      school_logo_url: pickVal(s, ['school_logo_url', 'logo_sekolah'], `${window.location.origin}/logo.png`),
-      semester: pickVal(s, ['semester'], '1'),
-      academic_year: pickVal(s, ['academic_year', 'tahun_ajaran', 'school_year'], '2026/2027'),
-      report_date: pickVal(
-        s,
-        ['report_date', 'tanggal_rapor'],
-        new Date().toLocaleDateString('id-ID', {
-          day: 'numeric',
-          month: 'long',
-          year: 'numeric',
-        })
-      ),
-      principal_name: pickVal(s, ['principal_name', 'kepala_sekolah', 'headmaster_name'], 'Kepala Sekolah'),
-      principal_nip: pickVal(s, ['principal_nip', 'nip_kepala_sekolah'], '-'),
-      kkm_default: toNum(pickVal(s, ['kkm', 'default_kkm', 'kkm_default'], 75), 75),
-    };
-  }, [settingsRow]);
-
   const getFaseLabel = (className) => {
     const upper = String(className || '').trim().toUpperCase();
-    if (upper.startsWith('X') && !upper.startsWith('XI') && !upper.startsWith('XII')) {
+    if (
+      upper.startsWith('X') &&
+      !upper.startsWith('XI') &&
+      !upper.startsWith('XII')
+    ) {
       return 'Fase E';
     }
     if (upper.startsWith('XI') || upper.startsWith('XII')) {
@@ -280,20 +311,21 @@ export default function ERaporDinasPanel({
     const cls = activeStudent?.class_name || selectedClass;
     const found = homerooms.find(
       (h) =>
-        String(pickVal(h, ['class_name', 'kelas', 'rombel'])).trim().toUpperCase() ===
-        String(cls).trim().toUpperCase()
+        String(h.class_name || '').trim().toUpperCase() ===
+        String(cls || '').trim().toUpperCase()
     );
     return {
       teacher_name: pickVal(
         found,
-        ['homeroom_teacher', 'wali_kelas', 'teacher_name', 'name'],
+        ['teacher_name'],
         currentUser?.name || 'Wali Kelas'
       ),
-      teacher_nip: pickVal(found, ['nip', 'teacher_nip', 'homeroom_nip'], '-'),
+      teacher_nip: pickVal(found, ['teacher_nip'], '-'),
+      phase: pickVal(found, ['phase'], getFaseLabel(cls)),
     };
   }, [activeStudent, selectedClass, homerooms, currentUser]);
 
-  // Hitung nilai otomatis dari tabel submissions + exams bila report_grades belum mengisi
+  // Nilai referensi otomatis dari tabel submissions + exams
   const buildAutoExamMapForStudent = useCallback(
     (student) => {
       if (!student) return {};
@@ -317,87 +349,121 @@ export default function ERaporDinasPanel({
       const avgMap = {};
       Object.keys(map).forEach((k) => {
         const arr = map[k];
-        avgMap[k] = Number((arr.reduce((a, b) => a + b, 0) / arr.length).toFixed(2));
+        avgMap[k] = Number(
+          (arr.reduce((a, b) => a + b, 0) / arr.length).toFixed(2)
+        );
       });
       return avgMap;
     },
     [submissions, exams]
   );
 
+  // Susunan baris mata pelajaran dari report_subjects (memperhatikan is_active, merged_into_subject_id, report_sort_order, report_label, report_group, kktp)
   const buildSubjectRowsForStudent = useCallback(
     (student, useDrafts = false) => {
       const autoExamMap = buildAutoExamMapForStudent(student);
-      const sortedSubjects = [...subjects].sort(
+      const activeSubjects = (Array.isArray(subjects) ? subjects : []).filter(
+        (s) => s.is_active !== false
+      );
+
+      const sortedSubjects = [...activeSubjects].sort(
         (a, b) =>
-          toNum(pickVal(a, ['order_no', 'sort_order', 'no'], 999)) -
-          toNum(pickVal(b, ['order_no', 'sort_order', 'no'], 999))
+          toNum(pickVal(a, ['report_sort_order', 'sort_order'], 999)) -
+          toNum(pickVal(b, ['report_sort_order', 'sort_order'], 999))
       );
 
       return sortedSubjects.map((subj, index) => {
-        const subjId = pickVal(subj, ['id']);
-        const subjName = pickVal(subj, ['name', 'subject_name', 'nama_mapel'], `Mapel ${index + 1}`);
-        const groupName = pickVal(subj, ['group_name', 'kelompok', 'category'], 'Kelompok Umum');
-        const kkm = toNum(pickVal(subj, ['kkm', 'passing_grade'], raporMeta.kkm_default), raporMeta.kkm_default);
+        const subjId = subj.id;
+        const displayName = pickVal(subj, ['report_label', 'name'], `Mapel ${index + 1}`);
+        const rawName = pickVal(subj, ['name'], displayName);
+        const groupName = pickVal(
+          subj,
+          ['report_group', 'subject_group'],
+          'Kelompok Umum'
+        );
+        const kktp = toNum(pickVal(subj, ['kktp'], raporMeta.kktp_default), raporMeta.kktp_default);
 
         const savedGrade = student
           ? reportGrades.find(
               (g) =>
-                String(pickVal(g, ['student_id', 'user_id'])) === String(student.id) &&
-                (String(pickVal(g, ['subject_id', 'mapel_id'])) === String(subjId) ||
-                  String(pickVal(g, ['subject_name', 'mapel'], '')).toLowerCase() ===
-                    String(subjName).toLowerCase())
+                String(g.student_id) === String(student.id) &&
+                String(g.subject_id) === String(subjId) &&
+                String(g.academic_year) === raporMeta.academic_year &&
+                String(g.semester) === raporMeta.semester
+            ) ||
+            reportGrades.find(
+              (g) =>
+                String(g.student_id) === String(student.id) &&
+                String(g.subject_id) === String(subjId)
             )
           : null;
 
-        const draftKey = `${student?.id || ''}::${subjId || subjName}`;
+        const draftKey = `${student?.id || ''}::${subjId || displayName}`;
         const draftVal = useDrafts ? gradeDrafts[draftKey] : undefined;
 
-        const fallbackExamScore = autoExamMap[String(subjName).toLowerCase()];
+        const examRef =
+          savedGrade?.exam_ref_score !== undefined && savedGrade?.exam_ref_score !== null
+            ? toNum(savedGrade.exam_ref_score, null)
+            : autoExamMap[String(rawName).toLowerCase()] ??
+              autoExamMap[String(displayName).toLowerCase()] ??
+              null;
+
         const rawScore =
           draftVal !== undefined
             ? draftVal
-            : savedGrade
-            ? pickVal(savedGrade, ['final_score', 'score', 'nilai', 'grade'], '')
-            : fallbackExamScore !== undefined
-            ? fallbackExamScore
+            : savedGrade?.final_score !== undefined && savedGrade?.final_score !== null
+            ? savedGrade.final_score
+            : examRef !== null
+            ? Math.round(examRef)
             : '';
 
-        const numericScore = rawScore === '' ? null : toNum(rawScore, 0);
+        const numericScore = rawScore === '' ? null : Math.round(toNum(rawScore, 0));
 
         const relatedTps = tps.filter(
-          (t) =>
-            String(pickVal(t, ['subject_id', 'mapel_id'])) === String(subjId) ||
-            String(pickVal(t, ['subject_name', 'mapel'], '')).toLowerCase() ===
-              String(subjName).toLowerCase()
+          (t) => String(t.subject_id) === String(subjId)
         );
 
         const tpDescriptions = relatedTps
-          .map((t) => pickVal(t, ['description', 'deskripsi', 'tp_desc', 'title', 'name'], ''))
+          .map((t) => pickVal(t, ['tp_description', 'description'], ''))
           .filter(Boolean);
 
         const description =
-          pickVal(savedGrade, ['description', 'deskripsi', 'capaian_kompetensi', 'notes'], '') ||
+          pickVal(savedGrade, ['competency_desc'], '') ||
           (numericScore !== null && tpDescriptions.length > 0
-            ? numericScore >= kkm
+            ? numericScore >= kktp
               ? `Menunjukkan penguasaan yang baik dalam ${tpDescriptions.join('; ')}.`
               : `Perlu bimbingan lanjutan pada capaian: ${tpDescriptions.join('; ')}.`
             : tpDescriptions.join('; ') || '-');
 
         return {
-          id: subjId || subjName,
+          id: subjId,
           draftKey,
           no: index + 1,
-          name: subjName,
+          name: displayName,
+          rawName,
           groupName,
-          kkm,
+          kktp,
+          examRefScore: examRef,
           score: rawScore,
           numericScore,
-          isPassed: numericScore !== null ? numericScore >= kkm : null,
+          isPassed: numericScore !== null ? numericScore >= kktp : null,
           description,
+          highestDesc: pickVal(savedGrade, ['highest_desc'], ''),
+          lowestDesc: pickVal(savedGrade, ['lowest_desc'], ''),
+          mergedIntoSubjectId: subj.merged_into_subject_id || null,
         };
       });
     },
-    [buildAutoExamMapForStudent, subjects, raporMeta.kkm_default, reportGrades, gradeDrafts, tps]
+    [
+      buildAutoExamMapForStudent,
+      subjects,
+      raporMeta.kktp_default,
+      raporMeta.academic_year,
+      raporMeta.semester,
+      reportGrades,
+      gradeDrafts,
+      tps,
+    ]
   );
 
   const subjectRows = useMemo(
@@ -408,62 +474,120 @@ export default function ERaporDinasPanel({
   // Sinkronisasi draft saat siswa berubah
   useEffect(() => {
     if (!activeStudent) return;
-    const rec = homeroomRecords.find(
-      (r) => String(pickVal(r, ['student_id', 'user_id'])) === String(activeStudent.id)
-    );
+    const rec =
+      homeroomRecords.find(
+        (r) =>
+          String(r.student_id) === String(activeStudent.id) &&
+          String(r.academic_year) === raporMeta.academic_year &&
+          String(r.semester) === raporMeta.semester
+      ) ||
+      homeroomRecords.find((r) => String(r.student_id) === String(activeStudent.id));
+
     setHomeroomDraft({
-      sakit: toNum(pickVal(rec, ['sakit', 'sick', 'absent_sick'], 0), 0),
-      izin: toNum(pickVal(rec, ['izin', 'permit', 'absent_permit'], 0), 0),
-      alpa: toNum(pickVal(rec, ['alpa', 'alpha', 'absent_alpha'], 0), 0),
-      catatan_wali_kelas: pickVal(rec, ['notes', 'catatan', 'homeroom_note', 'catatan_wali_kelas'], ''),
-      keputusan_naik_lulus: pickVal(
+      sick_days: toNum(rec?.sick_days, 0),
+      permit_days: toNum(rec?.permit_days, 0),
+      alpha_days: toNum(rec?.alpha_days, 0),
+      homeroom_note: pickVal(rec, ['homeroom_note'], ''),
+      promotion_status: pickVal(
         rec,
-        ['decision', 'keputusan', 'status_kenaikan', 'keputusan_naik_lulus'],
+        ['promotion_status'],
         'Naik ke kelas berikutnya'
       ),
     });
 
-    const stuExcur = extracurriculars.filter(
-      (ex) => String(pickVal(ex, ['student_id', 'user_id'])) === String(activeStudent.id)
-    );
+    const parsedExcur = Array.isArray(rec?.extracurriculars)
+      ? rec.extracurriculars
+      : [];
     setExcurDrafts(
-      stuExcur.map((ex, idx) => ({
-        id: ex.id || `excur_${idx}`,
-        name: pickVal(ex, ['name', 'extracurricular_name', 'ekskul', 'title'], ''),
-        predicate: pickVal(ex, ['predicate', 'predikat', 'grade', 'score'], 'Baik'),
-        description: pickVal(ex, ['description', 'deskripsi', 'notes', 'keterangan'], ''),
+      parsedExcur.map((ex, idx) => ({
+        id: ex?.id || `excur_${idx}`,
+        name: pickVal(ex, ['name', 'ekskul', 'title'], ''),
+        predicate: pickVal(ex, ['predicate', 'predikat', 'grade'], 'Baik'),
+        description: pickVal(
+          ex,
+          ['description', 'deskripsi', 'keterangan', 'notes'],
+          ''
+        ),
       }))
     );
 
     const stuP5 = p5Records.filter(
-      (p) => String(pickVal(p, ['student_id', 'user_id'])) === String(activeStudent.id)
+      (p) => String(p.student_id) === String(activeStudent.id)
     );
     setKokurikulerDrafts(
-      stuP5.map((p, idx) => ({
-        id: p.id || `p5_${idx}`,
-        title: pickVal(p, ['title', 'project_title', 'theme', 'name'], ''),
-        overview: pickVal(p, ['overview', 'ringkasan', 'project_desc'], ''),
-        predicate: pickVal(p, ['predicate', 'predikat', 'capaian', 'level'], 'BSH'),
-        notes: pickVal(p, ['notes', 'catatan', 'description'], ''),
-      }))
+      stuP5.map((p, idx) => {
+        const dimObj =
+          p.dimensions && typeof p.dimensions === 'object' ? p.dimensions : {};
+        return {
+          id: p.id || `p5_${idx}`,
+          theme: pickVal(p, ['project_theme'], ''),
+          title: pickVal(p, ['project_title'], ''),
+          overview: pickVal(dimObj, ['overview', 'ringkasan'], ''),
+          predicate_code: pickVal(p, ['predicate_code'], 'BSH'),
+          record_type: pickVal(p, ['record_type'], raporMeta.cocurricular_mode),
+          process_note: pickVal(p, ['process_note'], ''),
+        };
+      })
     );
 
     setProfileDraft({
       nis: activeStudent.nis === '-' ? '' : activeStudent.nis,
       nisn: activeStudent.nisn === '-' ? '' : activeStudent.nisn,
-      ttl: activeStudent.tempat_tanggal_lahir === '-' ? '' : activeStudent.tempat_tanggal_lahir,
-      address: activeStudent.alamat === '-' ? '' : activeStudent.alamat,
-      family_status: activeStudent.family_status === '-' ? 'Anak Kandung' : activeStudent.family_status,
-      child_order: activeStudent.child_order === '-' ? '' : activeStudent.child_order,
-      previous_school: activeStudent.previous_school === '-' ? '' : activeStudent.previous_school,
-      accepted_class:
-        activeStudent.accepted_class === '-' ? activeStudent.class_name || '' : activeStudent.accepted_class,
-      accepted_date: activeStudent.accepted_date === '-' ? '' : activeStudent.accepted_date,
-      father_name: activeStudent.nama_ayah === '-' ? '' : activeStudent.nama_ayah,
-      mother_name: activeStudent.nama_ibu === '-' ? '' : activeStudent.nama_ibu,
-      guardian_name: activeStudent.nama_wali === '-' ? '' : activeStudent.nama_wali,
+      gender: activeStudent.gender === '-' ? '' : activeStudent.gender,
+      birth_place: activeStudent.birth_place || '',
+      birth_date: activeStudent.birth_date || '',
+      religion: activeStudent.religion === '-' ? '' : activeStudent.religion,
+      family_status:
+        activeStudent.family_status === '-'
+          ? 'Anak Kandung'
+          : activeStudent.family_status,
+      child_order:
+        activeStudent.child_order === '-' ? '' : String(activeStudent.child_order),
+      student_address:
+        activeStudent.student_address === '-' ? '' : activeStudent.student_address,
+      student_phone:
+        activeStudent.student_phone === '-' ? '' : activeStudent.student_phone,
+      previous_school:
+        activeStudent.previous_school === '-'
+          ? ''
+          : activeStudent.previous_school,
+      accepted_grade:
+        activeStudent.accepted_grade === '-'
+          ? activeStudent.class_name || ''
+          : activeStudent.accepted_grade,
+      accepted_date:
+        activeStudent.accepted_date === '-' ? '' : activeStudent.accepted_date,
+      father_name:
+        activeStudent.father_name === '-' ? '' : activeStudent.father_name,
+      mother_name:
+        activeStudent.mother_name === '-' ? '' : activeStudent.mother_name,
+      parent_address:
+        activeStudent.parent_address === '-' ? '' : activeStudent.parent_address,
+      parent_phone:
+        activeStudent.parent_phone === '-' ? '' : activeStudent.parent_phone,
+      father_job:
+        activeStudent.father_job === '-' ? '' : activeStudent.father_job,
+      mother_job:
+        activeStudent.mother_job === '-' ? '' : activeStudent.mother_job,
+      guardian_name:
+        activeStudent.guardian_name === '-' ? '' : activeStudent.guardian_name,
+      guardian_address:
+        activeStudent.guardian_address === '-'
+          ? ''
+          : activeStudent.guardian_address,
+      guardian_phone:
+        activeStudent.guardian_phone === '-' ? '' : activeStudent.guardian_phone,
+      guardian_job:
+        activeStudent.guardian_job === '-' ? '' : activeStudent.guardian_job,
     });
-  }, [activeStudent, homeroomRecords, extracurriculars, p5Records]);
+  }, [
+    activeStudent,
+    homeroomRecords,
+    p5Records,
+    raporMeta.academic_year,
+    raporMeta.semester,
+    raporMeta.cocurricular_mode,
+  ]);
 
   const averageScore = useMemo(() => {
     const valid = subjectRows
@@ -477,31 +601,43 @@ export default function ERaporDinasPanel({
     if (!activeStudent || saving) return;
     setSaving(true);
     try {
+      const targetClassName = activeStudent.class_name || selectedClass || 'KELAS';
+
       for (const row of subjectRows) {
-        if (row.score === '' || row.score === null || row.score === undefined) continue;
-        const valNum = Math.min(100, Math.max(0, toNum(row.score, 0)));
+        if (row.score === '' || row.score === null || row.score === undefined)
+          continue;
+        const valInt = Math.min(100, Math.max(0, Math.round(toNum(row.score, 0))));
 
         const existing = reportGrades.find(
           (g) =>
-            String(pickVal(g, ['student_id', 'user_id'])) === String(activeStudent.id) &&
-            (String(pickVal(g, ['subject_id', 'mapel_id'])) === String(row.id) ||
-              String(pickVal(g, ['subject_name', 'mapel'], '')).toLowerCase() ===
-                String(row.name).toLowerCase())
+            String(g.student_id) === String(activeStudent.id) &&
+            String(g.subject_id) === String(row.id) &&
+            String(g.academic_year) === raporMeta.academic_year &&
+            String(g.semester) === raporMeta.semester
         );
 
         const payload = {
-          student_id: activeStudent.id,
-          subject_id: subjects.some((s) => String(s.id) === String(row.id)) ? row.id : null,
-          subject_name: row.name,
-          score: valNum,
-          final_score: valNum,
-          description: row.description,
+          academic_year: raporMeta.academic_year,
+          semester: raporMeta.semester,
+          class_name: targetClassName,
+          student_id: String(activeStudent.id),
+          subject_id: row.id || null,
+          final_score: valInt,
+          exam_ref_score: row.examRefScore,
+          competency_desc: row.description,
+          teacher_id: currentUser?.id ? String(currentUser.id) : null,
+          updated_at: new Date().toISOString(),
         };
 
         if (existing?.id) {
-          await supabase.from('report_grades').update(payload).eq('id', existing.id);
+          const { error } = await supabase
+            .from('report_grades')
+            .update(payload)
+            .eq('id', existing.id);
+          if (error) throw error;
         } else {
-          await supabase.from('report_grades').insert([payload]);
+          const { error } = await supabase.from('report_grades').insert([payload]);
+          if (error) throw error;
         }
       }
 
@@ -518,48 +654,54 @@ export default function ERaporDinasPanel({
     if (!activeStudent || saving) return;
     setSaving(true);
     try {
-      const existing = homeroomRecords.find(
-        (r) => String(pickVal(r, ['student_id', 'user_id'])) === String(activeStudent.id)
-      );
-      const payload = {
-        student_id: activeStudent.id,
-        class_name: activeStudent.class_name,
-        sakit: toNum(homeroomDraft.sakit, 0),
-        izin: toNum(homeroomDraft.izin, 0),
-        alpa: toNum(homeroomDraft.alpa, 0),
-        notes: homeroomDraft.catatan_wali_kelas,
-        catatan_wali_kelas: homeroomDraft.catatan_wali_kelas,
-        decision: homeroomDraft.keputusan_naik_lulus,
-        keputusan_naik_lulus: homeroomDraft.keputusan_naik_lulus,
-      };
-
-      if (existing?.id) {
-        await supabase.from('report_homeroom_records').update(payload).eq('id', existing.id);
-      } else {
-        await supabase.from('report_homeroom_records').insert([payload]);
-      }
-
-      // Simpan ekstrakurikuler siswa
-      const oldExcur = extracurriculars.filter(
-        (ex) => String(pickVal(ex, ['student_id', 'user_id'])) === String(activeStudent.id)
-      );
-      for (const oldItem of oldExcur) {
-        if (oldItem.id) {
-          await supabase.from('report_extracurriculars').delete().eq('id', oldItem.id);
-        }
-      }
-      const validExcur = excurDrafts.filter((item) => String(item.name || '').trim() !== '');
-      if (validExcur.length > 0) {
-        const insertRows = validExcur.map((item) => ({
-          student_id: activeStudent.id,
+      const targetClassName = activeStudent.class_name || selectedClass || 'KELAS';
+      const validExcur = excurDrafts
+        .filter((item) => String(item.name || '').trim() !== '')
+        .map((item) => ({
           name: String(item.name).trim(),
           predicate: String(item.predicate || 'Baik').trim(),
           description: String(item.description || '').trim(),
         }));
-        await supabase.from('report_extracurriculars').insert(insertRows);
+
+      const existing =
+        homeroomRecords.find(
+          (r) =>
+            String(r.student_id) === String(activeStudent.id) &&
+            String(r.academic_year) === raporMeta.academic_year &&
+            String(r.semester) === raporMeta.semester
+        ) ||
+        homeroomRecords.find((r) => String(r.student_id) === String(activeStudent.id));
+
+      const payload = {
+        academic_year: raporMeta.academic_year,
+        semester: raporMeta.semester,
+        class_name: targetClassName,
+        student_id: String(activeStudent.id),
+        sick_days: toNum(homeroomDraft.sick_days, 0),
+        permit_days: toNum(homeroomDraft.permit_days, 0),
+        alpha_days: toNum(homeroomDraft.alpha_days, 0),
+        extracurriculars: validExcur,
+        homeroom_note: homeroomDraft.homeroom_note,
+        promotion_status: homeroomDraft.promotion_status,
+        updated_at: new Date().toISOString(),
+      };
+
+      if (existing?.id) {
+        const { error } = await supabase
+          .from('report_homeroom_records')
+          .update(payload)
+          .eq('id', existing.id);
+        if (error) throw error;
+      } else {
+        const { error } = await supabase
+          .from('report_homeroom_records')
+          .insert([payload]);
+        if (error) throw error;
       }
 
-      showToast(`Absensi, catatan wali kelas, & ekstrakurikuler ${activeStudent.name} disimpan.`);
+      showToast(
+        `Absensi, ekstrakurikuler, & catatan wali kelas ${activeStudent.name} disimpan.`
+      );
       await fetchAllReportData();
     } catch (err) {
       showToast(`Gagal menyimpan data wali kelas: ${err.message}`, 'error');
@@ -571,7 +713,7 @@ export default function ERaporDinasPanel({
   const handleGenerateKokurikulerNotes = () => {
     setKokurikulerDrafts((prev) =>
       prev.map((item) => {
-        const pred = String(item.predicate || '').toUpperCase();
+        const pred = String(item.predicate_code || '').toUpperCase();
         const label =
           pred === 'SAB' || pred === 'MAHIR' || pred === '3'
             ? 'sangat berkembang / mahir'
@@ -580,41 +722,69 @@ export default function ERaporDinasPanel({
             : 'mulai berkembang';
         return {
           ...item,
-          notes:
-            item.notes && item.notes.trim()
-              ? item.notes
+          process_note:
+            item.process_note && item.process_note.trim()
+              ? item.process_note
               : `Peserta didik menunjukkan capaian ${label} pada kegiatan ${
                   item.title || 'kokurikuler/projek'
                 } serta mampu bekerja sama dan merefleksikan proses dengan baik.`,
         };
       })
     );
-    showToast('Draf catatan kokurikuler/projek berhasil di-generate. Silakan klik Simpan.');
+    showToast(
+      'Draf catatan kokurikuler/projek berhasil di-generate. Silakan klik Simpan.'
+    );
   };
 
   const handleSaveKokurikuler = async () => {
     if (!activeStudent || saving) return;
     setSaving(true);
     try {
+      const targetClassName = activeStudent.class_name || selectedClass || 'KELAS';
       const oldRows = p5Records.filter(
-        (p) => String(pickVal(p, ['student_id', 'user_id'])) === String(activeStudent.id)
+        (p) =>
+          String(p.student_id) === String(activeStudent.id) &&
+          String(p.academic_year) === raporMeta.academic_year &&
+          String(p.semester) === raporMeta.semester
       );
+
       for (const r of oldRows) {
         if (r.id) {
-          await supabase.from('report_p5_records').delete().eq('id', r.id);
+          const { error } = await supabase
+            .from('report_p5_records')
+            .delete()
+            .eq('id', r.id);
+          if (error) throw error;
         }
       }
-      const validRows = kokurikulerDrafts.filter((item) => String(item.title || '').trim() !== '');
+
+      const validRows = kokurikulerDrafts.filter(
+        (item) => String(item.title || '').trim() !== ''
+      );
+
       if (validRows.length > 0) {
-        const payload = validRows.map((item) => ({
-          student_id: activeStudent.id,
-          title: String(item.title).trim(),
-          overview: String(item.overview || '').trim(),
-          predicate: String(item.predicate || 'BSH').trim(),
-          notes: String(item.notes || '').trim(),
+        const insertPayload = validRows.map((item) => ({
+          academic_year: raporMeta.academic_year,
+          semester: raporMeta.semester,
+          class_name: targetClassName,
+          student_id: String(activeStudent.id),
+          project_theme: String(item.theme || item.title).trim(),
+          project_title: String(item.title).trim(),
+          dimensions: {
+            overview: String(item.overview || '').trim(),
+          },
+          process_note: String(item.process_note || '').trim(),
+          record_type: String(item.record_type || raporMeta.cocurricular_mode).trim(),
+          predicate_code: String(item.predicate_code || 'BSH').trim(),
+          updated_at: new Date().toISOString(),
         }));
-        await supabase.from('report_p5_records').insert(payload);
+
+        const { error } = await supabase
+          .from('report_p5_records')
+          .insert(insertPayload);
+        if (error) throw error;
       }
+
       showToast(`Data kokurikuler/projek ${activeStudent.name} berhasil disimpan.`);
       await fetchAllReportData();
     } catch (err) {
@@ -629,29 +799,52 @@ export default function ERaporDinasPanel({
     setSaving(true);
     try {
       const existing = profiles.find(
-        (p) => String(pickVal(p, ['student_id', 'user_id'])) === String(activeStudent.id)
+        (p) => String(p.student_id) === String(activeStudent.id)
       );
+      const parsedChildOrder =
+        profileDraft.child_order !== '' && Number.isFinite(Number(profileDraft.child_order))
+          ? parseInt(profileDraft.child_order, 10)
+          : null;
+
       const payload = {
-        student_id: activeStudent.id,
-        class_name: activeStudent.class_name,
-        nis: profileDraft.nis,
-        nisn: profileDraft.nisn,
-        ttl: profileDraft.ttl,
-        address: profileDraft.address,
-        family_status: profileDraft.family_status,
-        child_order: profileDraft.child_order,
-        previous_school: profileDraft.previous_school,
-        accepted_class: profileDraft.accepted_class,
-        accepted_date: profileDraft.accepted_date,
-        father_name: profileDraft.father_name,
-        mother_name: profileDraft.mother_name,
-        guardian_name: profileDraft.guardian_name,
+        student_id: String(activeStudent.id),
+        nis: profileDraft.nis || null,
+        nisn: profileDraft.nisn || null,
+        gender: profileDraft.gender || null,
+        birth_place: profileDraft.birth_place || null,
+        birth_date: profileDraft.birth_date || null,
+        religion: profileDraft.religion || null,
+        family_status: profileDraft.family_status || null,
+        child_order: parsedChildOrder,
+        student_address: profileDraft.student_address || null,
+        student_phone: profileDraft.student_phone || null,
+        previous_school: profileDraft.previous_school || null,
+        accepted_grade: profileDraft.accepted_grade || null,
+        accepted_date: profileDraft.accepted_date || null,
+        father_name: profileDraft.father_name || null,
+        mother_name: profileDraft.mother_name || null,
+        parent_address: profileDraft.parent_address || null,
+        parent_phone: profileDraft.parent_phone || null,
+        father_job: profileDraft.father_job || null,
+        mother_job: profileDraft.mother_job || null,
+        guardian_name: profileDraft.guardian_name || null,
+        guardian_address: profileDraft.guardian_address || null,
+        guardian_phone: profileDraft.guardian_phone || null,
+        guardian_job: profileDraft.guardian_job || null,
+        updated_at: new Date().toISOString(),
       };
 
-      if (existing?.id) {
-        await supabase.from('report_student_profiles').update(payload).eq('id', existing.id);
+      if (existing) {
+        const { error } = await supabase
+          .from('report_student_profiles')
+          .update(payload)
+          .eq('student_id', String(activeStudent.id));
+        if (error) throw error;
       } else {
-        await supabase.from('report_student_profiles').insert([payload]);
+        const { error } = await supabase
+          .from('report_student_profiles')
+          .insert([payload]);
+        if (error) throw error;
       }
 
       showToast(`Data pelengkap ${activeStudent.name} berhasil disimpan.`);
@@ -669,7 +862,10 @@ export default function ERaporDinasPanel({
   };
 
   const buildStudentDocumentHtml = (student, indexInBatch = 0) => {
-    const sRows = buildSubjectRowsForStudent(student, student.id === activeStudent?.id);
+    const sRows = buildSubjectRowsForStudent(
+      student,
+      student.id === activeStudent?.id
+    );
     const validScores = sRows
       .map((r) => r.numericScore)
       .filter((n) => typeof n === 'number' && Number.isFinite(n));
@@ -678,46 +874,47 @@ export default function ERaporDinasPanel({
         ? (validScores.reduce((a, b) => a + b, 0) / validScores.length).toFixed(2)
         : '-';
 
-    const hrRec = homeroomRecords.find(
-      (r) => String(pickVal(r, ['student_id', 'user_id'])) === String(student.id)
-    );
+    const hrRec =
+      homeroomRecords.find(
+        (r) =>
+          String(r.student_id) === String(student.id) &&
+          String(r.academic_year) === raporMeta.academic_year &&
+          String(r.semester) === raporMeta.semester
+      ) || homeroomRecords.find((r) => String(r.student_id) === String(student.id));
+
     const sakit =
       student.id === activeStudent?.id
-        ? toNum(homeroomDraft.sakit, 0)
-        : toNum(pickVal(hrRec, ['sakit', 'sick', 'absent_sick'], 0), 0);
+        ? toNum(homeroomDraft.sick_days, 0)
+        : toNum(hrRec?.sick_days, 0);
     const izin =
       student.id === activeStudent?.id
-        ? toNum(homeroomDraft.izin, 0)
-        : toNum(pickVal(hrRec, ['izin', 'permit', 'absent_permit'], 0), 0);
+        ? toNum(homeroomDraft.permit_days, 0)
+        : toNum(hrRec?.permit_days, 0);
     const alpa =
       student.id === activeStudent?.id
-        ? toNum(homeroomDraft.alpa, 0)
-        : toNum(pickVal(hrRec, ['alpa', 'alpha', 'absent_alpha'], 0), 0);
+        ? toNum(homeroomDraft.alpha_days, 0)
+        : toNum(hrRec?.alpha_days, 0);
     const catatanWali =
       student.id === activeStudent?.id
-        ? homeroomDraft.catatan_wali_kelas
-        : pickVal(hrRec, ['notes', 'catatan', 'homeroom_note', 'catatan_wali_kelas'], '');
+        ? homeroomDraft.homeroom_note
+        : pickVal(hrRec, ['homeroom_note'], '');
     const keputusanNaik =
       student.id === activeStudent?.id
-        ? homeroomDraft.keputusan_naik_lulus
-        : pickVal(
-            hrRec,
-            ['decision', 'keputusan', 'status_kenaikan', 'keputusan_naik_lulus'],
-            'Naik ke kelas berikutnya'
-          );
+        ? homeroomDraft.promotion_status
+        : pickVal(hrRec, ['promotion_status'], 'Naik ke kelas berikutnya');
 
     const stuExcurList =
       student.id === activeStudent?.id
         ? excurDrafts.filter((x) => String(x.name || '').trim() !== '')
-        : extracurriculars.filter(
-            (ex) => String(pickVal(ex, ['student_id', 'user_id'])) === String(student.id)
-          );
+        : Array.isArray(hrRec?.extracurriculars)
+        ? hrRec.extracurriculars
+        : [];
 
     const stuKokurList =
       student.id === activeStudent?.id
         ? kokurikulerDrafts.filter((x) => String(x.title || '').trim() !== '')
         : p5Records.filter(
-            (p) => String(pickVal(p, ['student_id', 'user_id'])) === String(student.id)
+            (p) => String(p.student_id) === String(student.id)
           );
 
     const fase = getFaseLabel(student.class_name);
@@ -733,7 +930,11 @@ export default function ERaporDinasPanel({
           </div>
           <div class="ttd-col">
             <p><br/>Kepala Sekolah</p>
-            <div class="ttd-space"></div>
+            ${
+              raporMeta.principal_signature_url
+                ? `<img src="${escapeHtml(raporMeta.principal_signature_url)}" class="sig-img" onerror="this.style.display='none'" />`
+                : `<div class="ttd-space"></div>`
+            }
             <p><strong><u>${escapeHtml(raporMeta.principal_name)}</u></strong><br/>NIP. ${escapeHtml(raporMeta.principal_nip)}</p>
           </div>
           <div class="ttd-col">
@@ -767,11 +968,7 @@ export default function ERaporDinasPanel({
       return `
         <div style="${pageBreakPrefix}">
           <div class="cover-page">
-            ${
-              raporMeta.pemda_logo_url
-                ? `<img src="${escapeHtml(raporMeta.pemda_logo_url)}" class="logo-img" onerror="this.style.display='none'" />`
-                : `<div class="logo-placeholder">LOGO PEMDA</div>`
-            }
+            <div class="logo-placeholder">LOGO PEMDA</div>
             <div class="cover-title">SEKOLAH MENENGAH ATAS<br/>(SMA)</div>
             ${
               raporMeta.school_logo_url
@@ -799,14 +996,9 @@ export default function ERaporDinasPanel({
           <table class="info-table">
             <tr><td style="width:210px;">Nama Sekolah</td><td>: <strong>${escapeHtml(raporMeta.school_name)}</strong></td></tr>
             <tr><td>NPSN</td><td>: ${escapeHtml(raporMeta.npsn)}</td></tr>
-            <tr><td>NIS / NSS / NDS</td><td>: ${escapeHtml(raporMeta.nis_nss_nds)}</td></tr>
-            <tr><td>Alamat Sekolah</td><td>: ${escapeHtml(raporMeta.address)}</td></tr>
-            <tr><td>Kelurahan / Desa</td><td>: ${escapeHtml(raporMeta.village)}</td></tr>
-            <tr><td>Kecamatan</td><td>: ${escapeHtml(raporMeta.district)}</td></tr>
-            <tr><td>Kota / Kabupaten</td><td>: ${escapeHtml(raporMeta.regency)}</td></tr>
-            <tr><td>Provinsi</td><td>: ${escapeHtml(raporMeta.province)}</td></tr>
-            <tr><td>Website</td><td>: ${escapeHtml(raporMeta.website)}</td></tr>
-            <tr><td>E-mail</td><td>: ${escapeHtml(raporMeta.email)}</td></tr>
+            <tr><td>Alamat Sekolah</td><td>: ${escapeHtml(raporMeta.school_address)}</td></tr>
+            <tr><td>Kota / Kabupaten</td><td>: ${escapeHtml(raporMeta.city_name)}</td></tr>
+            <tr><td>Provinsi</td><td>: ${escapeHtml(raporMeta.province_name)}</td></tr>
           </table>
 
           <div class="page-break"></div>
@@ -817,16 +1009,19 @@ export default function ERaporDinasPanel({
           <table class="info-table">
             <tr><td style="width:30px;">1.</td><td style="width:220px;">Nama Lengkap Peserta Didik</td><td>: <strong>${escapeHtml(student.name)}</strong></td></tr>
             <tr><td>2.</td><td>Nomor Induk / NISN</td><td>: ${escapeHtml(student.nis)} / ${escapeHtml(student.nisn)}</td></tr>
-            <tr><td>3.</td><td>Tempat, Tanggal Lahir</td><td>: ${escapeHtml(student.tempat_tanggal_lahir)}</td></tr>
-            <tr><td>4.</td><td>Jenis Kelamin</td><td>: ${escapeHtml(student.gender || student.jenis_kelamin || '-')}</td></tr>
-            <tr><td>5.</td><td>Agama</td><td>: ${escapeHtml(student.religion || student.agama || '-')}</td></tr>
+            <tr><td>3.</td><td>Tempat, Tanggal Lahir</td><td>: ${escapeHtml(student.ttl)}</td></tr>
+            <tr><td>4.</td><td>Jenis Kelamin</td><td>: ${escapeHtml(student.gender)}</td></tr>
+            <tr><td>5.</td><td>Agama</td><td>: ${escapeHtml(student.religion)}</td></tr>
             <tr><td>6.</td><td>Status dalam Keluarga</td><td>: ${escapeHtml(student.family_status)}</td></tr>
             <tr><td>7.</td><td>Anak ke</td><td>: ${escapeHtml(student.child_order)}</td></tr>
-            <tr><td>8.</td><td>Alamat Peserta Didik</td><td>: ${escapeHtml(student.alamat)}</td></tr>
-            <tr><td>9.</td><td>Sekolah Asal</td><td>: ${escapeHtml(student.previous_school)}</td></tr>
-            <tr><td>10.</td><td>Diterima di sekolah ini<br/>- Di kelas<br/>- Pada tanggal</td><td>:<br/>: ${escapeHtml(student.accepted_class || student.class_name || '-')}<br/>: ${escapeHtml(student.accepted_date)}</td></tr>
-            <tr><td>11.</td><td>Nama Orang Tua<br/>- Ayah<br/>- Ibu</td><td>:<br/>: ${escapeHtml(student.nama_ayah)}<br/>: ${escapeHtml(student.nama_ibu)}</td></tr>
-            <tr><td>12.</td><td>Nama Wali Peserta Didik</td><td>: ${escapeHtml(student.nama_wali)}</td></tr>
+            <tr><td>8.</td><td>Alamat Peserta Didik</td><td>: ${escapeHtml(student.student_address)}</td></tr>
+            <tr><td>9.</td><td>Nomor Telepon Siswa</td><td>: ${escapeHtml(student.student_phone)}</td></tr>
+            <tr><td>10.</td><td>Sekolah Asal</td><td>: ${escapeHtml(student.previous_school)}</td></tr>
+            <tr><td>11.</td><td>Diterima di sekolah ini<br/>- Di kelas<br/>- Pada tanggal</td><td>:<br/>: ${escapeHtml(student.accepted_grade)}<br/>: ${escapeHtml(student.accepted_date)}</td></tr>
+            <tr><td>12.</td><td>Nama Orang Tua<br/>- Ayah (Pekerjaan)<br/>- Ibu (Pekerjaan)</td><td>:<br/>: ${escapeHtml(student.father_name)} (${escapeHtml(student.father_job)})<br/>: ${escapeHtml(student.mother_name)} (${escapeHtml(student.mother_job)})</td></tr>
+            <tr><td>13.</td><td>Alamat &amp; Telepon Ortu</td><td>: ${escapeHtml(student.parent_address)} • ${escapeHtml(student.parent_phone)}</td></tr>
+            <tr><td>14.</td><td>Nama Wali Peserta Didik</td><td>: ${escapeHtml(student.guardian_name)} (${escapeHtml(student.guardian_job)})</td></tr>
+            <tr><td>15.</td><td>Alamat &amp; Telepon Wali</td><td>: ${escapeHtml(student.guardian_address)} • ${escapeHtml(student.guardian_phone)}</td></tr>
           </table>
 
           <div class="ttd-grid" style="justify-content:flex-end;">
@@ -867,7 +1062,7 @@ export default function ERaporDinasPanel({
               </tr>
             </thead>
             <tbody>
-              <tr><td style="text-align:center;">1</td><td>${escapeHtml(student.name)}</td><td>${escapeHtml(student.nis)}</td><td>${escapeHtml(raporMeta.school_name)}</td><td>${escapeHtml(student.accepted_date)}</td><td>${escapeHtml(raporMeta.academic_year)}</td><td style="text-align:center;">${escapeHtml(student.accepted_class || student.class_name || '-')}</td><td></td></tr>
+              <tr><td style="text-align:center;">1</td><td>${escapeHtml(student.name)}</td><td>${escapeHtml(student.nis)}</td><td>${escapeHtml(raporMeta.school_name)}</td><td>${escapeHtml(student.accepted_date)}</td><td>${escapeHtml(raporMeta.academic_year)}</td><td style="text-align:center;">${escapeHtml(student.accepted_grade)}</td><td></td></tr>
             </tbody>
           </table>
         </div>
@@ -878,18 +1073,24 @@ export default function ERaporDinasPanel({
       const projDescHtml =
         stuKokurList.length > 0
           ? stuKokurList
-              .map(
-                (p, idx) => `
-              <div class="proj-block">
-                <div class="proj-heading">Projek ${idx + 1} | ${escapeHtml(
-                  pickVal(p, ['title', 'project_title', 'theme', 'name'], '-')
-                )}</div>
-                <p>${escapeHtml(
-                  pickVal(p, ['overview', 'ringkasan', 'project_desc', 'notes', 'catatan'], '-')
-                )}</p>
-              </div>
-            `
-              )
+              .map((p, idx) => {
+                const dimObj =
+                  p.dimensions && typeof p.dimensions === 'object' ? p.dimensions : {};
+                const title = pickVal(p, ['project_title', 'title'], '-');
+                const theme = pickVal(p, ['project_theme', 'theme'], '');
+                const overview =
+                  pickVal(p, ['overview'], '') ||
+                  pickVal(dimObj, ['overview', 'ringkasan'], '') ||
+                  pickVal(p, ['process_note', 'notes'], '-');
+                return `
+                  <div class="proj-block">
+                    <div class="proj-heading">Projek ${idx + 1} | ${escapeHtml(title)}${
+                      theme ? ` (${escapeHtml(theme)})` : ''
+                    }</div>
+                    <p>${escapeHtml(overview)}</p>
+                  </div>
+                `;
+              })
               .join('')
           : `<p class="muted">Belum ada data kokurikuler / projek tercatat untuk peserta didik ini.</p>`;
 
@@ -897,7 +1098,7 @@ export default function ERaporDinasPanel({
         stuKokurList.length > 0
           ? stuKokurList
               .map((p, idx) => {
-                const pred = pickVal(p, ['predicate', 'predikat', 'capaian', 'level'], '');
+                const pred = pickVal(p, ['predicate_code', 'predicate'], '');
                 const cMB = isPredicateChecked(pred, ['MB', '1', 'MULAI BERKEMBANG']) ? '✓' : '';
                 const cSB = isPredicateChecked(pred, ['SB', '2', 'SEDANG BERKEMBANG', 'CAKAP']) ? '✓' : '';
                 const cBSH = isPredicateChecked(pred, ['BSH', '3', 'BERKEMBANG SESUAI HARAPAN', 'MAHIR']) ? '✓' : '';
@@ -905,7 +1106,7 @@ export default function ERaporDinasPanel({
                 return `
                   <tr>
                     <td style="text-align:center;">${idx + 1}</td>
-                    <td><strong>${escapeHtml(pickVal(p, ['title', 'project_title', 'theme', 'name'], '-'))}</strong></td>
+                    <td><strong>${escapeHtml(pickVal(p, ['project_title', 'title'], '-'))}</strong></td>
                     <td style="text-align:center; font-weight:bold;">${cMB}</td>
                     <td style="text-align:center; font-weight:bold;">${cSB}</td>
                     <td style="text-align:center; font-weight:bold;">${cBSH}</td>
@@ -913,7 +1114,7 @@ export default function ERaporDinasPanel({
                   </tr>
                   <tr>
                     <td colspan="6" style="background:#f8fafc; font-size:11px;">
-                      <strong>Catatan Proses:</strong> ${escapeHtml(pickVal(p, ['notes', 'catatan', 'description'], '-'))}
+                      <strong>Catatan Proses:</strong> ${escapeHtml(pickVal(p, ['process_note', 'notes'], '-'))}
                     </td>
                   </tr>
                 `;
@@ -928,7 +1129,7 @@ export default function ERaporDinasPanel({
               <tr><td>Nama</td><td>: <strong>${escapeHtml(student.name)}</strong></td></tr>
               <tr><td>NIS / NISN</td><td>: ${escapeHtml(student.nis)} / ${escapeHtml(student.nisn)}</td></tr>
               <tr><td>Nama Sekolah</td><td>: ${escapeHtml(raporMeta.school_name)}</td></tr>
-              <tr><td>Alamat</td><td>: ${escapeHtml(raporMeta.address)}</td></tr>
+              <tr><td>Alamat</td><td>: ${escapeHtml(raporMeta.school_address)}</td></tr>
             </table>
             <table class="meta-table">
               <tr><td>Kelas</td><td>: <strong>${escapeHtml(student.class_name || '-')}</strong></td></tr>
@@ -947,7 +1148,7 @@ export default function ERaporDinasPanel({
               <tr><td>Nama</td><td>: <strong>${escapeHtml(student.name)}</strong></td></tr>
               <tr><td>NIS / NISN</td><td>: ${escapeHtml(student.nis)} / ${escapeHtml(student.nisn)}</td></tr>
               <tr><td>Nama Sekolah</td><td>: ${escapeHtml(raporMeta.school_name)}</td></tr>
-              <tr><td>Alamat</td><td>: ${escapeHtml(raporMeta.address)}</td></tr>
+              <tr><td>Alamat</td><td>: ${escapeHtml(raporMeta.school_address)}</td></tr>
             </table>
             <table class="meta-table">
               <tr><td>Kelas</td><td>: <strong>${escapeHtml(student.class_name || '-')}</strong></td></tr>
@@ -975,7 +1176,7 @@ export default function ERaporDinasPanel({
       `;
     }
 
-    // Dokumen Utama: Nilai Rapor 2 Halaman (Halaman 1 = Laporan Hasil Belajar + Kokurikuler; Halaman 2 = Ekskul, Ketidakhadiran, Catatan, Kenaikan, Tanggapan Ortu, & TTD)
+    // Dokumen Utama: Nilai Rapor 2 Halaman
     const groupedMap = new Map();
     sRows.forEach((r) => {
       const grp = r.groupName || 'Kelompok Umum';
@@ -1006,21 +1207,18 @@ export default function ERaporDinasPanel({
       <tr class="avg-row">
         <td colspan="2" style="text-align:right;"><strong>Rata-Rata Nilai</strong></td>
         <td style="text-align:center;"><strong>${escapeHtml(stuAvg)}</strong></td>
-        <td style="font-size:11px;">KKM Acuan: ${escapeHtml(raporMeta.kkm_default)}</td>
+        <td style="font-size:11px;">KKTP Acuan: ${escapeHtml(raporMeta.kktp_default)}</td>
       </tr>
     `;
 
     const kokurBoxHtml =
       stuKokurList.length > 0
         ? stuKokurList
-            .map(
-              (p) =>
-                `<div style="margin-bottom:4px;"><strong>${escapeHtml(
-                  pickVal(p, ['title', 'project_title', 'theme', 'name'], '-')
-                )}:</strong> ${escapeHtml(
-                  pickVal(p, ['notes', 'catatan', 'description', 'predicate'], '-')
-                )}</div>`
-            )
+            .map((p) => {
+              const title = pickVal(p, ['project_title', 'title'], '-');
+              const note = pickVal(p, ['process_note', 'notes'], '') || pickVal(p, ['predicate_code', 'predicate'], '-');
+              return `<div style="margin-bottom:4px;"><strong>${escapeHtml(title)}:</strong> ${escapeHtml(note)}</div>`;
+            })
             .join('')
         : `<div class="muted" style="min-height:36px;">-</div>`;
 
@@ -1032,10 +1230,10 @@ export default function ERaporDinasPanel({
               <tr>
                 <td style="text-align:center; width:36px;">${idx + 1}</td>
                 <td style="width:180px;"><strong>${escapeHtml(
-                  pickVal(ex, ['name', 'extracurricular_name', 'ekskul', 'title'], '-')
+                  pickVal(ex, ['name', 'ekskul', 'title'], '-')
                 )}</strong></td>
                 <td>${escapeHtml(
-                  pickVal(ex, ['description', 'deskripsi', 'notes', 'keterangan'], '-')
+                  pickVal(ex, ['description', 'deskripsi', 'keterangan', 'predicate'], '-')
                 )}</td>
               </tr>
             `
@@ -1057,7 +1255,7 @@ export default function ERaporDinasPanel({
             <tr><td style="width:90px;">Nama Murid</td><td>: <strong>${escapeHtml(student.name)}</strong></td></tr>
             <tr><td>NIS / NISN</td><td>: ${escapeHtml(student.nis)} / ${escapeHtml(student.nisn)}</td></tr>
             <tr><td>Sekolah</td><td>: ${escapeHtml(raporMeta.school_name)}</td></tr>
-            <tr><td>Alamat</td><td>: ${escapeHtml(raporMeta.address)}</td></tr>
+            <tr><td>Alamat</td><td>: ${escapeHtml(raporMeta.school_address)}</td></tr>
           </table>
           <table class="meta-table">
             <tr><td style="width:95px;">Kelas</td><td>: <strong>${escapeHtml(student.class_name || '-')}</strong></td></tr>
@@ -1097,7 +1295,7 @@ export default function ERaporDinasPanel({
             <tr><td style="width:90px;">Nama Murid</td><td>: <strong>${escapeHtml(student.name)}</strong></td></tr>
             <tr><td>NIS / NISN</td><td>: ${escapeHtml(student.nis)} / ${escapeHtml(student.nisn)}</td></tr>
             <tr><td>Sekolah</td><td>: ${escapeHtml(raporMeta.school_name)}</td></tr>
-            <tr><td>Alamat</td><td>: ${escapeHtml(raporMeta.address)}</td></tr>
+            <tr><td>Alamat</td><td>: ${escapeHtml(raporMeta.school_address)}</td></tr>
           </table>
           <table class="meta-table">
             <tr><td style="width:95px;">Kelas</td><td>: <strong>${escapeHtml(student.class_name || '-')}</strong></td></tr>
@@ -1153,7 +1351,10 @@ export default function ERaporDinasPanel({
   const openPrintWindowWithStudents = (studentsToPrint, windowTitle) => {
     const printWin = window.open('', '_blank', 'width=980,height=780');
     if (!printWin) {
-      showToast('Pop-up diblokir browser. Izinkan pop-up untuk mencetak PDF.', 'error');
+      showToast(
+        'Pop-up diblokir browser. Izinkan pop-up untuk mencetak PDF.',
+        'error'
+      );
       return;
     }
 
@@ -1195,11 +1396,7 @@ export default function ERaporDinasPanel({
           }
           .section-center { text-align: center; margin: 10px 0 8px; }
           .section-center h3 { margin: 0; font-size: 13px; text-transform: uppercase; }
-          .section-title {
-            font-weight: bold;
-            font-size: 11.5px;
-            margin: 10px 0 5px;
-          }
+          .section-title { font-weight: bold; font-size: 11.5px; margin: 10px 0 5px; }
           table { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
           th, td { border: 1px solid #334155; padding: 5px 7px; vertical-align: top; }
           th { background: #f1f5f9; font-size: 11px; text-align: center; }
@@ -1223,6 +1420,7 @@ export default function ERaporDinasPanel({
           }
           .ttd-col { width: 31%; font-size: 11px; }
           .ttd-space { height: 52px; }
+          .sig-img { max-height: 50px; object-fit: contain; margin: 2px auto; display: block; }
           .page-footer-line {
             display: flex;
             justify-content: space-between;
@@ -1287,7 +1485,10 @@ export default function ERaporDinasPanel({
     }
 
     if (!activeStudent) {
-      showToast('Pilih peserta didik terlebih dahulu untuk mencetak e-Rapor.', 'error');
+      showToast(
+        'Pilih peserta didik terlebih dahulu untuk mencetak e-Rapor.',
+        'error'
+      );
       return;
     }
     openPrintWindowWithStudents(
@@ -1549,7 +1750,7 @@ export default function ERaporDinasPanel({
                 Input Nilai Rapor — {activeStudent.name} ({activeStudent.class_name})
               </h3>
               <p className="text-xs text-slate-500">
-                Nilai otomatis terisi dari ujian bila tersedia, dan dapat disesuaikan langsung ke tabel <code>report_grades</code>.
+                Disimpan ke <code>report_grades</code> (TA {raporMeta.academic_year}, Semester {raporMeta.semester}, <code>final_score</code> integer).
               </p>
             </div>
             <button
@@ -1569,7 +1770,7 @@ export default function ERaporDinasPanel({
                 <tr>
                   <th className="px-4 py-2.5 w-12 text-center">No</th>
                   <th className="px-4 py-2.5">Mata Pelajaran</th>
-                  <th className="px-4 py-2.5 w-20 text-center">KKM</th>
+                  <th className="px-4 py-2.5 w-20 text-center">KKTP</th>
                   <th className="px-4 py-2.5 w-32 text-center">Nilai (0-100)</th>
                   <th className="px-4 py-2.5">Capaian Kompetensi</th>
                 </tr>
@@ -1579,13 +1780,13 @@ export default function ERaporDinasPanel({
                   <tr key={row.draftKey} className="hover:bg-slate-50">
                     <td className="px-4 py-2.5 text-center font-bold text-slate-500">{row.no}</td>
                     <td className="px-4 py-2.5 font-bold text-slate-800">{row.name}</td>
-                    <td className="px-4 py-2.5 text-center font-semibold text-slate-600">{row.kkm}</td>
+                    <td className="px-4 py-2.5 text-center font-semibold text-slate-600">{row.kktp}</td>
                     <td className="px-4 py-2.5 text-center">
                       <input
                         type="number"
                         min="0"
                         max="100"
-                        step="0.5"
+                        step="1"
                         value={row.score}
                         onChange={(e) =>
                           setGradeDrafts((prev) => ({
@@ -1611,7 +1812,7 @@ export default function ERaporDinasPanel({
                 Ketidakhadiran, Ekstrakurikuler & Catatan Wali Kelas — {activeStudent.name}
               </h3>
               <p className="text-xs text-slate-500">
-                Disimpan ke <code>report_homeroom_records</code> dan <code>report_extracurriculars</code>.
+                Disimpan ke <code>report_homeroom_records</code> termasuk kolom <code>extracurriculars</code> (jsonb) & <code>promotion_status</code>.
               </p>
             </div>
             <button
@@ -1631,8 +1832,8 @@ export default function ERaporDinasPanel({
               <input
                 type="number"
                 min="0"
-                value={homeroomDraft.sakit}
-                onChange={(e) => setHomeroomDraft((d) => ({ ...d, sakit: e.target.value }))}
+                value={homeroomDraft.sick_days}
+                onChange={(e) => setHomeroomDraft((d) => ({ ...d, sick_days: e.target.value }))}
                 className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-bold"
               />
             </div>
@@ -1641,8 +1842,8 @@ export default function ERaporDinasPanel({
               <input
                 type="number"
                 min="0"
-                value={homeroomDraft.izin}
-                onChange={(e) => setHomeroomDraft((d) => ({ ...d, izin: e.target.value }))}
+                value={homeroomDraft.permit_days}
+                onChange={(e) => setHomeroomDraft((d) => ({ ...d, permit_days: e.target.value }))}
                 className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-bold"
               />
             </div>
@@ -1653,14 +1854,14 @@ export default function ERaporDinasPanel({
               <input
                 type="number"
                 min="0"
-                value={homeroomDraft.alpa}
-                onChange={(e) => setHomeroomDraft((d) => ({ ...d, alpa: e.target.value }))}
+                value={homeroomDraft.alpha_days}
+                onChange={(e) => setHomeroomDraft((d) => ({ ...d, alpha_days: e.target.value }))}
                 className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-bold"
               />
             </div>
           </div>
 
-          {/* Input Ekstrakurikuler */}
+          {/* Input Ekstrakurikuler -> jsonb extracurriculars */}
           <div className="space-y-2 border-t border-slate-100 pt-4">
             <div className="flex items-center justify-between">
               <label className="text-xs font-bold text-slate-700">
@@ -1682,7 +1883,10 @@ export default function ERaporDinasPanel({
             </div>
 
             {excurDrafts.map((ex, i) => (
-              <div key={ex.id || i} className="grid grid-cols-1 md:grid-cols-12 gap-2 items-start bg-slate-50 p-3 rounded-xl border border-slate-200">
+              <div
+                key={ex.id || i}
+                className="grid grid-cols-1 md:grid-cols-12 gap-2 items-start bg-slate-50 p-3 rounded-xl border border-slate-200"
+              >
                 <input
                   type="text"
                   value={ex.name}
@@ -1740,9 +1944,9 @@ export default function ERaporDinasPanel({
               </label>
               <input
                 type="text"
-                value={homeroomDraft.keputusan_naik_lulus}
+                value={homeroomDraft.promotion_status}
                 onChange={(e) =>
-                  setHomeroomDraft((d) => ({ ...d, keputusan_naik_lulus: e.target.value }))
+                  setHomeroomDraft((d) => ({ ...d, promotion_status: e.target.value }))
                 }
                 placeholder="Contoh: Naik ke kelas XI"
                 className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-semibold"
@@ -1754,9 +1958,9 @@ export default function ERaporDinasPanel({
               </label>
               <textarea
                 rows={2}
-                value={homeroomDraft.catatan_wali_kelas}
+                value={homeroomDraft.homeroom_note}
                 onChange={(e) =>
-                  setHomeroomDraft((d) => ({ ...d, catatan_wali_kelas: e.target.value }))
+                  setHomeroomDraft((d) => ({ ...d, homeroom_note: e.target.value }))
                 }
                 placeholder="Tuliskan motivasi atau catatan perkembangan peserta didik..."
                 className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
@@ -1766,7 +1970,7 @@ export default function ERaporDinasPanel({
         </div>
       ) : activeSubTab === 'kokurikuler_data' ? (
         <div className="space-y-5">
-          {/* Input Kokurikuler / Projek */}
+          {/* Input Kokurikuler / Projek -> report_p5_records */}
           <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -1774,7 +1978,7 @@ export default function ERaporDinasPanel({
                   Kokurikuler / Projek — {activeStudent.name}
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Disimpan ke <code>report_p5_records</code> dan muncul pada blok Kokurikuler rapor serta dokumen Rapor Projek.
+                  Disimpan ke <code>report_p5_records</code> (<code>project_theme</code>, <code>project_title</code>, <code>predicate_code</code>, <code>process_note</code>, <code>dimensions</code>).
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -1793,10 +1997,12 @@ export default function ERaporDinasPanel({
                       ...prev,
                       {
                         id: `kokur_${Date.now()}`,
+                        theme: '',
                         title: '',
                         overview: '',
-                        predicate: 'BSH',
-                        notes: '',
+                        predicate_code: 'BSH',
+                        record_type: raporMeta.cocurricular_mode,
+                        process_note: '',
                       },
                     ])
                   }
@@ -1828,14 +2034,27 @@ export default function ERaporDinasPanel({
                         prev.map((r, i) => (i === idx ? { ...r, title: e.target.value } : r))
                       )
                     }
-                    placeholder="Judul / Tema Kokurikuler atau Projek"
-                    className="md:col-span-7 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-bold"
+                    placeholder="Judul Kokurikuler / Projek"
+                    className="md:col-span-4 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-bold"
                   />
-                  <select
-                    value={item.predicate}
+                  <input
+                    type="text"
+                    value={item.theme}
                     onChange={(e) =>
                       setKokurikulerDrafts((prev) =>
-                        prev.map((r, i) => (i === idx ? { ...r, predicate: e.target.value } : r))
+                        prev.map((r, i) => (i === idx ? { ...r, theme: e.target.value } : r))
+                      )
+                    }
+                    placeholder="Tema / Dimensi"
+                    className="md:col-span-3 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs"
+                  />
+                  <select
+                    value={item.predicate_code}
+                    onChange={(e) =>
+                      setKokurikulerDrafts((prev) =>
+                        prev.map((r, i) =>
+                          i === idx ? { ...r, predicate_code: e.target.value } : r
+                        )
                       )
                     }
                     className="md:col-span-4 px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-xs font-bold"
@@ -1867,10 +2086,10 @@ export default function ERaporDinasPanel({
                 />
                 <textarea
                   rows={2}
-                  value={item.notes}
+                  value={item.process_note}
                   onChange={(e) =>
                     setKokurikulerDrafts((prev) =>
-                      prev.map((r, i) => (i === idx ? { ...r, notes: e.target.value } : r))
+                      prev.map((r, i) => (i === idx ? { ...r, process_note: e.target.value } : r))
                     )
                   }
                   placeholder="Catatan proses / capaian kokurikuler..."
@@ -1880,7 +2099,7 @@ export default function ERaporDinasPanel({
             ))}
           </div>
 
-          {/* Input Data Pelengkap Siswa */}
+          {/* Input Data Pelengkap Siswa -> report_student_profiles */}
           <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div>
@@ -1922,11 +2141,38 @@ export default function ERaporDinasPanel({
                 />
               </div>
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Tempat, Tanggal Lahir</label>
+                <label className="block font-bold text-slate-700 mb-1">Jenis Kelamin</label>
                 <input
                   type="text"
-                  value={profileDraft.ttl}
-                  onChange={(e) => setProfileDraft((p) => ({ ...p, ttl: e.target.value }))}
+                  value={profileDraft.gender}
+                  onChange={(e) => setProfileDraft((p) => ({ ...p, gender: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Tempat Lahir</label>
+                <input
+                  type="text"
+                  value={profileDraft.birth_place}
+                  onChange={(e) => setProfileDraft((p) => ({ ...p, birth_place: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Tanggal Lahir (YYYY-MM-DD)</label>
+                <input
+                  type="date"
+                  value={profileDraft.birth_date}
+                  onChange={(e) => setProfileDraft((p) => ({ ...p, birth_date: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Agama</label>
+                <input
+                  type="text"
+                  value={profileDraft.religion}
+                  onChange={(e) => setProfileDraft((p) => ({ ...p, religion: e.target.value }))}
                   className="w-full px-3 py-2 rounded-xl border border-slate-300"
                 />
               </div>
@@ -1944,7 +2190,8 @@ export default function ERaporDinasPanel({
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Anak ke</label>
                 <input
-                  type="text"
+                  type="number"
+                  min="1"
                   value={profileDraft.child_order}
                   onChange={(e) =>
                     setProfileDraft((p) => ({ ...p, child_order: e.target.value }))
@@ -1967,9 +2214,9 @@ export default function ERaporDinasPanel({
                 <label className="block font-bold text-slate-700 mb-1">Diterima di Kelas</label>
                 <input
                   type="text"
-                  value={profileDraft.accepted_class}
+                  value={profileDraft.accepted_grade}
                   onChange={(e) =>
-                    setProfileDraft((p) => ({ ...p, accepted_class: e.target.value }))
+                    setProfileDraft((p) => ({ ...p, accepted_grade: e.target.value }))
                   }
                   className="w-full px-3 py-2 rounded-xl border border-slate-300"
                 />
@@ -1977,7 +2224,7 @@ export default function ERaporDinasPanel({
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Tanggal Diterima</label>
                 <input
-                  type="text"
+                  type="date"
                   value={profileDraft.accepted_date}
                   onChange={(e) =>
                     setProfileDraft((p) => ({ ...p, accepted_date: e.target.value }))
@@ -1986,46 +2233,142 @@ export default function ERaporDinasPanel({
                 />
               </div>
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Alamat Peserta Didik</label>
-                <input
-                  type="text"
-                  value={profileDraft.address}
-                  onChange={(e) => setProfileDraft((p) => ({ ...p, address: e.target.value }))}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300"
-                />
+                <label className="block font-bold text-slate-700 mb-1">Alamat &amp; Telepon Siswa</label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <input
+                    type="text"
+                    value={profileDraft.student_address}
+                    onChange={(e) =>
+                      setProfileDraft((p) => ({ ...p, student_address: e.target.value }))
+                    }
+                    placeholder="Alamat"
+                    className="w-full px-2.5 py-2 rounded-xl border border-slate-300"
+                  />
+                  <input
+                    type="text"
+                    value={profileDraft.student_phone}
+                    onChange={(e) =>
+                      setProfileDraft((p) => ({ ...p, student_phone: e.target.value }))
+                    }
+                    placeholder="No. HP"
+                    className="w-full px-2.5 py-2 rounded-xl border border-slate-300"
+                  />
+                </div>
               </div>
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Nama Ayah</label>
-                <input
-                  type="text"
-                  value={profileDraft.father_name}
-                  onChange={(e) =>
-                    setProfileDraft((p) => ({ ...p, father_name: e.target.value }))
-                  }
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300"
-                />
+                <label className="block font-bold text-slate-700 mb-1">Nama Ayah &amp; Pekerjaan</label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <input
+                    type="text"
+                    value={profileDraft.father_name}
+                    onChange={(e) =>
+                      setProfileDraft((p) => ({ ...p, father_name: e.target.value }))
+                    }
+                    placeholder="Nama Ayah"
+                    className="w-full px-2.5 py-2 rounded-xl border border-slate-300"
+                  />
+                  <input
+                    type="text"
+                    value={profileDraft.father_job}
+                    onChange={(e) =>
+                      setProfileDraft((p) => ({ ...p, father_job: e.target.value }))
+                    }
+                    placeholder="Pekerjaan"
+                    className="w-full px-2.5 py-2 rounded-xl border border-slate-300"
+                  />
+                </div>
               </div>
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Nama Ibu</label>
-                <input
-                  type="text"
-                  value={profileDraft.mother_name}
-                  onChange={(e) =>
-                    setProfileDraft((p) => ({ ...p, mother_name: e.target.value }))
-                  }
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300"
-                />
+                <label className="block font-bold text-slate-700 mb-1">Nama Ibu &amp; Pekerjaan</label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <input
+                    type="text"
+                    value={profileDraft.mother_name}
+                    onChange={(e) =>
+                      setProfileDraft((p) => ({ ...p, mother_name: e.target.value }))
+                    }
+                    placeholder="Nama Ibu"
+                    className="w-full px-2.5 py-2 rounded-xl border border-slate-300"
+                  />
+                  <input
+                    type="text"
+                    value={profileDraft.mother_job}
+                    onChange={(e) =>
+                      setProfileDraft((p) => ({ ...p, mother_job: e.target.value }))
+                    }
+                    placeholder="Pekerjaan"
+                    className="w-full px-2.5 py-2 rounded-xl border border-slate-300"
+                  />
+                </div>
               </div>
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Nama Wali</label>
-                <input
-                  type="text"
-                  value={profileDraft.guardian_name}
-                  onChange={(e) =>
-                    setProfileDraft((p) => ({ ...p, guardian_name: e.target.value }))
-                  }
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300"
-                />
+                <label className="block font-bold text-slate-700 mb-1">Alamat &amp; Telepon Ortu</label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <input
+                    type="text"
+                    value={profileDraft.parent_address}
+                    onChange={(e) =>
+                      setProfileDraft((p) => ({ ...p, parent_address: e.target.value }))
+                    }
+                    placeholder="Alamat Ortu"
+                    className="w-full px-2.5 py-2 rounded-xl border border-slate-300"
+                  />
+                  <input
+                    type="text"
+                    value={profileDraft.parent_phone}
+                    onChange={(e) =>
+                      setProfileDraft((p) => ({ ...p, parent_phone: e.target.value }))
+                    }
+                    placeholder="Telp Ortu"
+                    className="w-full px-2.5 py-2 rounded-xl border border-slate-300"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Nama Wali &amp; Pekerjaan</label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <input
+                    type="text"
+                    value={profileDraft.guardian_name}
+                    onChange={(e) =>
+                      setProfileDraft((p) => ({ ...p, guardian_name: e.target.value }))
+                    }
+                    placeholder="Nama Wali"
+                    className="w-full px-2.5 py-2 rounded-xl border border-slate-300"
+                  />
+                  <input
+                    type="text"
+                    value={profileDraft.guardian_job}
+                    onChange={(e) =>
+                      setProfileDraft((p) => ({ ...p, guardian_job: e.target.value }))
+                    }
+                    placeholder="Pekerjaan Wali"
+                    className="w-full px-2.5 py-2 rounded-xl border border-slate-300"
+                  />
+                </div>
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block font-bold text-slate-700 mb-1">Alamat &amp; Telepon Wali</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={profileDraft.guardian_address}
+                    onChange={(e) =>
+                      setProfileDraft((p) => ({ ...p, guardian_address: e.target.value }))
+                    }
+                    placeholder="Alamat Wali"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300"
+                  />
+                  <input
+                    type="text"
+                    value={profileDraft.guardian_phone}
+                    onChange={(e) =>
+                      setProfileDraft((p) => ({ ...p, guardian_phone: e.target.value }))
+                    }
+                    placeholder="Telepon Wali"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300"
+                  />
+                </div>
               </div>
             </div>
           </div>
@@ -2038,7 +2381,7 @@ export default function ERaporDinasPanel({
               {raporMeta.school_name}
             </h3>
             <p className="text-xs text-slate-600">
-              NPSN: {raporMeta.npsn} • {raporMeta.address}
+              NPSN: {raporMeta.npsn} • {raporMeta.school_address}
             </p>
             <p className="text-xs font-extrabold uppercase tracking-wider text-indigo-800 mt-2 underline">
               {docType === 'pelengkap'
@@ -2090,7 +2433,7 @@ export default function ERaporDinasPanel({
                 <tr>
                   <th className="border border-slate-300 px-3 py-2 w-12 text-center">No</th>
                   <th className="border border-slate-300 px-3 py-2 w-48">Mata Pelajaran</th>
-                  <th className="border border-slate-300 px-3 py-2 w-16 text-center">KKM</th>
+                  <th className="border border-slate-300 px-3 py-2 w-16 text-center">KKTP</th>
                   <th className="border border-slate-300 px-3 py-2 w-24 text-center">Nilai Akhir</th>
                   <th className="border border-slate-300 px-3 py-2">Capaian Kompetensi / Deskripsi</th>
                 </tr>
@@ -2100,7 +2443,7 @@ export default function ERaporDinasPanel({
                   <tr key={row.draftKey}>
                     <td className="border border-slate-300 px-3 py-2 text-center font-semibold">{row.no}</td>
                     <td className="border border-slate-300 px-3 py-2 font-bold text-slate-900">{row.name}</td>
-                    <td className="border border-slate-300 px-3 py-2 text-center">{row.kkm}</td>
+                    <td className="border border-slate-300 px-3 py-2 text-center">{row.kktp}</td>
                     <td className="border border-slate-300 px-3 py-2 text-center font-extrabold text-indigo-900">
                       {row.numericScore !== null ? row.numericScore : '-'}
                     </td>
@@ -2119,7 +2462,7 @@ export default function ERaporDinasPanel({
                   <td className="border border-slate-300 px-3 py-2 text-slate-500 font-normal">
                     <span className="inline-flex items-center gap-1">
                       <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                      Tersinkronisasi dengan database rapor & hasil ujian
+                      Tersinkronisasi dengan skema database rapor & hasil ujian
                     </span>
                   </td>
                 </tr>
@@ -2136,7 +2479,8 @@ export default function ERaporDinasPanel({
               {kokurikulerDrafts.length > 0 ? (
                 kokurikulerDrafts.map((p, idx) => (
                   <div key={p.id || idx}>
-                    <strong>{p.title || `Kegiatan ${idx + 1}`}:</strong> {p.notes || p.overview || '-'}
+                    <strong>{p.title || `Kegiatan ${idx + 1}`}:</strong>{' '}
+                    {p.process_note || p.overview || p.predicate_code || '-'}
                   </div>
                 ))
               ) : (
@@ -2155,7 +2499,9 @@ export default function ERaporDinasPanel({
                 excurDrafts.map((ex, idx) => (
                   <div key={ex.id || idx} className="px-3 py-2 flex justify-between gap-2">
                     <span className="font-bold text-slate-800">{ex.name || '-'}</span>
-                    <span className="text-slate-600">{ex.description || ex.predicate || '-'}</span>
+                    <span className="text-slate-600">
+                      {ex.description || ex.predicate || '-'}
+                    </span>
                   </div>
                 ))
               ) : (
@@ -2172,15 +2518,15 @@ export default function ERaporDinasPanel({
               <div className="divide-y divide-slate-200">
                 <div className="flex justify-between px-3 py-1.5">
                   <span>Sakit</span>
-                  <span className="font-bold">{homeroomDraft.sakit} hari</span>
+                  <span className="font-bold">{homeroomDraft.sick_days} hari</span>
                 </div>
                 <div className="flex justify-between px-3 py-1.5">
                   <span>Izin</span>
-                  <span className="font-bold">{homeroomDraft.izin} hari</span>
+                  <span className="font-bold">{homeroomDraft.permit_days} hari</span>
                 </div>
                 <div className="flex justify-between px-3 py-1.5">
                   <span>Tanpa Keterangan</span>
-                  <span className="font-bold">{homeroomDraft.alpa} hari</span>
+                  <span className="font-bold">{homeroomDraft.alpha_days} hari</span>
                 </div>
               </div>
             </div>
@@ -2190,9 +2536,9 @@ export default function ERaporDinasPanel({
                 Catatan Wali Kelas & Kenaikan
               </div>
               <div className="p-3 text-slate-700 flex-1 space-y-1">
-                <p>{homeroomDraft.catatan_wali_kelas || 'Belum ada catatan wali kelas.'}</p>
+                <p>{homeroomDraft.homeroom_note || 'Belum ada catatan wali kelas.'}</p>
                 <p className="font-bold text-slate-800 pt-1">
-                  Keputusan: {homeroomDraft.keputusan_naik_lulus || '-'}
+                  Keputusan: {homeroomDraft.promotion_status || '-'}
                 </p>
               </div>
             </div>

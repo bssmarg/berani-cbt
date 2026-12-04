@@ -1438,6 +1438,12 @@ export default function AdminDashboard({
           icon={<History className="w-4 h-4" />}
           label={tabCounts.login_history === null ? 'Riwayat Login' : `Riwayat Login (${tabCounts.login_history})`}
         />
+        <TabButton
+          active={tab === 'erapor'}
+          onClick={() => setTab('erapor')}
+          icon={<FileSpreadsheet className="w-4 h-4" />}
+          label="e-Rapor Dinas"
+        />
       </div>
 
       {tab === 'users' && (
@@ -2533,6 +2539,17 @@ export default function AdminDashboard({
             </div>
           )}
         </div>
+      )}
+
+      {/* TAB 8: E-RAPOR DINAS */}
+      {tab === 'erapor' && (
+        <ERaporDinasPanel
+          currentUser={currentUser}
+          users={users}
+          exams={exams}
+          submissions={submissions}
+          showToast={showToast}
+        />
       )}
 
       {transferExamTarget && (

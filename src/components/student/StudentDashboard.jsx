@@ -4,9 +4,10 @@ import {
   Clock, BookOpen, AlertTriangle, RotateCcw, RefreshCw
 } from 'lucide-react';
 import TabButton from '../common/TabButton';
+import StudentReportModule from './StudentReportModule';
 
 export default function StudentDashboard({ currentUser, exams, submissions, schedules = [], onStartExam, showToast }) {
-  const [tab, setTab] = useState('available'); // available | schedule | completed
+  const [tab, setTab] = useState('available'); // available | schedule | completed | report
   const [tokenInputs, setTokenInputs] = useState({});
   const [startingExamId, setStartingExamId] = useState(null);
 
@@ -184,6 +185,12 @@ export default function StudentDashboard({ currentUser, exams, submissions, sche
           onClick={() => setTab('completed')}
           icon={<Award className="w-4 h-4" />}
           label={`Ujian Selesai & Nilai (${mySubmissions.length})`}
+        />
+        <TabButton
+          active={tab === 'report'}
+          onClick={() => setTab('report')}
+          icon={<BookOpen className="w-4 h-4" />}
+          label="Rapor Saya"
         />
       </div>
 
@@ -457,6 +464,16 @@ export default function StudentDashboard({ currentUser, exams, submissions, sche
               Anda belum memiliki riwayat ujian yang telah selesai dikerjakan.
             </div>
           )}
+        </div>
+      )}
+
+      {/* TAB 4: RAPOR SAYA */}
+      {tab === 'report' && (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <StudentReportModule
+            currentUser={currentUser}
+            showToast={showToast}
+          />
         </div>
       )}
     </div>

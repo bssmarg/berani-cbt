@@ -38,6 +38,7 @@ import ReportTeacherModule from './ReportTeacherModule';
 import ReportHomeroomModule from './ReportHomeroomModule';
 import ReportLedgerPrintPanel from '../shared/ReportLedgerPrintPanel';
 import TeacherReportPage from './TeacherReportPage';
+import HomeroomP5Page from '../admin/HomeroomP5Page';
 
 const EMPTY_FORM = {
   id: null,
@@ -997,6 +998,15 @@ export default function TeacherDashboard({
           icon={<ClipboardEdit className="w-4 h-4" />}
           label="TP & Nilai Rapor"
         />
+        <TabButton
+          active={tab === 'homeroom_p5_v2'}
+          onClick={() => {
+            setIsEditingExam(false);
+            setTab('homeroom_p5_v2');
+          }}
+          icon={<BookOpen className="w-4 h-4" />}
+          label="Wali Kelas & P5 (v2)"
+        />
       </div>
 
       {/* TAB 1: BANK SOAL & BUAT/EDIT PAKET UJIAN */}
@@ -1721,6 +1731,11 @@ export default function TeacherDashboard({
       {tab === 'teacher_report_v2' && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <TeacherReportPage currentUser={currentUser} />
+        </div>
+      )}
+      {tab === 'homeroom_p5_v2' && (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <HomeroomP5Page currentUser={currentUser} users={users} showToast={showToast} />
         </div>
       )}
 

@@ -32,13 +32,13 @@ const DOC_TYPES = [
 ];
 
 export const ROLE_MENU_TABS = {
-  wali_kelas: [
+  guru: [
     { id: 'wali_kelas', label: 'Tab Wali Kelas' },
     { id: 'input_rapor', label: 'Tab Input Rapor' },
     { id: 'cetak_rapor', label: 'Cetak Rapor' },
     { id: 'leger_rapor', label: 'Leger Rapor' },
   ],
-  guru: [
+  admin: [
     { id: 'kelola_rapor', label: 'Kelola Rapor' },
     { id: 'cetak_rapor', label: 'Cetak Rapor' },
     { id: 'leger_rapor', label: 'Leger Rapor' },
@@ -90,12 +90,11 @@ export default function ERaporDinasPanel({
   activeMenuTab,
   onSelectMenuTab,
 }) {
+  const rawRole = String(roleMode || currentUser?.role || 'guru').toLowerCase();
   const normalizedRole =
-    String(roleMode || currentUser?.role || 'wali_kelas').toLowerCase() === 'guru'
-      ? 'guru'
-      : 'wali_kelas';
+    rawRole === 'admin' || rawRole === 'superadmin' ? 'admin' : 'guru';
 
-  const menuTabs = ROLE_MENU_TABS[normalizedRole] || ROLE_MENU_TABS.wali_kelas;
+  const menuTabs = ROLE_MENU_TABS[normalizedRole] || ROLE_MENU_TABS.guru;
   const [internalTab, setInternalTab] = useState(menuTabs[0]?.id || 'cetak_rapor');
   const currentMenuTab = activeMenuTab || internalTab;
 
@@ -997,7 +996,6 @@ export default function ERaporDinasPanel({
 
   return (
     <div className="space-y-4">
-      {/* Bilah Tab Menu Berurutan dari Kiri (Nomor 1 = Paling Kiri) */}
       <div className="bg-white p-2 rounded-2xl border border-slate-200 shadow-sm flex flex-wrap items-center gap-1.5">
         {menuTabs.map((tab, index) => {
           const isActive = currentMenuTab === tab.id;
@@ -1123,7 +1121,6 @@ export default function ERaporDinasPanel({
               </button>
             </div>
 
-            {/* Pilihan Jenis Dokumen Rapor */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
               {DOC_TYPES.map((item) => {
                 const IconComp = item.icon;
@@ -1161,7 +1158,6 @@ export default function ERaporDinasPanel({
               })}
             </div>
 
-            {/* Filter Sederhana: Kelas, Siswa, dan Mata Pelajaran (jika relevan) */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
               <div>
                 <label className="block text-[11px] font-bold text-slate-600 mb-1">
@@ -1255,7 +1251,6 @@ export default function ERaporDinasPanel({
               )}
             </div>
 
-            {/* Pengaturan Tambahan (Disembunyikan Default agar Ringkas) */}
             {showAdvancedConfig && (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-3 border-t border-slate-100">
                 <div>
@@ -1573,7 +1568,6 @@ export default function ERaporDinasPanel({
             </div>
           )}
 
-          {/* Tombol Export Excel & Cetak PDF Diletakkan di Bagian Bawah */}
           <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-end gap-2.5">
             <button
               type="button"

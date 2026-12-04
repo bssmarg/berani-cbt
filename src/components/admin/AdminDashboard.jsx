@@ -20,10 +20,7 @@ import {
   calculateExamScores,
 } from '../../utils/examHelpers';
 import ERaporDinasPanel from '../shared/ERaporDinasPanel';
-import ReportAdminModule from './ReportAdminModule';
 import ReportLedgerPrintPanel from '../shared/ReportLedgerPrintPanel';
-import OperatorReportPage from './OperatorReportPage';
-import HomeroomP5Page from './HomeroomP5Page';
 
 const KKM_STORAGE_PREFIX = 'cbt_admin_kkm_v1';
 
@@ -1449,28 +1446,10 @@ export default function AdminDashboard({
           label="e-Rapor Dinas"
         />
         <TabButton
-          active={tab === 'report_admin'}
-          onClick={() => setTab('report_admin')}
-          icon={<BookOpen className="w-4 h-4" />}
-          label="Kelola Rapor"
-        />
-        <TabButton
           active={tab === 'report_ledger'}
           onClick={() => setTab('report_ledger')}
           icon={<FileSpreadsheet className="w-4 h-4" />}
           label="Leger Rapor"
-        />
-        <TabButton
-          active={tab === 'operator_report_v2'}
-          onClick={() => setTab('operator_report_v2')}
-          icon={<BookOpen className="w-4 h-4" />}
-          label="Operator Rapor"
-        />
-        <TabButton
-          active={tab === 'homeroom_p5_v2'}
-          onClick={() => setTab('homeroom_p5_v2')}
-          icon={<UserCheck className="w-4 h-4" />}
-          label="Wali Kelas & P5"
         />
       </div>
 
@@ -2580,24 +2559,9 @@ export default function AdminDashboard({
         />
       )}
 
-      {tab === 'report_admin' && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-          <ReportAdminModule />
-        </div>
-      )}
       {tab === 'report_ledger' && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <ReportLedgerPrintPanel users={users} showToast={showToast} />
-        </div>
-      )}
-      {tab === 'operator_report_v2' && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-          <OperatorReportPage />
-        </div>
-      )}
-      {tab === 'homeroom_p5_v2' && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-          <HomeroomP5Page currentUser={currentUser} users={users} showToast={showToast} />
         </div>
       )}
 

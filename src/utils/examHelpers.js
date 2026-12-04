@@ -143,3 +143,58 @@ export const calculateExamScores = (questions, answers = {}, essayDetail = {}, i
     totalScore,
   };
 };
+
+// Helper Rapor: Susun Deskripsi Capaian Kompetensi Otomatis dari TP Tercapai & Perlu Bimbingan
+export const buildCompetencyDescription = (
+  allTps = [],
+  achievedIds = [],
+  improvementIds = [],
+  options = {}
+) => {
+  if (options.isManualDescription && options.currentDescription?.trim()) {
+    return options.currentDescription.trim();
+  }
+
+  const tpMap = new Map(
+    (allTps || []).map((tp) => [String(tp.id), String(tp.description || '').trim()])
+  );
+
+  const achievedSet = new Set((achievedIds || []).map(String));
+  // Cegah TP yang sama masuk ke dua kategori sekaligus; prioritaskan achieved bila bentrok
+  const improvementSet = new Set(
+    (improvementIds || []).map(String).filter((id) => !achievedSet.has(id))
+  );
+
+  const achievedTexts = [...achievedSet].map((id) => tpMap.get(id)).filter(Boolean);
+  const improvementTexts = [...improvementSet].map((id) => tpMap.get(id)).filter(Boolean);
+
+  const joinItems = (items) => {
+    if (items.length === 0) return '';
+    if (items.length === 1) return items[0];
+    if (items.length === 2) return `${items[0]} dan ${items[1]}`;
+    return `${items.slice(0, -1).join(', ')}, serta ${items[items.length - 1]}`;
+  };
+
+  const parts = [];
+
+  if (achievedTexts.length > 0) {
+    parts.push(`Menunjukkan penguasaan yang baik dalam ${joinItems(achievedTexts)}.`);
+  }
+
+  if (improvementTexts.length > 0) {
+    parts.push(
+      `Perlu bimbingan dan pendampingan lebih lanjut pada ${joinItems(improvementTexts)}.`
+    );
+  }
+
+  return parts.join(' ');
+};
+```[cite: 2]
+
+---
+
+### Pengecekan Tahap Ini
+* Tabel `report_*` sudah dibuat dan dilengkapi batasan keunikan (`unique`) serta RLS dasar.
+* `buildCompetencyDescription` sudah masuk ke `examHelpers.js` dengan perlindungan agar tidak menimpa editan manual guru dan tidak menduplikasi TP di dua daftar sekaligus[cite: 2].
+
+Jika tahap database + helper ini sudah klop, kita bisa langsung lanjut ke **komponen halaman/form Guru Mapel (input TP & nilai)** atau **form rekap Wali Kelas**. Mana yang mau kita susun selanjutnya?

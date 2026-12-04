@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { supabase } from '../lib/supabaseClient'; // sesuaikan path client Anda
+import { supabase } from '../../lib/supabaseClient'; // sesuaikan path client Anda
 
 const INITIAL_SETTINGS = {
   id: null,

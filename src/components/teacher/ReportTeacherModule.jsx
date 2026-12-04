@@ -1,0 +1,899 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ListChecks,
+  ClipboardEdit,
+  Sparkles,
+  Save,
+  Plus,
+  Trash2,
+  RefreshCw,
+  DownloadCloud,
+} from 'lucide-react';
+import { supabase } from '../../lib/supabase';
+
+const DEFAULT_SLM_KEYS = ['SLM-1', 'SLM-2', 'SLM-3'];
+
+function buildDescriptionFromScores(tpsList = [], tpScoresMap = {}, subjectName = '', kktp = 75) {
+  if (!Array.isArray(tpsList) || tpsList.length === 0) {
+    return {
+      highestDesc: '',
+      lowestDesc: '',
+      competencyDesc: '',
+    };
+  }
+
+  const scoredTps = tpsList.map((tp) => {
+    const raw = tpScoresMap?.[tp.id];
+    const num = raw === '' || raw === undefined || raw === null ? null : Number(raw);
+    const descText = String(tp.tp_description || tp.description || '').trim();
+    return {
+      ...tp,
+      numScore: Number.isFinite(num) ? num : null,
+      descText,
+    };
+  });
+
+  const valid = scoredTps.filter((item) => item.numScore !== null && item.descText);
+  if (valid.length === 0) {
+    return {
+      highestDesc: '',
+      lowestDesc: '',
+      competencyDesc: '',
+    };
+  }
+
+  const sorted = [...valid].sort((a, b) => b.numScore - a.numScore);
+  const topItem = sorted[0];
+  const lowItem = sorted[sorted.length - 1];
+
+  const highestDesc = `Menunjukkan penguasaan yang sangat baik dalam ${topItem.descText.charAt(0).toLowerCase()}${topItem.descText.slice(1)} (TP ${topItem.tp_code}).`;
+
+  const lowestDesc =
+    sorted.length > 1 && lowItem.id !== topItem.id && lowItem.numScore < Number(kktp || 75)
+      ? `Perlu pendampingan/penguatan dalam ${lowItem.descText.charAt(0).toLowerCase()}${lowItem.descText.slice(1)} (TP ${lowItem.tp_code}).`
+      : '';
+
+  const subjLabel = subjectName ? ` mata pelajaran ${subjectName}` : '';
+  const competencyDesc = lowestDesc
+    ? `Pada${subjLabel}, peserta didik ${highestDesc.replace(/\.$/, '')}; namun ${lowestDesc.charAt(0).toLowerCase()}${lowestDesc.slice(1)}`
+    : `Pada${subjLabel}, peserta didik ${highestDesc.charAt(0).toLowerCase()}${highestDesc.slice(1)}`;
+
+  return {
+    highestDesc,
+    lowestDesc,
+    competencyDesc,
+  };
+}
+
+export default function ReportTeacherModule({ currentUser, users = [], exams = [], showToast }) {
+  const [subTab, setSubTab] = useState('grades'); // 'grades' | 'tps'
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  // Periode & bobot dari report_settings
+  const [period, setPeriod] = useState({
+    academic_year: '2026/2027',
+    semester: 'Ganjil',
+    weight_slm: 40,
+    weight_sts: 30,
+    weight_sas: 30,
+    allow_teacher_input: true,
+  });
+
+  const [subjects, setSubjects] = useState([]);
+  const [selectedSubjectId, setSelectedSubjectId] = useState('');
+  const [selectedClass, setSelectedClass] = useState('');
+
+  // Bank TP (report_tps)
+  const [tps, setTps] = useState([]);
+  const [tpForm, setTpForm] = useState({
+    id: null,
+    tp_code: 'TP-1',
+    tp_description: '',
+    sort_order: 1,
+  });
+
+  // Nilai Rapor per siswa (report_grades)
+  const [gradeRows, setGradeRows] = useState([]);
+
+  const notify = (msg, type = 'success') => {
+    if (typeof showToast === 'function') {
+      showToast(msg, type);
+    }
+  };
+
+  // Daftar kelas unik dari siswa yang tersedia
+  const classOptions = useMemo(() => {
+    const fromUsers = (users || [])
+      .filter((u) => u.role === 'siswa' && u.class_name)
+      .map((u) => String(u.class_name).trim().toUpperCase());
+    const fromExams = (exams || [])
+      .filter((e) => currentUser?.id && String(e.teacher_id) === String(currentUser.id) && e.target_class)
+      .map((e) => String(e.target_class).trim().toUpperCase());
+    return [...new Set([...fromUsers, ...fromExams])].sort();
+  }, [users, exams, currentUser?.id]);
+
+  const studentsInClass = useMemo(() => {
+    if (!selectedClass) return [];
+    return (users || [])
+      .filter(
+        (u) =>
+          u.role === 'siswa' &&
+          String(u.class_name || '').trim().toUpperCase() === selectedClass.toUpperCase()
+      )
+      .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+  }, [users, selectedClass]);
+
+  const activeSubject = useMemo(
+    () => subjects.find((s) => String(s.id) === String(selectedSubjectId)) || null,
+    [subjects, selectedSubjectId]
+  );
+
+  // 1. Muat pengaturan rapor & daftar mapel aktif (ringan)
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const [{ data: setRow }, { data: subjRows }] = await Promise.all([
+          supabase
+            .from('report_settings')
+            .select('academic_year, semester, weight_slm, weight_sts, weight_sas, allow_teacher_input')
+            .order('id', { ascending: true })
+            .limit(1)
+            .maybeSingle(),
+          supabase
+            .from('report_subjects')
+            .select('id, code, name, report_label, kktp, is_active')
+            .eq('is_active', true)
+            .order('report_sort_order', { ascending: true, nullsFirst: false })
+            .order('name', { ascending: true }),
+        ]);
+
+        if (!active) return;
+        if (setRow) {
+          setPeriod({
+            academic_year: setRow.academic_year || '2026/2027',
+            semester: setRow.semester || 'Ganjil',
+            weight_slm: Number(setRow.weight_slm ?? 40),
+            weight_sts: Number(setRow.weight_sts ?? 30),
+            weight_sas: Number(setRow.weight_sas ?? 30),
+            allow_teacher_input: setRow.allow_teacher_input !== false,
+          });
+        }
+        if (Array.isArray(subjRows) && subjRows.length > 0) {
+          setSubjects(subjRows);
+          setSelectedSubjectId((prev) => prev || subjRows[0].id);
+        }
+      } catch (err) {
+        notify(`Gagal memuat pengaturan/mapel: ${err.message}`, 'error');
+      }
+    })();
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 2. Muat TP & nilai rapor hanya saat kelas + mapel dipilih
+  const loadClassSubjectData = async () => {
+    if (!selectedSubjectId || !selectedClass) {
+      setTps([]);
+      setGradeRows([]);
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const [{ data: tpData, error: tpErr }, { data: gradesData, error: grErr }] =
+        await Promise.all([
+          supabase
+            .from('report_tps')
+            .select('id, tp_code, description, tp_description, sort_order')
+            .eq('academic_year', period.academic_year)
+            .eq('semester', period.semester)
+            .eq('class_name', selectedClass)
+            .eq('subject_id', selectedSubjectId)
+            .order('sort_order', { ascending: true })
+            .order('tp_code', { ascending: true }),
+          supabase
+            .from('report_grades')
+            .select(
+              'id, student_id, tp_scores, slm_scores, slm_avg, sts_score, sas_score, final_score, highest_desc, lowest_desc, competency_desc, exam_ref_score, is_published'
+            )
+            .eq('academic_year', period.academic_year)
+            .eq('semester', period.semester)
+            .eq('class_name', selectedClass)
+            .eq('subject_id', selectedSubjectId),
+        ]);
+
+      if (tpErr) throw tpErr;
+      if (grErr) throw grErr;
+
+      const normalizedTps = (tpData || []).map((item) => ({
+        ...item,
+        tp_description: item.tp_description || item.description || '',
+      }));
+      setTps(normalizedTps);
+      setTpForm((prev) => ({
+        ...prev,
+        sort_order: normalizedTps.length + 1,
+        tp_code: `TP-${normalizedTps.length + 1}`,
+      }));
+
+      const gradeByStudent = new Map(
+        (gradesData || []).map((g) => [String(g.student_id), g])
+      );
+
+      const rows = studentsInClass.map((stu) => {
+        const existing = gradeByStudent.get(String(stu.id)) || {};
+        const slmObj =
+          existing.slm_scores && typeof existing.slm_scores === 'object'
+            ? existing.slm_scores
+            : {};
+
+        const slmScores = {
+          'SLM-1': slmObj['SLM-1'] ?? '',
+          'SLM-2': slmObj['SLM-2'] ?? '',
+          'SLM-3': slmObj['SLM-3'] ?? '',
+        };
+
+        const tpScores =
+          existing.tp_scores && typeof existing.tp_scores === 'object'
+            ? existing.tp_scores
+            : {};
+
+        return {
+          gradeId: existing.id || null,
+          studentId: String(stu.id),
+          studentName: stu.name,
+          username: stu.username,
+          slmScores,
+          slmAvg: existing.slm_avg ?? '',
+          stsScore: existing.sts_score ?? '',
+          sasScore: existing.sas_score ?? '',
+          finalScore: existing.final_score ?? '',
+          examRefScore: existing.exam_ref_score ?? '',
+          tpScores,
+          highestDesc: existing.highest_desc || '',
+          lowestDesc: existing.lowest_desc || '',
+          competencyDesc: existing.competency_desc || '',
+          isPublished: Boolean(existing.is_published),
+        };
+      });
+
+      setGradeRows(rows);
+    } catch (err) {
+      notify(`Gagal memuat data nilai/TP: ${err.message}`, 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadClassSubjectData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedSubjectId, selectedClass, period.academic_year, period.semester, studentsInClass.length]);
+
+  // Hitung rata-rata SLM & Nilai Akhir di sisi klien (hemat compute Supabase Free)
+  const recalcRowScores = (row) => {
+    const slmVals = DEFAULT_SLM_KEYS
+      .map((k) => Number(row.slmScores?.[k]))
+      .filter((n) => Number.isFinite(n) && row.slmScores?.[k] !== '');
+
+    const slmAvg =
+      slmVals.length > 0
+        ? Number((slmVals.reduce((a, b) => a + b, 0) / slmVals.length).toFixed(2))
+        : '';
+
+    const stsNum =
+      row.stsScore === '' || row.stsScore === null ? null : Number(row.stsScore);
+    const sasNum =
+      row.sasScore === '' || row.sasScore === null ? null : Number(row.sasScore);
+
+    const wSlm = Number(period.weight_slm || 0) / 100;
+    const wSts = Number(period.weight_sts || 0) / 100;
+    const wSas = Number(period.weight_sas || 0) / 100;
+
+    const effSlm = slmAvg === '' ? 0 : Number(slmAvg);
+    const effSts = Number.isFinite(stsNum) ? stsNum : 0;
+    const effSas = Number.isFinite(sasNum) ? sasNum : 0;
+
+    const hasAnyComponent =
+      slmVals.length > 0 || Number.isFinite(stsNum) || Number.isFinite(sasNum);
+
+    const finalScore = hasAnyComponent
+      ? Math.round(effSlm * wSlm + effSts * wSts + effSas * wSas)
+      : '';
+
+    return {
+      ...row,
+      slmAvg,
+      finalScore,
+    };
+  };
+
+  const handleSlmChange = (studentId, key, val) => {
+    setGradeRows((prev) =>
+      prev.map((r) => {
+        if (r.studentId !== studentId) return r;
+        return recalcRowScores({
+          ...r,
+          slmScores: { ...r.slmScores, [key]: val },
+        });
+      })
+    );
+  };
+
+  const handleFieldChange = (studentId, field, val) => {
+    setGradeRows((prev) =>
+      prev.map((r) => {
+        if (r.studentId !== studentId) return r;
+        return recalcRowScores({ ...r, [field]: val });
+      })
+    );
+  };
+
+  const handleTpScoreChange = (studentId, tpId, val) => {
+    setGradeRows((prev) =>
+      prev.map((r) => {
+        if (r.studentId !== studentId) return r;
+        return {
+          ...r,
+          tpScores: { ...r.tpScores, [tpId]: val },
+        };
+      })
+    );
+  };
+
+  // Generate deskripsi capaian kompetensi otomatis untuk semua baris
+  const handleGenerateDescriptions = () => {
+    const subjName = activeSubject?.report_label || activeSubject?.name || '';
+    const kktp = activeSubject?.kktp ?? 75;
+
+    setGradeRows((prev) =>
+      prev.map((row) => {
+        const desc = buildDescriptionFromScores(tps, row.tpScores, subjName, kktp);
+        return {
+          ...row,
+          highestDesc: desc.highestDesc || row.highestDesc,
+          lowestDesc: desc.lowestDesc || row.lowestDesc,
+          competencyDesc: desc.competencyDesc || row.competencyDesc,
+        };
+      })
+    );
+    notify('Deskripsi capaian kompetensi berhasil disusun otomatis dari nilai TP.');
+  };
+
+  // Opsional: tarik nilai ujian terakhir dari submissions untuk mapel & kelas ini
+  const handlePullExamScores = async () => {
+    if (!activeSubject || !selectedClass || studentsInClass.length === 0) {
+      notify('Pilih kelas dan mata pelajaran terlebih dahulu.', 'error');
+      return;
+    }
+
+    const matchingExamIds = (exams || [])
+      .filter(
+        (ex) =>
+          String(ex.subject || '').trim().toLowerCase() ===
+            String(activeSubject.name || '').trim().toLowerCase() &&
+          (!ex.target_class ||
+            String(ex.target_class).trim().toUpperCase() === selectedClass.toUpperCase())
+      )
+      .map((ex) => ex.id);
+
+    if (matchingExamIds.length === 0) {
+      notify('Tidak ditemukan paket ujian yang cocok untuk mapel & kelas ini.', 'error');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const studentIds = studentsInClass.map((s) => s.id);
+      const { data: subs, error } = await supabase
+        .from('submissions')
+        .select('student_id, total_score, submitted_at')
+        .in('exam_id', matchingExamIds)
+        .in('student_id', studentIds)
+        .order('submitted_at', { ascending: false });
+
+      if (error) throw error;
+
+      const bestByStudent = new Map();
+      (subs || []).forEach((s) => {
+        const key = String(s.student_id);
+        if (!bestByStudent.has(key) && s.total_score !== null && s.total_score !== undefined) {
+          bestByStudent.set(key, Number(s.total_score));
+        }
+      });
+
+      let filled = 0;
+      setGradeRows((prev) =>
+        prev.map((row) => {
+          if (!bestByStudent.has(row.studentId)) return row;
+          filled += 1;
+          const scoreVal = bestByStudent.get(row.studentId);
+          return recalcRowScores({
+            ...row,
+            examRefScore: scoreVal,
+            sasScore: row.sasScore === '' ? scoreVal : row.sasScore,
+          });
+        })
+      );
+
+      notify(
+        filled > 0
+          ? `Berhasil menarik nilai acuan ujian untuk ${filled} siswa.`
+          : 'Belum ada nilai ujian masuk untuk siswa di kelas ini.'
+      );
+    } catch (err) {
+      notify(`Gagal menarik nilai ujian: ${err.message}`, 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Simpan TP baru/edit ke report_tps
+  const handleSaveTp = async (e) => {
+    e.preventDefault();
+    if (!selectedSubjectId || !selectedClass) {
+      notify('Pilih kelas dan mata pelajaran terlebih dahulu.', 'error');
+      return;
+    }
+    if (!tpForm.tp_code.trim() || !tpForm.tp_description.trim()) {
+      notify('Kode TP dan deskripsi TP wajib diisi.', 'error');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const payload = {
+        academic_year: period.academic_year,
+        semester: period.semester,
+        class_name: selectedClass,
+        subject_id: selectedSubjectId,
+        tp_code: tpForm.tp_code.trim(),
+        description: tpForm.tp_description.trim(),
+        tp_description: tpForm.tp_description.trim(),
+        sort_order: Number(tpForm.sort_order) || tps.length + 1,
+      };
+      if (tpForm.id) payload.id = tpForm.id;
+
+      const { error } = await supabase
+        .from('report_tps')
+        .upsert(payload, { onConflict: 'id' });
+      if (error) throw error;
+
+      setTpForm({
+        id: null,
+        tp_code: `TP-${tps.length + 2}`,
+        tp_description: '',
+        sort_order: tps.length + 2,
+      });
+      await loadClassSubjectData();
+      notify('Tujuan Pembelajaran (TP) berhasil disimpan.');
+    } catch (err) {
+      notify(`Gagal menyimpan TP: ${err.message}`, 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteTp = async (tpId) => {
+    if (!window.confirm('Hapus Tujuan Pembelajaran ini?')) return;
+    setSaving(true);
+    try {
+      const { error } = await supabase.from('report_tps').delete().eq('id', tpId);
+      if (error) throw error;
+      await loadClassSubjectData();
+      notify('TP berhasil dihapus.');
+    } catch (err) {
+      notify(`Gagal menghapus TP: ${err.message}`, 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Simpan seluruh nilai rapor kelas + mapel (1 batch upsert ringan)
+  const handleSaveGradesBatch = async () => {
+    if (!period.allow_teacher_input) {
+      notify('Input nilai guru sedang ditutup oleh Admin.', 'error');
+      return;
+    }
+    if (!selectedSubjectId || !selectedClass || gradeRows.length === 0) return;
+
+    setSaving(true);
+    try {
+      const payload = gradeRows.map((r) => {
+        const cleanTpScores = {};
+        Object.entries(r.tpScores || {}).forEach(([k, v]) => {
+          if (v !== '' && v !== null && v !== undefined) {
+            cleanTpScores[k] = Number(v);
+          }
+        });
+
+        const cleanSlmScores = {};
+        DEFAULT_SLM_KEYS.forEach((k) => {
+          const v = r.slmScores?.[k];
+          if (v !== '' && v !== null && v !== undefined) {
+            cleanSlmScores[k] = Number(v);
+          }
+        });
+
+        const item = {
+          academic_year: period.academic_year,
+          semester: period.semester,
+          class_name: selectedClass,
+          student_id: r.studentId,
+          subject_id: selectedSubjectId,
+          teacher_id: currentUser?.id ? String(currentUser.id) : null,
+          slm_scores: cleanSlmScores,
+          slm_avg: r.slmAvg === '' ? null : Number(r.slmAvg),
+          sts_score: r.stsScore === '' ? null : Number(r.stsScore),
+          sas_score: r.sasScore === '' ? null : Number(r.sasScore),
+          final_score: r.finalScore === '' ? null : Number(r.finalScore),
+          exam_ref_score: r.examRefScore === '' ? null : Number(r.examRefScore),
+          tp_scores: cleanTpScores,
+          highest_desc: r.highestDesc || null,
+          lowest_desc: r.lowestDesc || null,
+          competency_desc: r.competencyDesc || null,
+          is_published: Boolean(r.isPublished),
+          updated_at: new Date().toISOString(),
+        };
+        if (r.gradeId) item.id = r.gradeId;
+        return item;
+      });
+
+      const { error } = await supabase
+        .from('report_grades')
+        .upsert(payload, { onConflict: 'id' });
+      if (error) throw error;
+
+      await loadClassSubjectData();
+      notify(`Nilai rapor ${payload.length} siswa berhasil disimpan.`);
+    } catch (err) {
+      notify(`Gagal menyimpan nilai rapor: ${err.message}`, 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-base font-bold text-slate-800">
+            e-Rapor Guru Mapel — TP, Nilai & Deskripsi Capaian
+          </h2>
+          <p className="text-xs text-slate-500">
+            Periode aktif: <b>{period.academic_year}</b> ({period.semester}) • Bobot SLM{' '}
+            <b>{period.weight_slm}%</b> / STS <b>{period.weight_sts}%</b> / SAS{' '}
+            <b>{period.weight_sas}%</b>
+          </p>
+        </div>
+
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => setSubTab('grades')}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold ${
+              subTab === 'grades'
+                ? 'bg-indigo-600 text-white'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            <ClipboardEdit className="h-3.5 w-3.5" />
+            Input Nilai & Deskripsi
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('tps')}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold ${
+              subTab === 'tps'
+                ? 'bg-indigo-600 text-white'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            <ListChecks className="h-3.5 w-3.5" />
+            Bank TP ({tps.length})
+          </button>
+        </div>
+      </div>
+
+      {/* Filter Kelas & Mapel (wajib dipilih agar query tetap ringan) */}
+      <div className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 sm:grid-cols-3">
+        <div>
+          <label className="block text-[11px] font-bold text-slate-600 mb-1">
+            1. Pilih Kelas
+          </label>
+          <select
+            value={selectedClass}
+            onChange={(e) => setSelectedClass(e.target.value)}
+            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800"
+          >
+            <option value="">-- Pilih Kelas --</option>
+            {classOptions.map((cls) => (
+              <option key={cls} value={cls}>
+                Kelas {cls}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label className="block text-[11px] font-bold text-slate-600 mb-1">
+            2. Pilih Mata Pelajaran
+          </label>
+          <select
+            value={selectedSubjectId}
+            onChange={(e) => setSelectedSubjectId(e.target.value)}
+            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800"
+          >
+            <option value="">-- Pilih Mata Pelajaran --</option>
+            {subjects.map((subj) => (
+              <option key={subj.id} value={subj.id}>
+                {subj.report_label || subj.name} (KKTP: {subj.kktp ?? 75})
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex items-end gap-2">
+          <button
+            type="button"
+            onClick={loadClassSubjectData}
+            disabled={loading || !selectedClass || !selectedSubjectId}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            Muat Ulang
+          </button>
+          {subTab === 'grades' && (
+            <button
+              type="button"
+              onClick={handlePullExamScores}
+              disabled={loading || !selectedClass || !selectedSubjectId}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
+              title="Tarik nilai ujian online (submissions) sebagai acuan/SAS"
+            >
+              <DownloadCloud className="h-3.5 w-3.5" />
+              Tarik Nilai Ujian
+            </button>
+          )}
+        </div>
+      </div>
+
+      {!selectedClass || !selectedSubjectId ? (
+        <div className="rounded-2xl border border-dashed border-slate-300 p-8 text-center text-xs text-slate-500">
+          Pilih <b>Kelas</b> dan <b>Mata Pelajaran</b> terlebih dahulu untuk mengelola TP atau menginput nilai rapor.
+        </div>
+      ) : subTab === 'tps' ? (
+        <div className="space-y-4">
+          <form onSubmit={handleSaveTp} className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 p-4 md:grid-cols-6">
+            <input
+              className="rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
+              placeholder="Kode TP (TP-1)"
+              value={tpForm.tp_code}
+              onChange={(e) => setTpForm({ ...tpForm, tp_code: e.target.value })}
+            />
+            <input
+              type="number"
+              className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
+              placeholder="Urutan"
+              value={tpForm.sort_order}
+              onChange={(e) => setTpForm({ ...tpForm, sort_order: e.target.value })}
+            />
+            <input
+              className="md:col-span-3 rounded-xl border border-slate-300 px-3 py-2 text-xs"
+              placeholder="Deskripsi Tujuan Pembelajaran (contoh: menjelaskan konsep stoikiometri dan reaksi kimia)"
+              value={tpForm.tp_description}
+              onChange={(e) => setTpForm({ ...tpForm, tp_description: e.target.value })}
+            />
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              {tpForm.id ? 'Update TP' : 'Simpan TP'}
+            </button>
+          </form>
+
+          <div className="overflow-x-auto rounded-2xl border border-slate-200">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 text-slate-600 uppercase">
+                <tr>
+                  <th className="p-2.5 w-16">Urut</th>
+                  <th className="p-2.5 w-24">Kode</th>
+                  <th className="p-2.5">Deskripsi Tujuan Pembelajaran</th>
+                  <th className="p-2.5 w-28 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {tps.map((item) => (
+                  <tr key={item.id}>
+                    <td className="p-2.5">{item.sort_order ?? '-'}</td>
+                    <td className="p-2.5 font-bold text-indigo-700">{item.tp_code}</td>
+                    <td className="p-2.5">{item.tp_description}</td>
+                    <td className="p-2.5 text-right space-x-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setTpForm({
+                            id: item.id,
+                            tp_code: item.tp_code,
+                            tp_description: item.tp_description,
+                            sort_order: item.sort_order || 1,
+                          })
+                        }
+                        className="text-indigo-600 font-bold hover:underline"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteTp(item.id)}
+                        className="text-rose-600 font-bold hover:underline inline-flex items-center gap-0.5"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        Hapus
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+                {tps.length === 0 && (
+                  <tr>
+                    <td colSpan={4} className="p-6 text-center text-slate-400">
+                      Belum ada TP untuk kelas & mata pelajaran ini.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-slate-50/60 p-3">
+            <div className="text-xs text-slate-600">
+              Jumlah siswa kelas <b>{selectedClass}</b>: <b>{gradeRows.length}</b> • TP tersedia:{' '}
+              <b>{tps.length}</b>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={handleGenerateDescriptions}
+                disabled={tps.length === 0 || gradeRows.length === 0}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-amber-600 disabled:opacity-50"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                Generate Deskripsi Otomatis
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveGradesBatch}
+                disabled={saving || gradeRows.length === 0 || !period.allow_teacher_input}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+              >
+                <Save className="h-3.5 w-3.5" />
+                {saving ? 'Menyimpan...' : 'Simpan Nilai Rapor'}
+              </button>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto rounded-2xl border border-slate-200">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 text-slate-600 uppercase">
+                <tr>
+                  <th className="p-2.5 min-w-[160px]">Nama Siswa</th>
+                  {DEFAULT_SLM_KEYS.map((k) => (
+                    <th key={k} className="p-2 w-16 text-center">
+                      {k}
+                    </th>
+                  ))}
+                  <th className="p-2 w-16 text-center">Rata SLM</th>
+                  <th className="p-2 w-16 text-center">STS</th>
+                  <th className="p-2 w-16 text-center">SAS</th>
+                  <th className="p-2 w-16 text-center">NA</th>
+                  {tps.map((tp) => (
+                    <th key={tp.id} className="p-2 w-16 text-center" title={tp.tp_description}>
+                      {tp.tp_code}
+                    </th>
+                  ))}
+                  <th className="p-2.5 min-w-[240px]">Deskripsi Capaian Kompetensi</th>
+                  <th className="p-2 w-20 text-center">Publikasi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {gradeRows.map((row) => (
+                  <tr key={row.studentId} className="hover:bg-slate-50/60">
+                    <td className="p-2.5 font-bold text-slate-800">
+                      <div>{row.studentName}</div>
+                      <div className="text-[10px] font-mono text-slate-400">{row.username}</div>
+                    </td>
+                    {DEFAULT_SLM_KEYS.map((k) => (
+                      <td key={k} className="p-1.5 text-center">
+                        <input
+                          type="number"
+                          min="0"
+                          max="100"
+                          className="w-14 rounded border border-slate-300 px-1.5 py-1 text-center text-xs"
+                          value={row.slmScores[k]}
+                          onChange={(e) => handleSlmChange(row.studentId, k, e.target.value)}
+                        />
+                      </td>
+                    ))}
+                    <td className="p-2 text-center font-bold text-slate-700">
+                      {row.slmAvg === '' ? '-' : row.slmAvg}
+                    </td>
+                    <td className="p-1.5 text-center">
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        className="w-14 rounded border border-slate-300 px-1.5 py-1 text-center text-xs"
+                        value={row.stsScore}
+                        onChange={(e) => handleFieldChange(row.studentId, 'stsScore', e.target.value)}
+                      />
+                    </td>
+                    <td className="p-1.5 text-center">
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        className="w-14 rounded border border-slate-300 px-1.5 py-1 text-center text-xs"
+                        value={row.sasScore}
+                        onChange={(e) => handleFieldChange(row.studentId, 'sasScore', e.target.value)}
+                      />
+                    </td>
+                    <td className="p-2 text-center font-extrabold text-indigo-700 text-sm">
+                      {row.finalScore === '' ? '-' : row.finalScore}
+                    </td>
+                    {tps.map((tp) => (
+                      <td key={tp.id} className="p-1.5 text-center">
+                        <input
+                          type="number"
+                          min="0"
+                          max="100"
+                          className="w-14 rounded border border-slate-300 px-1.5 py-1 text-center text-xs"
+                          value={row.tpScores[tp.id] ?? ''}
+                          onChange={(e) => handleTpScoreChange(row.studentId, tp.id, e.target.value)}
+                        />
+                      </td>
+                    ))}
+                    <td className="p-1.5">
+                      <textarea
+                        rows={2}
+                        className="w-full rounded border border-slate-300 px-2 py-1 text-[11px]"
+                        placeholder="Deskripsi capaian kompetensi..."
+                        value={row.competencyDesc}
+                        onChange={(e) =>
+                          handleFieldChange(row.studentId, 'competencyDesc', e.target.value)
+                        }
+                      />
+                    </td>
+                    <td className="p-2 text-center">
+                      <input
+                        type="checkbox"
+                        checked={row.isPublished}
+                        onChange={(e) =>
+                          handleFieldChange(row.studentId, 'isPublished', e.target.checked)
+                        }
+                      />
+                    </td>
+                  </tr>
+                ))}
+                {gradeRows.length === 0 && (
+                  <tr>
+                    <td colSpan={10 + tps.length} className="p-6 text-center text-slate-400">
+                      Tidak ada siswa pada kelas {selectedClass}.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

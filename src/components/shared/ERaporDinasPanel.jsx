@@ -288,6 +288,304 @@ export default function ERaporDinasPanel({
     showToast(`File Excel ${activeDocMeta.label} berhasil diunduh.`);
   };
 
+  const handlePrintPerStudentPdf = () => {
+    if (!selectedClass) {
+      showToast('Pilih kelas terlebih dahulu sebelum mencetak PDF per siswa.', 'error');
+      return;
+    }
+    if (classStudents.length === 0) {
+      showToast('Tidak ada data siswa untuk dicetak.', 'error');
+      return;
+    }
+
+    const win = window.open('', '_blank', 'width=980,height=720');
+    if (!win) {
+      showToast('Pop-up diblokir browser. Izinkan pop-up untuk mencetak PDF.', 'error');
+      return;
+    }
+
+    const logoUrl = `${window.location.origin}/logo.png`;
+    const subjectLabel = selectedSubject === 'ALL' ? 'Semua Mata Pelajaran' : selectedSubject;
+
+    const pagesHtml = classStudents
+      .map((stu, idx) => {
+        const stuSubs = filteredSubmissions.filter(
+          (s) => String(s.student_id) === String(stu.id)
+        );
+        const pelengkap = docPelengkapRows.find(
+          (r) => String(r.student.id) === String(stu.id)
+        );
+        const nilaiRapor = nilaiRaporRows.find(
+          (r) => String(r.student.id) === String(stu.id)
+        );
+        const kokur = kokurikulerRows.find(
+          (r) => String(r.student.id) === String(stu.id)
+        );
+
+        let sheetTitle = '';
+        let bodyContentHtml = '';
+
+        if (docType === 'dokumen_pelengkap') {
+          sheetTitle = 'LEMBAR VERIFIKASI DOKUMEN PELENGKAP PESERTA DIDIK';
+          const items = [
+            { label: 'Nomor Peserta Ujian', val: stu.exam_number || 'Belum terisi', ok: Boolean(stu.exam_number) },
+            { label: 'NISN / Akun Login', val: stu.username || '-', ok: Boolean(stu.username) },
+            { label: 'Pas Foto Profil', val: stu.photo_url ? 'Tersedia' : 'Belum diupload', ok: Boolean(stu.photo_url) },
+            {
+              label: `Data Nilai (${subjectLabel})`,
+              val: stuSubs.length > 0 ? `${stuSubs.length} data tersimpan` : 'Belum ada nilai',
+              ok: stuSubs.length > 0,
+            },
+          ];
+
+          bodyContentHtml = `
+            <table class="detail-table">
+              <thead>
+                <tr>
+                  <th style="width:45px;">No</th>
+                  <th>Komponen Kelengkapan</th>
+                  <th style="width:190px;">Keterangan / Data</th>
+                  <th style="width:130px;">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${items
+                  .map(
+                    (it, i) => `
+                  <tr>
+                    <td style="text-align:center;">${i + 1}</td>
+                    <td><strong>${escapeHtml(it.label)}</strong></td>
+                    <td>${escapeHtml(it.val)}</td>
+                    <td style="text-align:center;">
+                      <span class="badge ${it.ok ? 'badge-ok' : 'badge-warn'}">
+                        ${it.ok ? 'Terpenuhi' : 'Belum Lengkap'}
+                      </span>
+                    </td>
+                  </tr>
+                `
+                  )
+                  .join('')}
+              </tbody>
+            </table>
+            <div class="note-box">
+              <strong>Status Administrasi Akhir:</strong> ${escapeHtml(pelengkap?.statusLabel || 'Perlu Dilengkapi')}
+            </div>
+          `;
+        } else if (docType === 'nilai_rapor') {
+          sheetTitle = 'LAPORAN CAPAIAN NILAI RAPOR AKADEMIK PESERTA DIDIK';
+          const mapelRowsHtml =
+            stuSubs.length > 0
+              ? stuSubs
+                  .map((s, i) => {
+                    const ex = (Array.isArray(exams) ? exams : []).find(
+                      (e) => String(e.id) === String(s.exam_id)
+                    );
+                    const totalVal = Number(s.total_score ?? 0);
+                    return `
+                    <tr>
+                      <td style="text-align:center;">${i + 1}</td>
+                      <td><strong>${escapeHtml(ex?.subject || 'Mata Pelajaran')}</strong></td>
+                      <td>${escapeHtml(ex?.title || '-')}</td>
+                      <td style="text-align:center;">${escapeHtml(String(s.pg_score ?? '-'))}</td>
+                      <td style="text-align:center;">${escapeHtml(String(s.essay_score ?? '-'))}</td>
+                      <td style="text-align:center; font-weight:bold; color:#1d4ed8;">${escapeHtml(String(totalVal))}</td>
+                      <td style="text-align:center;">${escapeHtml(getPredicate(totalVal))}</td>
+                    </tr>
+                  `;
+                  })
+                  .join('')
+              : `
+                <tr>
+                  <td colspan="7" style="text-align:center; color:#64748b; padding:14px;">
+                    Belum ada data nilai pada filter yang dipilih.
+                  </td>
+                </tr>
+              `;
+
+          bodyContentHtml = `
+            <table class="detail-table">
+              <thead>
+                <tr>
+                  <th style="width:40px;">No</th>
+                  <th>Mata Pelajaran</th>
+                  <th>Paket / Materi Ujian</th>
+                  <th style="width:65px;">Objektif</th>
+                  <th style="width:65px;">Esai</th>
+                  <th style="width:75px;">Nilai Akhir</th>
+                  <th style="width:125px;">Predikat</th>
+                </tr>
+              </thead>
+              <tbody>${mapelRowsHtml}</tbody>
+            </table>
+            <div class="summary-grid">
+              <div class="summary-card">
+                <span>Rata-Rata Nilai</span>
+                <strong>${escapeHtml(nilaiRapor?.avgScore || '-')}</strong>
+              </div>
+              <div class="summary-card">
+                <span>Predikat Keseluruhan</span>
+                <strong>${escapeHtml(nilaiRapor?.predicate || '-')}</strong>
+              </div>
+            </div>
+          `;
+        } else {
+          sheetTitle = 'CATATAN KOKURIKULER & PROJEK PESERTA DIDIK';
+          bodyContentHtml = `
+            <table class="detail-table">
+              <thead>
+                <tr>
+                  <th style="width:180px;">Aspek Kokurikuler</th>
+                  <th>Uraian / Penilaian Peserta Didik</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>Kegiatan / Tema</strong></td>
+                  <td>${escapeHtml(kokur?.activityName || kokurikulerTheme)}</td>
+                </tr>
+                <tr>
+                  <td><strong>Capaian Perkembangan</strong></td>
+                  <td><span class="badge badge-info">${escapeHtml(kokur?.capaian || '-')}</span></td>
+                </tr>
+                <tr>
+                  <td><strong>Catatan Pembina</strong></td>
+                  <td style="min-height:70px;">${escapeHtml(kokur?.catatan || '-')}</td>
+                </tr>
+              </tbody>
+            </table>
+          `;
+        }
+
+        return `
+          <section class="student-page ${idx < classStudents.length - 1 ? 'page-break' : ''}">
+            <div class="kop">
+              <img src="${logoUrl}" alt="Logo" onerror="this.style.display='none'" />
+              <div class="kop-text">
+                <h1>SMA IT RIJALUL GOD</h1>
+                <h2>${escapeHtml(sheetTitle)}</h2>
+                <p>${escapeHtml(semesterLabel)}</p>
+              </div>
+            </div>
+
+            <div class="student-bio">
+              <div><strong>Nama Peserta Didik:</strong> ${escapeHtml(stu.name || '-')}</div>
+              <div><strong>Kelas:</strong> ${escapeHtml(stu.class_name || '-')}</div>
+              <div><strong>NISN / Akun:</strong> ${escapeHtml(stu.username || '-')}</div>
+              <div><strong>No. Peserta:</strong> ${escapeHtml(stu.exam_number || '-')}</div>
+            </div>
+
+            ${bodyContentHtml}
+
+            <div class="sign-wrap">
+              <div class="sign-box">
+                <p>Wali Kelas / Petugas,</p>
+                <br/><br/><br/>
+                <p><strong><u>${escapeHtml(currentUser?.name || 'Administrator / Guru')}</u></strong></p>
+              </div>
+            </div>
+          </section>
+        `;
+      })
+      .join('');
+
+    win.document.write(`
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <title>Cetak PDF per Siswa (${escapeHtml(activeDocMeta.label)}) - ${escapeHtml(selectedClass)}</title>
+        <style>
+          * { box-sizing: border-box; }
+          body {
+            font-family: Arial, Helvetica, sans-serif;
+            padding: 20px;
+            color: #0f172a;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+          }
+          .student-page { margin-bottom: 24px; }
+          .page-break { page-break-after: always; }
+          .kop {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 14px;
+            border-bottom: 3px double #0f172a;
+            padding-bottom: 10px;
+            margin-bottom: 14px;
+          }
+          .kop img { width: 52px; height: 52px; object-fit: contain; }
+          .kop-text { text-align: center; }
+          .kop-text h1 { margin: 0; font-size: 16px; text-transform: uppercase; }
+          .kop-text h2 { margin: 3px 0 0 0; font-size: 12.5px; color: #1e3a8a; }
+          .kop-text p { margin: 2px 0 0 0; font-size: 11px; color: #475569; }
+          .student-bio {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 8px 16px;
+            background: #f8fafc;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            padding: 10px 14px;
+            font-size: 11.5px;
+            margin-bottom: 14px;
+          }
+          .detail-table { width: 100%; border-collapse: collapse; font-size: 11px; margin-bottom: 14px; }
+          .detail-table th, .detail-table td { border: 1px solid #94a3b8; padding: 7px 9px; vertical-align: top; }
+          .detail-table th { background: #e2e8f0; text-align: center; font-size: 10.5px; }
+          .note-box {
+            background: #f1f5f9;
+            border-left: 4px solid #1e40af;
+            padding: 9px 12px;
+            font-size: 11.5px;
+            border-radius: 6px;
+          }
+          .summary-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 12px;
+            margin-top: 10px;
+          }
+          .summary-card {
+            border: 1px solid #cbd5e1;
+            background: #f8fafc;
+            border-radius: 8px;
+            padding: 10px 12px;
+            font-size: 11.5px;
+          }
+          .summary-card span { display: block; color: #475569; font-size: 10.5px; }
+          .summary-card strong { font-size: 14px; color: #0f172a; margin-top: 2px; display: block; }
+          .badge {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 6px;
+            font-size: 10px;
+            font-weight: bold;
+          }
+          .badge-ok { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
+          .badge-warn { background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; }
+          .badge-info { background: #e0e7ff; color: #1e40af; border: 1px solid #a5b4fc; }
+          .sign-wrap { display: flex; justify-content: flex-end; margin-top: 24px; font-size: 11.5px; }
+          .sign-box { width: 220px; text-align: center; }
+          @media print {
+            body { padding: 0; }
+            .student-page { margin-bottom: 0; }
+            @page { margin: 12mm; }
+          }
+        </style>
+      </head>
+      <body>
+        ${pagesHtml}
+        <script>
+          window.onload = function() {
+            setTimeout(function() { window.print(); }, 250);
+          };
+        </script>
+      </body>
+      </html>
+    `);
+    win.document.close();
+  };
+
   const handlePrintPdf = () => {
     if (!selectedClass) {
       showToast('Pilih kelas terlebih dahulu sebelum mencetak PDF.', 'error');
@@ -561,6 +859,14 @@ export default function ERaporDinasPanel({
             >
               <Printer className="w-4 h-4" />
               <span>Cetak PDF ({activeDocMeta.label})</span>
+            </button>
+            <button
+              type="button"
+              onClick={handlePrintPerStudentPdf}
+              className="px-3.5 py-2 rounded-xl border border-indigo-600 text-indigo-700 hover:bg-indigo-50 text-xs font-bold inline-flex items-center gap-1.5"
+            >
+              <Printer className="w-4 h-4" />
+              <span>PDF per Siswa</span>
             </button>
           </div>
         </div>

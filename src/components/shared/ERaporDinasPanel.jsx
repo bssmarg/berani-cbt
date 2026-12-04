@@ -1,4 +1,129 @@
-(s) => String(s.student_id) === String(stu.id)
+import React, { useState, useMemo } from 'react';
+import {
+  Printer,
+  FileSpreadsheet,
+  BookOpen,
+  ClipboardCheck,
+  Sparkles,
+  RefreshCw,
+} from 'lucide-react';
+import * as XLSX from 'xlsx';
+
+const DOC_TYPES = [
+  {
+    id: 'dokumen_pelengkap',
+    label: 'Dokumen Pelengkap',
+    shortDesc: 'Rekap kelengkapan data peserta, berkas/foto, status ujian, & administrasi rapor',
+    icon: ClipboardCheck,
+  },
+  {
+    id: 'nilai_rapor',
+    label: 'Nilai Rapor',
+    shortDesc: 'Rekap nilai rapor akademik siswa per mata pelajaran, rata-rata, & predikat',
+    icon: BookOpen,
+  },
+  {
+    id: 'kokurikuler',
+    label: 'Kokurikuler',
+    shortDesc: 'Lembar rekap kegiatan kokurikuler / projek siswa, capaian, & catatan pembina',
+    icon: Sparkles,
+  },
+];
+
+function getPredicate(score) {
+  const n = Number(score);
+  if (!Number.isFinite(n)) return '-';
+  if (n >= 90) return 'A (Sangat Baik)';
+  if (n >= 80) return 'B (Baik)';
+  if (n >= 75) return 'C (Cukup)';
+  return 'D (Perlu Bimbingan)';
+}
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+export default function ERaporDinasPanel({
+  currentUser = {},
+  users = [],
+  exams = [],
+  submissions = [],
+  showToast = () => {},
+}) {
+  const [docType, setDocType] = useState('dokumen_pelengkap');
+  const [selectedClass, setSelectedClass] = useState('');
+  const [selectedSubject, setSelectedSubject] = useState('ALL');
+  const [semesterLabel, setSemesterLabel] = useState('Ganjil Tahun Pelajaran 2026/2027');
+  const [kokurikulerTheme, setKokurikulerTheme] = useState(
+    'Penguatan Karakter, Literasi Saintek, & Kepemimpinan Siswa'
+  );
+  const [kokurikulerNotesMap, setKokurikulerNotesMap] = useState({});
+
+  const students = useMemo(
+    () => (Array.isArray(users) ? users.filter((u) => u.role === 'siswa') : []),
+    [users]
+  );
+
+  const availableClasses = useMemo(
+    () =>
+      [...new Set(students.map((s) => String(s.class_name || '').trim().toUpperCase()).filter(Boolean))].sort(),
+    [students]
+  );
+
+  const classStudents = useMemo(() => {
+    if (!selectedClass) return [];
+    const list =
+      selectedClass === 'ALL'
+        ? students
+        : students.filter(
+            (s) => String(s.class_name || '').trim().toUpperCase() === selectedClass.toUpperCase()
+          );
+    return [...list].sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+  }, [students, selectedClass]);
+
+  const classStudentIds = useMemo(
+    () => new Set(classStudents.map((s) => String(s.id))),
+    [classStudents]
+  );
+
+  const classSubmissions = useMemo(
+    () =>
+      (Array.isArray(submissions) ? submissions : []).filter((sub) =>
+        classStudentIds.has(String(sub.student_id))
+      ),
+    [submissions, classStudentIds]
+  );
+
+  const availableSubjects = useMemo(() => {
+    const subjSet = new Set();
+    classSubmissions.forEach((sub) => {
+      const ex = (Array.isArray(exams) ? exams : []).find(
+        (e) => String(e.id) === String(sub.exam_id)
+      );
+      if (ex?.subject) subjSet.add(String(ex.subject).trim());
+    });
+    return [...subjSet].sort();
+  }, [classSubmissions, exams]);
+
+  const filteredSubmissions = useMemo(() => {
+    if (!selectedSubject || selectedSubject === 'ALL') return classSubmissions;
+    return classSubmissions.filter((sub) => {
+      const ex = (Array.isArray(exams) ? exams : []).find(
+        (e) => String(e.id) === String(sub.exam_id)
+      );
+      return String(ex?.subject || '').trim().toLowerCase() === selectedSubject.toLowerCase();
+    });
+  }, [classSubmissions, exams, selectedSubject]);
+
+  // Data khusus 1: Dokumen Pelengkap (kelengkapan berkas/foto/peserta & status administrasi)
+  const docPelengkapRows = useMemo(() => {
+    return classStudents.map((stu, idx) => {
+      const stuSubs = filteredSubmissions.filter(
+        (s) => String(s.student_id) === String(stu.id)
       );
       const hasPhoto = Boolean(stu.photo_url);
       const hasExamNum = Boolean(stu.exam_number);

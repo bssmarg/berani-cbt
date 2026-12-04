@@ -6,6 +6,7 @@ import {
   ClipboardCheck,
   Sparkles,
   UserCheck,
+  SlidersHorizontal,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 
@@ -29,6 +30,20 @@ const DOC_TYPES = [
     icon: Sparkles,
   },
 ];
+
+export const ROLE_MENU_TABS = {
+  wali_kelas: [
+    { id: 'wali_kelas', label: 'Tab Wali Kelas' },
+    { id: 'input_rapor', label: 'Tab Input Rapor' },
+    { id: 'cetak_rapor', label: 'Cetak Rapor' },
+    { id: 'leger_rapor', label: 'Leger Rapor' },
+  ],
+  guru: [
+    { id: 'kelola_rapor', label: 'Kelola Rapor' },
+    { id: 'cetak_rapor', label: 'Cetak Rapor' },
+    { id: 'leger_rapor', label: 'Leger Rapor' },
+  ],
+};
 
 function getPredicateShort(score, kktp = 75) {
   const n = Number(score);
@@ -71,11 +86,31 @@ export default function ERaporDinasPanel({
   exams = [],
   submissions = [],
   showToast = () => {},
+  roleMode = 'wali_kelas',
+  activeMenuTab,
+  onSelectMenuTab,
 }) {
+  const normalizedRole =
+    String(roleMode || currentUser?.role || 'wali_kelas').toLowerCase() === 'guru'
+      ? 'guru'
+      : 'wali_kelas';
+
+  const menuTabs = ROLE_MENU_TABS[normalizedRole] || ROLE_MENU_TABS.wali_kelas;
+  const [internalTab, setInternalTab] = useState(menuTabs[0]?.id || 'cetak_rapor');
+  const currentMenuTab = activeMenuTab || internalTab;
+
+  const handleTabChange = (tabId) => {
+    setInternalTab(tabId);
+    if (typeof onSelectMenuTab === 'function') {
+      onSelectMenuTab(tabId);
+    }
+  };
+
   const [docType, setDocType] = useState('nilai_rapor');
   const [selectedClass, setSelectedClass] = useState('');
   const [selectedStudentId, setSelectedStudentId] = useState('ALL');
   const [selectedSubject, setSelectedSubject] = useState('ALL');
+  const [showAdvancedConfig, setShowAdvancedConfig] = useState(false);
 
   const [schoolName, setSchoolName] = useState('SMA IT RIJALUL GOD');
   const [npsn, setNpsn] = useState('-');
@@ -310,6 +345,24 @@ export default function ERaporDinasPanel({
       };
     });
   }, [targetStudents, filteredSubmissions, kokurikulerTitle, kokurikulerNotesMap]);
+
+  const legerRows = useMemo(() => {
+    return nilaiRaporStudentBlocks.map((blk) => {
+      const scoreMap = {};
+      blk.subjectRows.forEach((sr) => {
+        scoreMap[sr.subject] = sr.score;
+      });
+      return {
+        no: blk.no,
+        name: blk.student.name || '-',
+        nisn: blk.student.username || '-',
+        className: blk.student.class_name || '-',
+        scoreMap,
+        avgScore: blk.avgScore,
+        avgPredicate: blk.avgPredicate,
+      };
+    });
+  }, [nilaiRaporStudentBlocks]);
 
   const activeDocMeta =
     DOC_TYPES.find((d) => d.id === docType) || DOC_TYPES[0];
@@ -850,7 +903,7 @@ export default function ERaporDinasPanel({
       <!DOCTYPE html>
       <html>
       <head>
-        <title>Rapor ${escapeHtml(activeDocMeta.label)} - ${escapeHtml(selectedClass)}</title>
+        <title>Cetak Rapor ${escapeHtml(activeDocMeta.label)} - ${escapeHtml(selectedClass)}</title>
         <style>${buildPrintCss()}</style>
       </head>
       <body>
@@ -936,7 +989,7 @@ export default function ERaporDinasPanel({
     const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, sheetName);
-    XLSX.writeFile(wb, `Rapor_${docType}_${selectedClass}.xlsx`);
+    XLSX.writeFile(wb, `Cetak_Rapor_${docType}_${selectedClass}.xlsx`);
     showToast(`File Excel ${activeDocMeta.label} berhasil diunduh.`);
   };
 
@@ -944,22 +997,588 @@ export default function ERaporDinasPanel({
 
   return (
     <div className="space-y-4">
-      <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="font-bold text-slate-800 text-base">
-              e-Rapor Dinas — Format Kurikulum Merdeka
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Tata letak cetak PDF disusun mengikuti format rapor Kurikulum Merdeka (header identitas ringkas, tabel capaian, ekstrakurikuler/kehadiran/catatan wali kelas, matriks capaian projek, dan tanda tangan 3 kolom).
-            </p>
+      {/* Bilah Tab Menu Berurutan dari Kiri (Nomor 1 = Paling Kiri) */}
+      <div className="bg-white p-2 rounded-2xl border border-slate-200 shadow-sm flex flex-wrap items-center gap-1.5">
+        {menuTabs.map((tab, index) => {
+          const isActive = currentMenuTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => handleTabChange(tab.id)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition inline-flex items-center gap-1.5 ${
+                isActive
+                  ? 'bg-indigo-600 text-white shadow-xs'
+                  : 'bg-slate-50 text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <span className="opacity-80">{index + 1}.</span>
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {currentMenuTab === 'leger_rapor' ? (
+        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-bold text-slate-800 text-base">
+                Leger Rapor Peserta Didik
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Rekap nilai seluruh mata pelajaran dan rata-rata per peserta didik.
+              </p>
+            </div>
+            <div className="w-full sm:w-60">
+              <select
+                value={selectedClass}
+                onChange={(e) => {
+                  setSelectedClass(e.target.value);
+                  setSelectedStudentId('ALL');
+                }}
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white text-slate-800"
+              >
+                <option value="">-- Pilih Kelas --</option>
+                {availableClasses.map((cls) => (
+                  <option key={cls} value={cls}>
+                    Kelas {cls}
+                  </option>
+                ))}
+                <option value="ALL">Semua Kelas ({students.length} Siswa)</option>
+              </select>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          {!selectedClass ? (
+            <div className="p-8 text-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-xl">
+              Pilih kelas terlebih dahulu untuk menampilkan Leger Rapor.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs sm:text-sm border border-slate-200">
+                <thead className="bg-slate-50 text-slate-600 text-xs uppercase border-b border-slate-200">
+                  <tr>
+                    <th className="px-3 py-2.5 text-center w-12">No</th>
+                    <th className="px-3 py-2.5">Nama Peserta Didik</th>
+                    <th className="px-3 py-2.5">Kelas</th>
+                    {availableSubjects.map((subj) => (
+                      <th key={subj} className="px-3 py-2.5 text-center">
+                        {subj}
+                      </th>
+                    ))}
+                    <th className="px-3 py-2.5 text-center">Rata-Rata</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {legerRows.map((row) => (
+                    <tr key={`${row.no}_${row.name}`} className="hover:bg-slate-50">
+                      <td className="px-3 py-2.5 text-center text-slate-500">{row.no}</td>
+                      <td className="px-3 py-2.5 font-bold text-slate-800">{row.name}</td>
+                      <td className="px-3 py-2.5 font-bold">{row.className}</td>
+                      {availableSubjects.map((subj) => (
+                        <td key={subj} className="px-3 py-2.5 text-center font-semibold">
+                          {row.scoreMap[subj] ?? '-'}
+                        </td>
+                      ))}
+                      <td className="px-3 py-2.5 text-center font-extrabold text-indigo-700">
+                        {row.avgScore}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      ) : currentMenuTab !== 'cetak_rapor' ? (
+        <div className="bg-white p-8 rounded-2xl border border-slate-200 shadow-sm space-y-2">
+          <h2 className="font-bold text-slate-800 text-base">
+            {menuTabs.find((t, i) => t.id === currentMenuTab)?.label || 'Menu Rapor'}
+          </h2>
+          <p className="text-xs text-slate-500">
+            Gunakan tombol tab di bagian atas untuk berpindah ke <strong>Cetak Rapor</strong> atau <strong>Leger Rapor</strong>.
+          </p>
+        </div>
+      ) : (
+        <>
+          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-bold text-slate-800 text-base">
+                  Cetak Rapor — Format Kurikulum Merdeka
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Pilih jenis dokumen, kelas, dan siswa lalu cetak PDF atau unduh Excel di bagian bawah.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowAdvancedConfig((prev) => !prev)}
+                className="px-3 py-1.5 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span>{showAdvancedConfig ? 'Sembunyikan Pengaturan' : 'Pengaturan Sekolah & TTD'}</span>
+              </button>
+            </div>
+
+            {/* Pilihan Jenis Dokumen Rapor */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+              {DOC_TYPES.map((item) => {
+                const IconComp = item.icon;
+                const active = docType === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setDocType(item.id)}
+                    className={`text-left p-3.5 rounded-2xl border transition ${
+                      active
+                        ? 'border-indigo-600 bg-indigo-50/70 ring-2 ring-indigo-200'
+                        : 'border-slate-200 bg-white hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <IconComp
+                        className={`w-4 h-4 ${
+                          active ? 'text-indigo-700' : 'text-slate-500'
+                        }`}
+                      />
+                      <span
+                        className={`text-xs font-extrabold ${
+                          active ? 'text-indigo-900' : 'text-slate-800'
+                        }`}
+                      >
+                        {item.label}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
+                      {item.shortDesc}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Filter Sederhana: Kelas, Siswa, dan Mata Pelajaran (jika relevan) */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  1. Pilih Kelas
+                </label>
+                <select
+                  value={selectedClass}
+                  onChange={(e) => {
+                    setSelectedClass(e.target.value);
+                    setSelectedStudentId('ALL');
+                    setSelectedSubject('ALL');
+                  }}
+                  className={`w-full px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-bold outline-none ${
+                    !selectedClass
+                      ? 'bg-amber-50/80 border-amber-400 ring-2 ring-amber-200 text-slate-800'
+                      : 'border-slate-300 bg-white text-slate-800'
+                  }`}
+                >
+                  <option value="">-- Pilih Kelas --</option>
+                  {availableClasses.map((cls) => (
+                    <option key={cls} value={cls}>
+                      Kelas {cls}
+                    </option>
+                  ))}
+                  <option value="ALL">Semua Kelas ({students.length} Siswa)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  2. Pilih Siswa
+                </label>
+                <select
+                  disabled={!selectedClass}
+                  value={selectedStudentId}
+                  onChange={(e) => setSelectedStudentId(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-bold bg-white text-slate-700 disabled:bg-slate-100 disabled:text-slate-400"
+                >
+                  <option value="ALL">Semua Siswa ({classStudents.length})</option>
+                  {classStudents.map((stu) => (
+                    <option key={stu.id} value={stu.id}>
+                      {stu.name} ({stu.class_name || '-'})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {docType === 'nilai_rapor' ? (
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    3. Mata Pelajaran
+                  </label>
+                  <select
+                    disabled={!selectedClass}
+                    value={selectedSubject}
+                    onChange={(e) => setSelectedSubject(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-bold bg-white text-slate-700 disabled:bg-slate-100 disabled:text-slate-400"
+                  >
+                    <option value="ALL">Semua Mata Pelajaran</option>
+                    {availableSubjects.map((subj) => (
+                      <option key={subj} value={subj}>
+                        {subj}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : docType === 'kokurikuler' ? (
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    3. Judul Projek
+                  </label>
+                  <input
+                    type="text"
+                    value={kokurikulerTitle}
+                    onChange={(e) => setKokurikulerTitle(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm bg-white text-slate-800"
+                  />
+                </div>
+              ) : (
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    3. Tahun Ajaran
+                  </label>
+                  <input
+                    type="text"
+                    value={schoolYear}
+                    onChange={(e) => setSchoolYear(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm bg-white text-slate-800"
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* Pengaturan Tambahan (Disembunyikan Default agar Ringkas) */}
+            {showAdvancedConfig && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-3 border-t border-slate-100">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    Satuan Pendidikan &amp; NPSN
+                  </label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <input
+                      type="text"
+                      value={schoolName}
+                      onChange={(e) => setSchoolName(e.target.value)}
+                      className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs bg-white text-slate-800"
+                    />
+                    <input
+                      type="text"
+                      value={npsn}
+                      onChange={(e) => setNpsn(e.target.value)}
+                      placeholder="NPSN"
+                      className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs bg-white text-slate-800"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    Semester, Fase &amp; KKTP
+                  </label>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <input
+                      type="text"
+                      value={semesterLabel}
+                      onChange={(e) => setSemesterLabel(e.target.value)}
+                      placeholder="1 (Ganjil)"
+                      className="w-full px-2 py-2 rounded-xl border border-slate-300 text-xs bg-white text-slate-800"
+                    />
+                    <input
+                      type="text"
+                      value={faseLabel}
+                      onChange={(e) => setFaseLabel(e.target.value)}
+                      placeholder="Fase E"
+                      className="w-full px-2 py-2 rounded-xl border border-slate-300 text-xs bg-white text-slate-800"
+                    />
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      value={kktpValue}
+                      onChange={(e) => setKktpValue(e.target.value)}
+                      placeholder="75"
+                      className="w-full px-2 py-2 rounded-xl border border-slate-300 text-xs bg-white text-slate-800"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    Wali Kelas &amp; NIP
+                  </label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <input
+                      type="text"
+                      value={homeroomName}
+                      onChange={(e) => setHomeroomName(e.target.value)}
+                      className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs bg-white text-slate-800"
+                    />
+                    <input
+                      type="text"
+                      value={homeroomNip}
+                      onChange={(e) => setHomeroomNip(e.target.value)}
+                      placeholder="NIP"
+                      className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs bg-white text-slate-800"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    Kepala Sekolah &amp; NIP
+                  </label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <input
+                      type="text"
+                      value={principalName}
+                      onChange={(e) => setPrincipalName(e.target.value)}
+                      className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs bg-white text-slate-800"
+                    />
+                    <input
+                      type="text"
+                      value={principalNip}
+                      onChange={(e) => setPrincipalNip(e.target.value)}
+                      placeholder="NIP"
+                      className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs bg-white text-slate-800"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    Alamat Sekolah
+                  </label>
+                  <input
+                    type="text"
+                    value={schoolAddress}
+                    onChange={(e) => setSchoolAddress(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white text-slate-800"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    Tempat &amp; Tanggal TTD
+                  </label>
+                  <input
+                    type="text"
+                    value={titimangsa}
+                    onChange={(e) => setTitimangsa(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white text-slate-800"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    Keterangan Kenaikan Kelas
+                  </label>
+                  <input
+                    type="text"
+                    value={ketKenaikan}
+                    onChange={(e) => setKetKenaikan(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white text-slate-800"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    Dimensi Projek
+                  </label>
+                  <input
+                    type="text"
+                    value={kokurikulerDimensi}
+                    onChange={(e) => setKokurikulerDimensi(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white text-slate-800"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          {!selectedClass ? (
+            <div className="bg-white p-12 rounded-2xl border border-dashed border-slate-300 text-center space-y-2">
+              <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center mx-auto">
+                <ActiveIcon className="w-6 h-6" />
+              </div>
+              <h3 className="font-bold text-slate-800 text-sm sm:text-base">
+                Pilih Kelas Terlebih Dahulu untuk Memuat {activeDocMeta.label}
+              </h3>
+              <p className="text-xs text-slate-500 max-w-md mx-auto">
+                Pilih kelas dan siswa untuk melihat pratinjau lalu cetak PDF atau ekspor Excel di bagian bawah.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {docType === 'nilai_rapor' &&
+                nilaiRaporStudentBlocks.map((blk) => (
+                  <div
+                    key={blk.student.id}
+                    className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden"
+                  >
+                    <div className="px-5 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="text-xs font-extrabold text-slate-800">
+                          {blk.no}. {blk.student.name || '-'}
+                        </span>
+                        <span className="text-xs text-slate-500 ml-2">
+                          • Kelas {blk.student.class_name || '-'} • Fase {faseLabel} • NIS/NISN: {blk.student.username || '-'}
+                        </span>
+                      </div>
+                      <div className="text-xs font-bold text-indigo-700">
+                        Rata-Rata: {blk.avgScore} ({blk.avgPredicate})
+                      </div>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs sm:text-sm">
+                        <thead className="bg-slate-50/70 text-slate-600 text-xs uppercase border-b border-slate-200">
+                          <tr>
+                            <th className="px-4 py-2.5 w-12 text-center">No</th>
+                            <th className="px-4 py-2.5">Mata Pelajaran</th>
+                            <th className="px-4 py-2.5 text-center">Nilai Akhir</th>
+                            <th className="px-4 py-2.5">Capaian Kompetensi</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {blk.subjectRows.length > 0 ? (
+                            blk.subjectRows.map((sr, i) => (
+                              <tr key={sr.subject} className="hover:bg-slate-50">
+                                <td className="px-4 py-2.5 text-center text-slate-500">{i + 1}</td>
+                                <td className="px-4 py-2.5 font-bold text-slate-800">{sr.subject}</td>
+                                <td className="px-4 py-2.5 text-center font-extrabold text-indigo-700">
+                                  {sr.score}
+                                </td>
+                                <td className="px-4 py-2.5 text-xs text-slate-600">{sr.capaian}</td>
+                              </tr>
+                            ))
+                          ) : (
+                            <tr>
+                              <td colSpan="4" className="px-4 py-6 text-center text-xs text-slate-400">
+                                Belum ada nilai mata pelajaran yang masuk.
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                ))}
+
+              {docType === 'kokurikuler' && (
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                  <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                    <span className="text-xs font-extrabold text-slate-800 uppercase">
+                      Pratinjau Kokurikuler / Projek ({targetStudents.length} Siswa)
+                    </span>
+                    <span className="text-xs text-slate-500">Fase: {faseLabel}</span>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs sm:text-sm">
+                      <thead className="bg-slate-50 text-slate-600 text-xs uppercase border-b border-slate-200">
+                        <tr>
+                          <th className="px-4 py-3 w-12 text-center">No</th>
+                          <th className="px-4 py-3">Nama Peserta Didik</th>
+                          <th className="px-4 py-3">Kelas</th>
+                          <th className="px-4 py-3 text-center">Capaian (MB/SB/BSH/SAB)</th>
+                          <th className="px-4 py-3">Catatan Proses (Dapat Diedit)</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {kokurikulerRows.map((r) => (
+                          <tr key={r.student.id} className="hover:bg-slate-50">
+                            <td className="px-4 py-3 text-center text-slate-500">{r.no}</td>
+                            <td className="px-4 py-3 font-bold text-slate-800">{r.name}</td>
+                            <td className="px-4 py-3 font-bold">{r.className}</td>
+                            <td className="px-4 py-3 text-center">
+                              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-100 text-indigo-700">
+                                {r.levelLabel}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3">
+                              <input
+                                type="text"
+                                value={r.catatan}
+                                onChange={(e) =>
+                                  setKokurikulerNotesMap((prev) => ({
+                                    ...prev,
+                                    [r.student.id]: e.target.value,
+                                  }))
+                                }
+                                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs text-slate-800 bg-white"
+                              />
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {docType === 'dokumen_pelengkap' && (
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                  <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                    <span className="text-xs font-extrabold text-slate-800 uppercase">
+                      Pratinjau Dokumen Pelengkap ({targetStudents.length} Siswa)
+                    </span>
+                    <UserCheck className="w-4 h-4 text-indigo-700" />
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs sm:text-sm">
+                      <thead className="bg-slate-50 text-slate-600 text-xs uppercase border-b border-slate-200">
+                        <tr>
+                          <th className="px-4 py-3 w-12 text-center">No</th>
+                          <th className="px-4 py-3">No. Peserta</th>
+                          <th className="px-4 py-3">NIS / NISN</th>
+                          <th className="px-4 py-3">Nama Peserta Didik</th>
+                          <th className="px-4 py-3">Kelas</th>
+                          <th className="px-4 py-3">Kelengkapan Berkas / Data</th>
+                          <th className="px-4 py-3 text-center">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {docPelengkapRows.map((r) => (
+                          <tr key={r.student.id} className="hover:bg-slate-50">
+                            <td className="px-4 py-3 text-center text-slate-500">{r.no}</td>
+                            <td className="px-4 py-3 font-mono text-xs">{r.examNumber}</td>
+                            <td className="px-4 py-3 font-mono text-xs">{r.nisn}</td>
+                            <td className="px-4 py-3 font-bold text-slate-800">{r.name}</td>
+                            <td className="px-4 py-3 font-bold">{r.className}</td>
+                            <td className="px-4 py-3 text-xs text-slate-700">{r.itemsText}</td>
+                            <td className="px-4 py-3 text-center">
+                              <span
+                                className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                                  r.isComplete
+                                    ? 'bg-emerald-100 text-emerald-700'
+                                    : 'bg-amber-100 text-amber-800'
+                                }`}
+                              >
+                                {r.statusLabel}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Tombol Export Excel & Cetak PDF Diletakkan di Bagian Bawah */}
+          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-end gap-2.5">
             <button
               type="button"
               onClick={handleExportExcel}
-              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
+              className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
             >
               <FileSpreadsheet className="w-4 h-4" />
               <span>Export Excel</span>
@@ -967,470 +1586,13 @@ export default function ERaporDinasPanel({
             <button
               type="button"
               onClick={handlePrintPdf}
-              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs"
+              className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs"
             >
               <Printer className="w-4 h-4" />
               <span>Cetak PDF ({activeDocMeta.label})</span>
             </button>
           </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-          {DOC_TYPES.map((item) => {
-            const IconComp = item.icon;
-            const active = docType === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setDocType(item.id)}
-                className={`text-left p-3.5 rounded-2xl border transition ${
-                  active
-                    ? 'border-indigo-600 bg-indigo-50/70 ring-2 ring-indigo-200'
-                    : 'border-slate-200 bg-white hover:bg-slate-50'
-                }`}
-              >
-                <div className="flex items-center gap-2">
-                  <IconComp
-                    className={`w-4 h-4 ${
-                      active ? 'text-indigo-700' : 'text-slate-500'
-                    }`}
-                  />
-                  <span
-                    className={`text-xs font-extrabold ${
-                      active ? 'text-indigo-900' : 'text-slate-800'
-                    }`}
-                  >
-                    {item.label}
-                  </span>
-                </div>
-                <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
-                  {item.shortDesc}
-                </p>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">
-              1. Pilih Kelas (Wajib)
-            </label>
-            <select
-              value={selectedClass}
-              onChange={(e) => {
-                setSelectedClass(e.target.value);
-                setSelectedStudentId('ALL');
-                setSelectedSubject('ALL');
-              }}
-              className={`w-full px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-bold outline-none ${
-                !selectedClass
-                  ? 'bg-amber-50/80 border-amber-400 ring-2 ring-amber-200 text-slate-800'
-                  : 'border-slate-300 bg-white text-slate-800'
-              }`}
-            >
-              <option value="">-- Pilih Kelas Terlebih Dahulu --</option>
-              {availableClasses.map((cls) => (
-                <option key={cls} value={cls}>
-                  Kelas {cls}
-                </option>
-              ))}
-              <option value="ALL">Semua Kelas ({students.length} Siswa)</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">
-              2. Pilih Siswa (1 Siswa atau Semua)
-            </label>
-            <select
-              disabled={!selectedClass}
-              value={selectedStudentId}
-              onChange={(e) => setSelectedStudentId(e.target.value)}
-              className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-bold bg-white text-slate-700 disabled:bg-slate-100 disabled:text-slate-400"
-            >
-              <option value="ALL">Semua Siswa di Kelas ({classStudents.length})</option>
-              {classStudents.map((stu) => (
-                <option key={stu.id} value={stu.id}>
-                  {stu.name} ({stu.class_name || '-'})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">
-              3. Filter Mata Pelajaran
-            </label>
-            <select
-              disabled={!selectedClass || docType === 'kokurikuler'}
-              value={selectedSubject}
-              onChange={(e) => setSelectedSubject(e.target.value)}
-              className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-bold bg-white text-slate-700 disabled:bg-slate-100 disabled:text-slate-400"
-            >
-              <option value="ALL">Semua Mata Pelajaran</option>
-              {availableSubjects.map((subj) => (
-                <option key={subj} value={subj}>
-                  {subj}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">
-              4. Fase &amp; KKTP Acuan
-            </label>
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                type="text"
-                value={faseLabel}
-                onChange={(e) => setFaseLabel(e.target.value)}
-                placeholder="Fase E"
-                className="w-full px-2.5 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm bg-white text-slate-800"
-              />
-              <input
-                type="number"
-                min="0"
-                max="100"
-                value={kktpValue}
-                onChange={(e) => setKktpValue(e.target.value)}
-                placeholder="KKTP 75"
-                className="w-full px-2.5 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm bg-white text-slate-800"
-              />
-            </div>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-slate-100">
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">
-              Satuan Pendidikan &amp; NPSN
-            </label>
-            <div className="grid grid-cols-2 gap-1.5">
-              <input
-                type="text"
-                value={schoolName}
-                onChange={(e) => setSchoolName(e.target.value)}
-                className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs bg-white text-slate-800"
-              />
-              <input
-                type="text"
-                value={npsn}
-                onChange={(e) => setNpsn(e.target.value)}
-                placeholder="NPSN"
-                className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs bg-white text-slate-800"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">
-              Semester &amp; Tahun Ajaran
-            </label>
-            <div className="grid grid-cols-2 gap-1.5">
-              <input
-                type="text"
-                value={semesterLabel}
-                onChange={(e) => setSemesterLabel(e.target.value)}
-                placeholder="1 (Ganjil)"
-                className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs bg-white text-slate-800"
-              />
-              <input
-                type="text"
-                value={schoolYear}
-                onChange={(e) => setSchoolYear(e.target.value)}
-                placeholder="2026/2027"
-                className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs bg-white text-slate-800"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">
-              Wali Kelas &amp; NIP
-            </label>
-            <div className="grid grid-cols-2 gap-1.5">
-              <input
-                type="text"
-                value={homeroomName}
-                onChange={(e) => setHomeroomName(e.target.value)}
-                className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs bg-white text-slate-800"
-              />
-              <input
-                type="text"
-                value={homeroomNip}
-                onChange={(e) => setHomeroomNip(e.target.value)}
-                placeholder="NIP"
-                className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs bg-white text-slate-800"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">
-              Kepala Sekolah &amp; NIP
-            </label>
-            <div className="grid grid-cols-2 gap-1.5">
-              <input
-                type="text"
-                value={principalName}
-                onChange={(e) => setPrincipalName(e.target.value)}
-                className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs bg-white text-slate-800"
-              />
-              <input
-                type="text"
-                value={principalNip}
-                onChange={(e) => setPrincipalNip(e.target.value)}
-                placeholder="NIP"
-                className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs bg-white text-slate-800"
-              />
-            </div>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">
-              Alamat Sekolah
-            </label>
-            <input
-              type="text"
-              value={schoolAddress}
-              onChange={(e) => setSchoolAddress(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white text-slate-800"
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">
-              Tempat &amp; Tanggal Tanda Tangan
-            </label>
-            <input
-              type="text"
-              value={titimangsa}
-              onChange={(e) => setTitimangsa(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white text-slate-800"
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">
-              {docType === 'kokurikuler' ? 'Judul Projek Kokurikuler' : 'Keterangan Kenaikan Kelas'}
-            </label>
-            {docType === 'kokurikuler' ? (
-              <input
-                type="text"
-                value={kokurikulerTitle}
-                onChange={(e) => setKokurikulerTitle(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white text-slate-800"
-              />
-            ) : (
-              <input
-                type="text"
-                value={ketKenaikan}
-                onChange={(e) => setKetKenaikan(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white text-slate-800"
-              />
-            )}
-          </div>
-        </div>
-
-        {docType === 'kokurikuler' && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                Dimensi &amp; Elemen
-              </label>
-              <input
-                type="text"
-                value={kokurikulerDimensi}
-                onChange={(e) => setKokurikulerDimensi(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white text-slate-800"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                Deskripsi Pengantar Projek
-              </label>
-              <input
-                type="text"
-                value={kokurikulerDesc}
-                onChange={(e) => setKokurikulerDesc(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white text-slate-800"
-              />
-            </div>
-          </div>
-        )}
-      </div>
-
-      {!selectedClass ? (
-        <div className="bg-white p-12 rounded-2xl border border-dashed border-slate-300 text-center space-y-2">
-          <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center mx-auto">
-            <ActiveIcon className="w-6 h-6" />
-          </div>
-          <h3 className="font-bold text-slate-800 text-sm sm:text-base">
-            Pilih Kelas Terlebih Dahulu untuk Memuat {activeDocMeta.label}
-          </h3>
-          <p className="text-xs text-slate-500 max-w-md mx-auto">
-            Pilih kelas dan siswa terlebih dahulu untuk melihat pratinjau serta mencetak PDF sesuai format rapor Kurikulum Merdeka.
-          </p>
-        </div>
-      ) : (
-        <div className="space-y-4">
-          {docType === 'nilai_rapor' &&
-            nilaiRaporStudentBlocks.map((blk) => (
-              <div
-                key={blk.student.id}
-                className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden"
-              >
-                <div className="px-5 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <span className="text-xs font-extrabold text-slate-800">
-                      {blk.no}. {blk.student.name || '-'}
-                    </span>
-                    <span className="text-xs text-slate-500 ml-2">
-                      • Kelas {blk.student.class_name || '-'} • Fase {faseLabel} • NIS/NISN: {blk.student.username || '-'}
-                    </span>
-                  </div>
-                  <div className="text-xs font-bold text-indigo-700">
-                    Rata-Rata: {blk.avgScore} ({blk.avgPredicate})
-                  </div>
-                </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs sm:text-sm">
-                    <thead className="bg-slate-50/70 text-slate-600 text-xs uppercase border-b border-slate-200">
-                      <tr>
-                        <th className="px-4 py-2.5 w-12 text-center">No</th>
-                        <th className="px-4 py-2.5">Mata Pelajaran</th>
-                        <th className="px-4 py-2.5 text-center">Nilai Akhir</th>
-                        <th className="px-4 py-2.5">Capaian Kompetensi</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {blk.subjectRows.length > 0 ? (
-                        blk.subjectRows.map((sr, i) => (
-                          <tr key={sr.subject} className="hover:bg-slate-50">
-                            <td className="px-4 py-2.5 text-center text-slate-500">{i + 1}</td>
-                            <td className="px-4 py-2.5 font-bold text-slate-800">{sr.subject}</td>
-                            <td className="px-4 py-2.5 text-center font-extrabold text-indigo-700">
-                              {sr.score}
-                            </td>
-                            <td className="px-4 py-2.5 text-xs text-slate-600">{sr.capaian}</td>
-                          </tr>
-                        ))
-                      ) : (
-                        <tr>
-                          <td colSpan="4" className="px-4 py-6 text-center text-xs text-slate-400">
-                            Belum ada nilai mata pelajaran yang masuk.
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            ))}
-
-          {docType === 'kokurikuler' && (
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-              <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-                <span className="text-xs font-extrabold text-slate-800 uppercase">
-                  Pratinjau Kokurikuler / Projek ({targetStudents.length} Siswa)
-                </span>
-                <span className="text-xs text-slate-500">Fase: {faseLabel}</span>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs sm:text-sm">
-                  <thead className="bg-slate-50 text-slate-600 text-xs uppercase border-b border-slate-200">
-                    <tr>
-                      <th className="px-4 py-3 w-12 text-center">No</th>
-                      <th className="px-4 py-3">Nama Peserta Didik</th>
-                      <th className="px-4 py-3">Kelas</th>
-                      <th className="px-4 py-3 text-center">Capaian (MB/SB/BSH/SAB)</th>
-                      <th className="px-4 py-3">Catatan Proses (Dapat Diedit)</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {kokurikulerRows.map((r) => (
-                      <tr key={r.student.id} className="hover:bg-slate-50">
-                        <td className="px-4 py-3 text-center text-slate-500">{r.no}</td>
-                        <td className="px-4 py-3 font-bold text-slate-800">{r.name}</td>
-                        <td className="px-4 py-3 font-bold">{r.className}</td>
-                        <td className="px-4 py-3 text-center">
-                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-100 text-indigo-700">
-                            {r.levelLabel}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3">
-                          <input
-                            type="text"
-                            value={r.catatan}
-                            onChange={(e) =>
-                              setKokurikulerNotesMap((prev) => ({
-                                ...prev,
-                                [r.student.id]: e.target.value,
-                              }))
-                            }
-                            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs text-slate-800 bg-white"
-                          />
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {docType === 'dokumen_pelengkap' && (
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-              <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-                <span className="text-xs font-extrabold text-slate-800 uppercase">
-                  Pratinjau Dokumen Pelengkap ({targetStudents.length} Siswa)
-                </span>
-                <UserCheck className="w-4 h-4 text-indigo-700" />
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs sm:text-sm">
-                  <thead className="bg-slate-50 text-slate-600 text-xs uppercase border-b border-slate-200">
-                    <tr>
-                      <th className="px-4 py-3 w-12 text-center">No</th>
-                      <th className="px-4 py-3">No. Peserta</th>
-                      <th className="px-4 py-3">NIS / NISN</th>
-                      <th className="px-4 py-3">Nama Peserta Didik</th>
-                      <th className="px-4 py-3">Kelas</th>
-                      <th className="px-4 py-3">Kelengkapan Berkas / Data</th>
-                      <th className="px-4 py-3 text-center">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {docPelengkapRows.map((r) => (
-                      <tr key={r.student.id} className="hover:bg-slate-50">
-                        <td className="px-4 py-3 text-center text-slate-500">{r.no}</td>
-                        <td className="px-4 py-3 font-mono text-xs">{r.examNumber}</td>
-                        <td className="px-4 py-3 font-mono text-xs">{r.nisn}</td>
-                        <td className="px-4 py-3 font-bold text-slate-800">{r.name}</td>
-                        <td className="px-4 py-3 font-bold">{r.className}</td>
-                        <td className="px-4 py-3 text-xs text-slate-700">{r.itemsText}</td>
-                        <td className="px-4 py-3 text-center">
-                          <span
-                            className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                              r.isComplete
-                                ? 'bg-emerald-100 text-emerald-700'
-                                : 'bg-amber-100 text-amber-800'
-                            }`}
-                          >
-                            {r.statusLabel}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-        </div>
+        </>
       )}
     </div>
   );

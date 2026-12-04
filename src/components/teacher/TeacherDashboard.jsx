@@ -31,6 +31,7 @@ import CloneExamModal from '../shared/CloneExamModal';
 import LiveMonitoringPanel from '../shared/LiveMonitoringPanel';
 import BeritaAcaraAttendancePanel from '../shared/BeritaAcaraAttendancePanel';
 import AdminScheduleSection from '../admin/AdminScheduleSection';
+import ERaporDinasPanel from '../shared/ERaporDinasPanel';
 
 const EMPTY_FORM = {
   id: null,

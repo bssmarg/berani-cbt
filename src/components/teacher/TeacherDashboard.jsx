@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
+  ClipboardEdit,
   BookOpen,
   Activity,
   Award,
@@ -33,6 +34,7 @@ import LiveMonitoringPanel from '../shared/LiveMonitoringPanel';
 import BeritaAcaraAttendancePanel from '../shared/BeritaAcaraAttendancePanel';
 import AdminScheduleSection from '../admin/AdminScheduleSection';
 import ERaporDinasPanel from '../shared/ERaporDinasPanel';
+import ReportTeacherModule from './ReportTeacherModule';
 
 const EMPTY_FORM = {
   id: null,
@@ -956,6 +958,15 @@ export default function TeacherDashboard({
           icon={<FileSpreadsheet className="w-4 h-4" />}
           label="e-Rapor Dinas"
         />
+        <TabButton
+          active={tab === 'report_teacher'}
+          onClick={() => {
+            setIsEditingExam(false);
+            setTab('report_teacher');
+          }}
+          icon={<ClipboardEdit className="w-4 h-4" />}
+          label="Input Rapor & TP"
+        />
       </div>
 
       {/* TAB 1: BANK SOAL & BUAT/EDIT PAKET UJIAN */}
@@ -1652,6 +1663,16 @@ export default function TeacherDashboard({
           submissions={submissions}
           showToast={showToast}
         />
+      )}
+      {tab === 'report_teacher' && (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <ReportTeacherModule
+            currentUser={currentUser}
+            users={users}
+            exams={exams}
+            showToast={showToast}
+          />
+        </div>
       )}
 
       {/* MODAL KOREKSI ESAI */}

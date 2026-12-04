@@ -22,6 +22,7 @@ import {
 import ERaporDinasPanel from '../shared/ERaporDinasPanel';
 import ReportAdminModule from './ReportAdminModule';
 import ReportLedgerPrintPanel from '../shared/ReportLedgerPrintPanel';
+import OperatorReportPage from './OperatorReportPage';
 
 const KKM_STORAGE_PREFIX = 'cbt_admin_kkm_v1';
 
@@ -1458,6 +1459,12 @@ export default function AdminDashboard({
           icon={<FileSpreadsheet className="w-4 h-4" />}
           label="Leger Rapor"
         />
+        <TabButton
+          active={tab === 'operator_report_v2'}
+          onClick={() => setTab('operator_report_v2')}
+          icon={<BookOpen className="w-4 h-4" />}
+          label="Operator Rapor"
+        />
       </div>
 
       {tab === 'users' && (
@@ -2574,6 +2581,11 @@ export default function AdminDashboard({
       {tab === 'report_ledger' && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <ReportLedgerPrintPanel users={users} showToast={showToast} />
+        </div>
+      )}
+      {tab === 'operator_report_v2' && (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <OperatorReportPage />
         </div>
       )}
 

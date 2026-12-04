@@ -1396,7 +1396,7 @@ export default function AdminDashboard({
         </div>
       </div>
 
-      <div className="flex overflow-x-auto gap-2 pb-1">
+      <div className="flex flex-wrap gap-2 pb-1">
         <TabButton
           active={tab === 'users'}
           onClick={() => setTab('users')}

@@ -4518,6 +4518,4 @@ export default function AdminDashboard({
     </div>
   );
 }
-```[cite: 17, 19]
 
-Jika ingin membatasi akses edit nilai/wali kelas khusus untuk peran tertentu atau menambahkan tombol ekspor rekap satu kelas sekaligus di `ERaporDinasPanel.jsx`, beri tahu saja agar bisa disesuaikan.

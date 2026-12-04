@@ -7,6 +7,8 @@ import {
   Sparkles,
   UserCheck,
   SlidersHorizontal,
+  Layers,
+  PenLine,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 
@@ -30,6 +32,34 @@ const DOC_TYPES = [
     icon: Sparkles,
   },
 ];
+
+const SUBJECT_GROUPS = [
+  { id: 'umum', label: 'Kelompok Mata Pelajaran Umum' },
+  { id: 'pilihan', label: 'Kelompok Mata Pelajaran Pilihan / Kejuruan & Mulok' },
+];
+
+const DEFAULT_PILIHAN_KEYWORDS = [
+  'kimia',
+  'fisika',
+  'biologi',
+  'ekonomi',
+  'sosiologi',
+  'geografi',
+  'informatika',
+  'tik',
+  'prakarya',
+  'mulok',
+  'sunda',
+  'bahasa daerah',
+];
+
+function inferSubjectGroup(subjectName) {
+  const s = String(subjectName || '').trim().toLowerCase();
+  if (DEFAULT_PILIHAN_KEYWORDS.some((kw) => s.includes(kw))) {
+    return 'pilihan';
+  }
+  return 'umum';
+}
 
 export const ROLE_MENU_TABS = {
   guru: [
@@ -110,6 +140,14 @@ export default function ERaporDinasPanel({
   const [selectedStudentId, setSelectedStudentId] = useState('ALL');
   const [selectedSubject, setSelectedSubject] = useState('ALL');
   const [showAdvancedConfig, setShowAdvancedConfig] = useState(false);
+
+  // Pengelompokan mapel: map subjectLower -> 'umum' | 'pilihan'
+  const [subjectGroupOverrides, setSubjectGroupOverrides] = useState({});
+
+  // Nilai non-akhir & penyesuaian nilai akhir:
+  // key: `${studentId}::${subjectLower}` -> { nonFinalScore: string|number, adjustment: string|number, finalOverride: string|number }
+  const [gradeAdjustmentsMap, setGradeAdjustmentsMap] = useState({});
+  const [activeEditorStudentId, setActiveEditorStudentId] = useState('');
 
   const [schoolName, setSchoolName] = useState('SMA IT RIJALUL GOD');
   const [npsn, setNpsn] = useState('-');
@@ -201,6 +239,99 @@ export default function ERaporDinasPanel({
     return [...subjSet].sort();
   }, [exams, relevantSubmissions]);
 
+  const getSubjectGroupId = (subjName) => {
+    const key = String(subjName || '').trim().toLowerCase();
+    return subjectGroupOverrides[key] || inferSubjectGroup(subjName);
+  };
+
+  const handleChangeSubjectGroup = (subjName, groupId) => {
+    const key = String(subjName || '').trim().toLowerCase();
+    setSubjectGroupOverrides((prev) => ({
+      ...prev,
+      [key]: groupId,
+    }));
+  };
+
+  const getAdjustmentEntry = (studentId, subjName) => {
+    const key = `${String(studentId)}::${String(subjName || '').trim().toLowerCase()}`;
+    return gradeAdjustmentsMap[key] || {
+      nonFinalScore: '',
+      adjustment: '',
+      finalOverride: '',
+    };
+  };
+
+  const updateAdjustmentEntry = (studentId, subjName, patch) => {
+    const key = `${String(studentId)}::${String(subjName || '').trim().toLowerCase()}`;
+    setGradeAdjustmentsMap((prev) => {
+      const current = prev[key] || {
+        nonFinalScore: '',
+        adjustment: '',
+        finalOverride: '',
+      };
+      return {
+        ...prev,
+        [key]: {
+          ...current,
+          ...patch,
+        },
+      };
+    });
+  };
+
+  const computeEffectiveSubjectScore = (studentId, subjName, baseExamScore) => {
+    const entry = getAdjustmentEntry(studentId, subjName);
+    const hasExam = Number.isFinite(Number(baseExamScore));
+    const examNum = hasExam ? Number(baseExamScore) : null;
+
+    const hasNonFinal =
+      entry.nonFinalScore !== '' &&
+      entry.nonFinalScore !== null &&
+      Number.isFinite(Number(entry.nonFinalScore));
+    const nonFinalNum = hasNonFinal ? Number(entry.nonFinalScore) : null;
+
+    // Jika ada nilai ujian & nilai non-akhir: gabungan seimbang (50% non-akhir + 50% ujian)
+    // Jika hanya ada nilai non-akhir: pakai nilai non-akhir
+    // Jika hanya ada nilai ujian: pakai nilai ujian
+    let combinedScore = null;
+    if (examNum !== null && nonFinalNum !== null) {
+      combinedScore = Number((0.5 * nonFinalNum + 0.5 * examNum).toFixed(2));
+    } else if (nonFinalNum !== null) {
+      combinedScore = Number(nonFinalNum.toFixed(2));
+    } else if (examNum !== null) {
+      combinedScore = Number(examNum.toFixed(2));
+    }
+
+    const hasAdj =
+      entry.adjustment !== '' &&
+      entry.adjustment !== null &&
+      Number.isFinite(Number(entry.adjustment));
+    const adjNum = hasAdj ? Number(entry.adjustment) : 0;
+
+    let computedFinal =
+      combinedScore !== null
+        ? Number(Math.min(100, Math.max(0, combinedScore + adjNum)).toFixed(2))
+        : hasAdj
+        ? Number(Math.min(100, Math.max(0, adjNum)).toFixed(2))
+        : null;
+
+    const hasOverride =
+      entry.finalOverride !== '' &&
+      entry.finalOverride !== null &&
+      Number.isFinite(Number(entry.finalOverride));
+    const finalScore = hasOverride
+      ? Number(Math.min(100, Math.max(0, Number(entry.finalOverride))).toFixed(2))
+      : computedFinal;
+
+    return {
+      examScore: examNum,
+      nonFinalScore: nonFinalNum,
+      adjustment: adjNum,
+      hasOverride,
+      finalScore,
+    };
+  };
+
   const filteredSubmissions = useMemo(() => {
     if (!selectedSubject || selectedSubject === 'ALL') return relevantSubmissions;
     return relevantSubmissions.filter((sub) => {
@@ -251,36 +382,102 @@ export default function ERaporDinasPanel({
 
   const nilaiRaporStudentBlocks = useMemo(() => {
     const kktpNum = Number(kktpValue) || 75;
+    const subjectsToInclude =
+      selectedSubject && selectedSubject !== 'ALL'
+        ? availableSubjects.filter(
+            (s) => s.toLowerCase() === selectedSubject.toLowerCase()
+          )
+        : availableSubjects;
+
     return targetStudents.map((stu, idx) => {
       const stuSubs = filteredSubmissions.filter(
         (s) => String(s.student_id) === String(stu.id)
       );
 
-      const bySubjectMap = new Map();
+      const bestExamBySubject = new Map();
       stuSubs.forEach((sub) => {
         const ex = (Array.isArray(exams) ? exams : []).find(
           (e) => String(e.id) === String(sub.exam_id)
         );
         const subjName = String(ex?.subject || 'Mata Pelajaran').trim();
-        const existing = bySubjectMap.get(subjName);
         const candidateScore = Number(sub.total_score ?? 0);
-        if (!existing || candidateScore >= Number(existing.score ?? -1)) {
-          bySubjectMap.set(subjName, {
-            subject: subjName,
-            score: Number.isFinite(candidateScore) ? candidateScore : 0,
-            predicate: getPredicateShort(candidateScore, kktpNum),
-            capaian: getCapaianDeskripsi(subjName, candidateScore, kktpNum),
-          });
+        const prevBest = bestExamBySubject.get(subjName);
+        if (!prevBest || candidateScore >= Number(prevBest ?? -1)) {
+          bestExamBySubject.set(
+            subjName,
+            Number.isFinite(candidateScore) ? candidateScore : 0
+          );
         }
       });
 
-      const subjectRows = Array.from(bySubjectMap.values());
+      const subjNamesUnion = new Set([
+        ...subjectsToInclude,
+        ...Array.from(bestExamBySubject.keys()),
+      ]);
+
+      const allSubjectRows = Array.from(subjNamesUnion)
+        .filter((subjName) => {
+          if (!selectedSubject || selectedSubject === 'ALL') return true;
+          return subjName.toLowerCase() === selectedSubject.toLowerCase();
+        })
+        .map((subjName) => {
+          const calc = computeEffectiveSubjectScore(
+            stu.id,
+            subjName,
+            bestExamBySubject.get(subjName)
+          );
+          const groupId = getSubjectGroupId(subjName);
+          const groupMeta =
+            SUBJECT_GROUPS.find((g) => g.id === groupId) || SUBJECT_GROUPS[0];
+          const displayScore =
+            calc.finalScore !== null ? calc.finalScore : '-';
+
+          return {
+            subject: subjName,
+            groupId,
+            groupLabel: groupMeta.label,
+            examScore: calc.examScore !== null ? calc.examScore : '-',
+            nonFinalScore: calc.nonFinalScore !== null ? calc.nonFinalScore : '-',
+            adjustment: calc.adjustment,
+            hasOverride: calc.hasOverride,
+            score: displayScore,
+            numericScore: calc.finalScore,
+            predicate:
+              calc.finalScore !== null
+                ? getPredicateShort(calc.finalScore, kktpNum)
+                : '-',
+            capaian: getCapaianDeskripsi(subjName, calc.finalScore, kktpNum),
+          };
+        });
+
+      const groupedSections = SUBJECT_GROUPS.map((grp) => {
+        const rowsInGroup = allSubjectRows.filter((r) => r.groupId === grp.id);
+        const validNums = rowsInGroup
+          .map((r) => r.numericScore)
+          .filter((n) => typeof n === 'number' && Number.isFinite(n));
+        const grpAvg =
+          validNums.length > 0
+            ? (
+                validNums.reduce((a, b) => a + b, 0) / validNums.length
+              ).toFixed(2)
+            : '-';
+        return {
+          groupId: grp.id,
+          groupLabel: grp.label,
+          rows: rowsInGroup,
+          avgScore: grpAvg,
+        };
+      });
+
+      const allValidNums = allSubjectRows
+        .map((r) => r.numericScore)
+        .filter((n) => typeof n === 'number' && Number.isFinite(n));
       const avgScore =
-        subjectRows.length > 0
+        allValidNums.length > 0
           ? Number(
               (
-                subjectRows.reduce((acc, r) => acc + r.score, 0) /
-                subjectRows.length
+                allValidNums.reduce((acc, n) => acc + n, 0) /
+                allValidNums.length
               ).toFixed(2)
             )
           : null;
@@ -292,13 +489,25 @@ export default function ERaporDinasPanel({
       return {
         no: idx + 1,
         student: stu,
-        subjectRows,
+        subjectRows: allSubjectRows,
+        groupedSections,
         avgScore: avgScore !== null ? avgScore.toFixed(2) : '-',
-        avgPredicate: avgScore !== null ? getPredicateShort(avgScore, kktpNum) : '-',
+        avgPredicate:
+          avgScore !== null ? getPredicateShort(avgScore, kktpNum) : '-',
         catatanWali,
       };
     });
-  }, [targetStudents, filteredSubmissions, exams, kktpValue, kokurikulerNotesMap]);
+  }, [
+    targetStudents,
+    filteredSubmissions,
+    exams,
+    availableSubjects,
+    selectedSubject,
+    kktpValue,
+    kokurikulerNotesMap,
+    subjectGroupOverrides,
+    gradeAdjustmentsMap,
+  ]);
 
   const kokurikulerRows = useMemo(() => {
     return targetStudents.map((stu, idx) => {
@@ -369,12 +578,13 @@ export default function ERaporDinasPanel({
   const buildPrintCss = () => `
     * { box-sizing: border-box; }
     body {
-      font-family: Arial, Helvetica, sans-serif;
-      color: #111827;
+      font-family: 'Segoe UI', Arial, Helvetica, sans-serif;
+      color: #0f172a;
       font-size: 9.5pt;
-      line-height: 1.35;
+      line-height: 1.4;
       margin: 0;
-      padding: 16px;
+      padding: 14px;
+      background: #ffffff;
       -webkit-print-color-adjust: exact !important;
       print-color-adjust: exact !important;
     }
@@ -384,46 +594,87 @@ export default function ERaporDinasPanel({
     .sheet-page:last-child {
       page-break-after: auto;
     }
+
+    /* Sampul & Kop Modern */
     .cover-box {
-      border: 2px solid #111827;
+      border: 2px solid #1e3a8a;
+      border-radius: 12px;
       padding: 36px 28px;
       text-align: center;
       min-height: 820px;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
+      background: linear-gradient(180deg, #eff6ff 0%, #ffffff 35%, #ffffff 100%);
     }
-    .cover-title { font-size: 16pt; font-weight: bold; margin: 8px 0; }
-    .cover-sub { font-size: 13pt; font-weight: bold; margin: 4px 0 24px 0; }
-    .cover-logo { width: 96px; height: 96px; object-fit: contain; margin: 16px auto; }
-    .cover-field-box {
-      border: 1.5px solid #111827;
-      padding: 10px 16px;
-      margin: 12px auto;
-      max-width: 360px;
+    .cover-badge {
+      display: inline-block;
+      background: #1e3a8a;
+      color: #ffffff;
+      font-size: 8.5pt;
       font-weight: bold;
-      font-size: 11pt;
+      letter-spacing: 1px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      margin-bottom: 10px;
+      text-transform: uppercase;
     }
-    .cover-footer { font-size: 11pt; font-weight: bold; letter-spacing: 0.4px; margin-top: 28px; }
+    .cover-title { font-size: 17pt; font-weight: 800; color: #0f172a; margin: 6px 0; }
+    .cover-sub { font-size: 12pt; font-weight: 700; color: #1e40af; margin: 4px 0 22px 0; }
+    .cover-logo { width: 92px; height: 92px; object-fit: contain; margin: 14px auto; }
+    .cover-field-box {
+      border: 1.5px solid #93c5fd;
+      background: #f8fafc;
+      border-radius: 8px;
+      padding: 10px 16px;
+      margin: 8px auto 14px auto;
+      max-width: 380px;
+      font-weight: 700;
+      font-size: 11pt;
+      color: #0f172a;
+    }
+    .cover-footer {
+      font-size: 10pt;
+      font-weight: 700;
+      color: #1e3a8a;
+      border-top: 1px solid #cbd5e1;
+      padding-top: 14px;
+      margin-top: 24px;
+    }
 
+    .modern-header-card {
+      border: 1px solid #cbd5e1;
+      border-top: 4px solid #1e40af;
+      border-radius: 8px;
+      background: #f8fafc;
+      padding: 8px 12px;
+      margin-bottom: 10px;
+    }
     .header-block-table {
       width: 100%;
       border-collapse: collapse;
-      margin-bottom: 10px;
-      font-size: 8.5pt;
+      font-size: 8.4pt;
     }
     .header-block-table td {
       padding: 2px 4px;
       vertical-align: top;
     }
+
     .section-banner {
       text-align: center;
-      font-weight: bold;
-      font-size: 10.5pt;
-      letter-spacing: 0.4px;
-      margin: 8px 0 6px 0;
+      font-weight: 800;
+      font-size: 10pt;
+      letter-spacing: 0.6px;
+      margin: 10px 0 7px 0;
+      padding: 5px 10px;
+      background: #eff6ff;
+      color: #1e3a8a;
+      border-left: 4px solid #1e40af;
+      border-right: 4px solid #1e40af;
+      border-radius: 4px;
       text-transform: uppercase;
     }
+
     .grid-table {
       width: 100%;
       border-collapse: collapse;
@@ -432,20 +683,35 @@ export default function ERaporDinasPanel({
     }
     .grid-table th,
     .grid-table td {
-      border: 1px solid #374151;
-      padding: 4px 6px;
+      border: 1px solid #cbd5e1;
+      padding: 5px 7px;
       vertical-align: top;
     }
     .grid-table th {
-      background-color: #f3f4f6;
-      font-weight: bold;
+      background-color: #1e3a8a;
+      color: #ffffff;
+      font-weight: 700;
       text-align: center;
     }
+    .grid-table tbody tr:nth-child(even) td {
+      background-color: #fafbfd;
+    }
     .group-row td {
-      background-color: #e5e7eb;
-      font-weight: bold;
+      background-color: #e0e7ff !important;
+      color: #1e1b4b;
+      font-weight: 700;
       font-size: 8.2pt;
     }
+    .score-pill {
+      display: inline-block;
+      background: #eef2ff;
+      color: #3730a3;
+      border: 1px solid #c7d2fe;
+      border-radius: 5px;
+      padding: 1px 6px;
+      font-weight: 800;
+    }
+
     .sub-box-table {
       width: 100%;
       border-collapse: collapse;
@@ -454,14 +720,15 @@ export default function ERaporDinasPanel({
     }
     .sub-box-table th,
     .sub-box-table td {
-      border: 1px solid #374151;
-      padding: 4px 6px;
+      border: 1px solid #cbd5e1;
+      padding: 5px 7px;
       vertical-align: top;
     }
     .sub-box-table th {
-      background-color: #f3f4f6;
+      background-color: #f1f5f9;
+      color: #0f172a;
       text-align: center;
-      font-weight: bold;
+      font-weight: 700;
     }
     .two-col-wrap {
       display: flex;
@@ -474,29 +741,39 @@ export default function ERaporDinasPanel({
     .ttd-table {
       width: 100%;
       border-collapse: collapse;
-      margin-top: 14px;
-      font-size: 8.5pt;
+      margin-top: 12px;
+      font-size: 8.4pt;
       page-break-inside: avoid;
     }
     .ttd-table td {
       width: 33.33%;
       text-align: center;
       vertical-align: top;
-      padding: 2px 6px;
+      padding: 4px 6px;
     }
-    .ttd-gap { height: 48px; }
-    .ttd-name { font-weight: bold; text-decoration: underline; }
-    .ttd-nip { font-size: 8pt; color: #1f2937; }
-    .check-mark { font-weight: bold; font-size: 10pt; text-align: center; }
+    .ttd-gap { height: 46px; }
+    .ttd-name { font-weight: 700; text-decoration: underline; color: #0f172a; }
+    .ttd-nip { font-size: 7.8pt; color: #475569; }
+    .check-mark {
+      font-weight: 800;
+      font-size: 11pt;
+      text-align: center;
+      color: #1e40af;
+    }
 
     .projek-intro {
       font-size: 8.5pt;
-      margin-bottom: 10px;
+      margin-bottom: 9px;
+      padding: 7px 10px;
+      background: #f8fafc;
+      border-left: 3px solid #3b82f6;
+      border-radius: 4px;
       text-align: justify;
     }
     .projek-heading {
-      font-weight: bold;
-      font-size: 9.5pt;
+      font-weight: 700;
+      font-size: 9.2pt;
+      color: #1e3a8a;
       margin: 8px 0 4px 0;
     }
 
@@ -508,40 +785,42 @@ export default function ERaporDinasPanel({
   `;
 
   const buildStudentMiniHeader = (stu) => `
-    <table class="header-block-table">
-      <tr>
-        <td style="width:14%;">Nama Peserta Didik</td>
-        <td style="width:2%;">:</td>
-        <td style="width:36%;"><strong>${escapeHtml(stu.name || '-')}</strong></td>
-        <td style="width:14%;">Kelas</td>
-        <td style="width:2%;">:</td>
-        <td style="width:32%;">${escapeHtml(stu.class_name || '-')}</td>
-      </tr>
-      <tr>
-        <td>NIS / NISN</td>
-        <td>:</td>
-        <td>${escapeHtml(stu.username || '-')}</td>
-        <td>Fase</td>
-        <td>:</td>
-        <td>${escapeHtml(faseLabel)}</td>
-      </tr>
-      <tr>
-        <td>Satuan Pendidikan</td>
-        <td>:</td>
-        <td>${escapeHtml(schoolName)}</td>
-        <td>Semester</td>
-        <td>:</td>
-        <td>${escapeHtml(semesterLabel)}</td>
-      </tr>
-      <tr>
-        <td>Alamat</td>
-        <td>:</td>
-        <td>${escapeHtml(schoolAddress)}</td>
-        <td>Tahun Ajaran</td>
-        <td>:</td>
-        <td>${escapeHtml(schoolYear)}</td>
-      </tr>
-    </table>
+    <div class="modern-header-card">
+      <table class="header-block-table">
+        <tr>
+          <td style="width:15%;">Nama Peserta Didik</td>
+          <td style="width:2%;">:</td>
+          <td style="width:35%;"><strong>${escapeHtml(stu.name || '-')}</strong></td>
+          <td style="width:14%;">Kelas</td>
+          <td style="width:2%;">:</td>
+          <td style="width:32%;"><strong>${escapeHtml(stu.class_name || '-')}</strong></td>
+        </tr>
+        <tr>
+          <td>NIS / NISN</td>
+          <td>:</td>
+          <td>${escapeHtml(stu.username || '-')}</td>
+          <td>Fase</td>
+          <td>:</td>
+          <td>${escapeHtml(faseLabel)}</td>
+        </tr>
+        <tr>
+          <td>Satuan Pendidikan</td>
+          <td>:</td>
+          <td>${escapeHtml(schoolName)}</td>
+          <td>Semester</td>
+          <td>:</td>
+          <td>${escapeHtml(semesterLabel)}</td>
+        </tr>
+        <tr>
+          <td>Alamat</td>
+          <td>:</td>
+          <td>${escapeHtml(schoolAddress)}</td>
+          <td>Tahun Ajaran</td>
+          <td>:</td>
+          <td>${escapeHtml(schoolYear)}</td>
+        </tr>
+      </table>
+    </div>
   `;
 
   const buildThreeColSignatures = () => `
@@ -598,12 +877,13 @@ export default function ERaporDinasPanel({
             <div class="sheet-page">
               <div class="cover-box">
                 <div>
+                  <div class="cover-badge">Kurikulum Merdeka</div>
                   <div class="cover-title">RAPOR PESERTA DIDIK</div>
                   <div class="cover-sub">SEKOLAH MENENGAH ATAS (SMA)</div>
                   <img src="${logoUrl}" alt="Logo" class="cover-logo" onerror="this.style.display='none'" />
-                  <div style="font-size:9pt; color:#374151; margin-top:8px;">Nama Peserta Didik</div>
+                  <div style="font-size:9pt; color:#475569; margin-top:8px;">Nama Peserta Didik</div>
                   <div class="cover-field-box">${escapeHtml(stu.name || '-')}</div>
-                  <div style="font-size:9pt; color:#374151; margin-top:10px;">NIS / NISN</div>
+                  <div style="font-size:9pt; color:#475569; margin-top:8px;">NIS / NISN</div>
                   <div class="cover-field-box">${escapeHtml(stu.username || '-')}</div>
                 </div>
                 <div class="cover-footer">
@@ -695,27 +975,43 @@ export default function ERaporDinasPanel({
       pagesHtml = nilaiRaporStudentBlocks
         .map((blk) => {
           const stu = blk.student;
-          const mapelRowsHtml =
-            blk.subjectRows.length > 0
-              ? blk.subjectRows
-                  .map(
-                    (sr, i) => `
-                  <tr>
-                    <td style="text-align:center;">${i + 1}</td>
-                    <td><strong>${escapeHtml(sr.subject)}</strong></td>
-                    <td style="text-align:center; font-weight:bold;">${escapeHtml(String(sr.score))}</td>
-                    <td>${escapeHtml(sr.capaian)}</td>
-                  </tr>
-                `
-                  )
-                  .join('')
-              : `
-                <tr>
-                  <td colspan="4" style="text-align:center; color:#6b7280; padding:10px;">
-                    Belum ada nilai mata pelajaran yang terekam pada filter saat ini.
-                  </td>
+          let runningNo = 0;
+
+          const groupedHtml = blk.groupedSections
+            .filter((sec) => sec.rows.length > 0)
+            .map((sec) => {
+              const rowsHtml = sec.rows
+                .map((sr) => {
+                  runningNo += 1;
+                  return `
+                    <tr>
+                      <td style="text-align:center;">${runningNo}</td>
+                      <td><strong>${escapeHtml(sr.subject)}</strong></td>
+                      <td style="text-align:center;"><span class="score-pill">${escapeHtml(String(sr.score))}</span></td>
+                      <td>${escapeHtml(sr.capaian)}</td>
+                    </tr>
+                  `;
+                })
+                .join('');
+
+              return `
+                <tr class="group-row">
+                  <td colspan="4">${escapeHtml(sec.groupLabel)} (Rata-Rata Kelompok: ${escapeHtml(String(sec.avgScore))})</td>
                 </tr>
+                ${rowsHtml}
               `;
+            })
+            .join('');
+
+          const tableBodyHtml =
+            groupedHtml ||
+            `
+              <tr>
+                <td colspan="4" style="text-align:center; color:#64748b; padding:10px;">
+                  Belum ada nilai mata pelajaran yang terekam pada filter saat ini.
+                </td>
+              </tr>
+            `;
 
           return `
             <div class="sheet-page">
@@ -727,15 +1023,15 @@ export default function ERaporDinasPanel({
                   <tr>
                     <th style="width:34px;">No</th>
                     <th style="width:155px;">Mata Pelajaran</th>
-                    <th style="width:58px;">Nilai Akhir</th>
+                    <th style="width:62px;">Nilai Akhir</th>
                     <th>Capaian Kompetensi</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr class="group-row">
-                    <td colspan="4">Kelompok Mata Pelajaran Umum / Pilihan (Rata-Rata: ${escapeHtml(blk.avgScore)} • ${escapeHtml(blk.avgPredicate)})</td>
+                    <td colspan="4">Rata-Rata Keseluruhan: ${escapeHtml(blk.avgScore)} (${escapeHtml(blk.avgPredicate)})</td>
                   </tr>
-                  ${mapelRowsHtml}
+                  ${tableBodyHtml}
                 </tbody>
               </table>
 
@@ -804,7 +1100,7 @@ export default function ERaporDinasPanel({
               <table class="sub-box-table">
                 <tbody>
                   <tr>
-                    <td style="text-align:center; font-weight:bold;">
+                    <td style="text-align:center; font-weight:700; background:#f8fafc;">
                       Keterangan Kenaikan Kelas : ${escapeHtml(ketKenaikan)}
                     </td>
                   </tr>
@@ -887,7 +1183,7 @@ export default function ERaporDinasPanel({
                 </tbody>
               </table>
 
-              <p style="font-size:7.8pt; color:#374151; margin:4px 0 8px 0;">
+              <p style="font-size:7.8pt; color:#475569; margin:4px 0 8px 0;">
                 <strong>Keterangan:</strong> MB = Mulai Berkembang • SB = Sedang Berkembang • BSH = Berkembang Sesuai Harapan • SAB = Sangat Berkembang.
               </p>
 
@@ -941,7 +1237,11 @@ export default function ERaporDinasPanel({
             NIS_NISN: blk.student.username || '-',
             Kelas: blk.student.class_name || '-',
             Fase: faseLabel,
+            Kelompok_Mapel: '-',
             Mata_Pelajaran: '-',
+            Nilai_Ujian: '-',
+            Nilai_Non_Akhir: '-',
+            Penyesuaian: 0,
             Nilai_Akhir: '-',
             Capaian_Kompetensi: 'Belum ada nilai masuk',
           });
@@ -953,7 +1253,11 @@ export default function ERaporDinasPanel({
               NIS_NISN: blk.student.username || '-',
               Kelas: blk.student.class_name || '-',
               Fase: faseLabel,
+              Kelompok_Mapel: sr.groupLabel,
               Mata_Pelajaran: sr.subject,
+              Nilai_Ujian: sr.examScore,
+              Nilai_Non_Akhir: sr.nonFinalScore,
+              Penyesuaian: sr.adjustment,
               Nilai_Akhir: sr.score,
               Capaian_Kompetensi: sr.capaian,
             });
@@ -993,6 +1297,10 @@ export default function ERaporDinasPanel({
   };
 
   const ActiveIcon = activeDocMeta.icon;
+  const activeEditorBlock =
+    nilaiRaporStudentBlocks.find(
+      (b) => String(b.student.id) === String(activeEditorStudentId)
+    ) || nilaiRaporStudentBlocks[0] || null;
 
   return (
     <div className="space-y-4">
@@ -1025,7 +1333,7 @@ export default function ERaporDinasPanel({
                 Leger Rapor Peserta Didik
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Rekap nilai seluruh mata pelajaran dan rata-rata per peserta didik.
+                Rekap nilai akhir seluruh mata pelajaran dan rata-rata per peserta didik.
               </p>
             </div>
             <div className="w-full sm:w-60">
@@ -1169,6 +1477,7 @@ export default function ERaporDinasPanel({
                     setSelectedClass(e.target.value);
                     setSelectedStudentId('ALL');
                     setSelectedSubject('ALL');
+                    setActiveEditorStudentId('');
                   }}
                   className={`w-full px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-bold outline-none ${
                     !selectedClass
@@ -1412,59 +1721,245 @@ export default function ERaporDinasPanel({
             </div>
           ) : (
             <div className="space-y-4">
-              {docType === 'nilai_rapor' &&
-                nilaiRaporStudentBlocks.map((blk) => (
-                  <div
-                    key={blk.student.id}
-                    className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden"
-                  >
-                    <div className="px-5 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <span className="text-xs font-extrabold text-slate-800">
-                          {blk.no}. {blk.student.name || '-'}
-                        </span>
-                        <span className="text-xs text-slate-500 ml-2">
-                          • Kelas {blk.student.class_name || '-'} • Fase {faseLabel} • NIS/NISN: {blk.student.username || '-'}
-                        </span>
+              {docType === 'nilai_rapor' && (
+                <>
+                  {/* 1. Pengaturan Kelompok Mata Pelajaran */}
+                  {availableSubjects.length > 0 && (
+                    <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+                      <div className="flex items-center gap-2">
+                        <Layers className="w-4 h-4 text-indigo-600" />
+                        <h3 className="text-xs sm:text-sm font-extrabold text-slate-800">
+                          Pengelompokan Mata Pelajaran di Nilai Rapor
+                        </h3>
                       </div>
-                      <div className="text-xs font-bold text-indigo-700">
-                        Rata-Rata: {blk.avgScore} ({blk.avgPredicate})
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                        {availableSubjects.map((subj) => {
+                          const grpVal = getSubjectGroupId(subj);
+                          return (
+                            <div
+                              key={subj}
+                              className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70"
+                            >
+                              <span className="text-xs font-bold text-slate-800 truncate">
+                                {subj}
+                              </span>
+                              <select
+                                value={grpVal}
+                                onChange={(e) =>
+                                  handleChangeSubjectGroup(subj, e.target.value)
+                                }
+                                className="px-2 py-1 rounded-lg border border-slate-300 bg-white text-[11px] font-bold text-indigo-800"
+                              >
+                                <option value="umum">Mapel Umum</option>
+                                <option value="pilihan">Mapel Pilihan / Mulok</option>
+                              </select>
+                            </div>
+                          );
+                        })}
                       </div>
                     </div>
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left text-xs sm:text-sm">
-                        <thead className="bg-slate-50/70 text-slate-600 text-xs uppercase border-b border-slate-200">
-                          <tr>
-                            <th className="px-4 py-2.5 w-12 text-center">No</th>
-                            <th className="px-4 py-2.5">Mata Pelajaran</th>
-                            <th className="px-4 py-2.5 text-center">Nilai Akhir</th>
-                            <th className="px-4 py-2.5">Capaian Kompetensi</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {blk.subjectRows.length > 0 ? (
-                            blk.subjectRows.map((sr, i) => (
-                              <tr key={sr.subject} className="hover:bg-slate-50">
-                                <td className="px-4 py-2.5 text-center text-slate-500">{i + 1}</td>
-                                <td className="px-4 py-2.5 font-bold text-slate-800">{sr.subject}</td>
-                                <td className="px-4 py-2.5 text-center font-extrabold text-indigo-700">
-                                  {sr.score}
-                                </td>
-                                <td className="px-4 py-2.5 text-xs text-slate-600">{sr.capaian}</td>
+                  )}
+
+                  {/* 2. Input Nilai Non-Akhir & Penyesuaian Nilai Akhir */}
+                  {nilaiRaporStudentBlocks.length > 0 && (
+                    <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <PenLine className="w-4 h-4 text-indigo-600" />
+                          <div>
+                            <h3 className="text-xs sm:text-sm font-extrabold text-slate-800">
+                              Input Nilai Non-Akhir &amp; Penyesuaian Nilai Akhir
+                            </h3>
+                            <p className="text-[11px] text-slate-500">
+                              Isi nilai non-akhir (formatif/tugas), koreksi (+/-), atau nilai akhir manual. Perubahan langsung memperbarui nilai rapor, Excel, dan cetak PDF.
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="w-full sm:w-64">
+                          <select
+                            value={activeEditorBlock?.student?.id || ''}
+                            onChange={(e) => setActiveEditorStudentId(e.target.value)}
+                            className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800"
+                          >
+                            {nilaiRaporStudentBlocks.map((b) => (
+                              <option key={b.student.id} value={b.student.id}>
+                                {b.no}. {b.student.name} ({b.student.class_name || '-'})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+
+                      {activeEditorBlock && (
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-left text-xs border border-slate-200">
+                            <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
+                              <tr>
+                                <th className="px-3 py-2">Mata Pelajaran</th>
+                                <th className="px-3 py-2 text-center">Nilai Ujian</th>
+                                <th className="px-3 py-2 text-center">Nilai Non-Akhir</th>
+                                <th className="px-3 py-2 text-center">Koreksi (+/-)</th>
+                                <th className="px-3 py-2 text-center">Nilai Akhir Manual</th>
+                                <th className="px-3 py-2 text-center">Hasil Akhir</th>
                               </tr>
-                            ))
-                          ) : (
-                            <tr>
-                              <td colSpan="4" className="px-4 py-6 text-center text-xs text-slate-400">
-                                Belum ada nilai mata pelajaran yang masuk.
-                              </td>
-                            </tr>
-                          )}
-                        </tbody>
-                      </table>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {activeEditorBlock.subjectRows.map((sr) => {
+                                const entry = getAdjustmentEntry(
+                                  activeEditorBlock.student.id,
+                                  sr.subject
+                                );
+                                return (
+                                  <tr key={sr.subject} className="hover:bg-slate-50">
+                                    <td className="px-3 py-2 font-bold text-slate-800">
+                                      {sr.subject}
+                                    </td>
+                                    <td className="px-3 py-2 text-center font-semibold text-slate-600">
+                                      {sr.examScore}
+                                    </td>
+                                    <td className="px-3 py-2 text-center">
+                                      <input
+                                        type="number"
+                                        min="0"
+                                        max="100"
+                                        step="0.5"
+                                        placeholder="0-100"
+                                        value={entry.nonFinalScore}
+                                        onChange={(e) =>
+                                          updateAdjustmentEntry(
+                                            activeEditorBlock.student.id,
+                                            sr.subject,
+                                            { nonFinalScore: e.target.value }
+                                          )
+                                        }
+                                        className="w-20 px-2 py-1 rounded-lg border border-slate-300 text-center text-xs font-bold"
+                                      />
+                                    </td>
+                                    <td className="px-3 py-2 text-center">
+                                      <input
+                                        type="number"
+                                        min="-50"
+                                        max="50"
+                                        step="0.5"
+                                        placeholder="+/-"
+                                        value={entry.adjustment}
+                                        onChange={(e) =>
+                                          updateAdjustmentEntry(
+                                            activeEditorBlock.student.id,
+                                            sr.subject,
+                                            { adjustment: e.target.value }
+                                          )
+                                        }
+                                        className="w-20 px-2 py-1 rounded-lg border border-slate-300 text-center text-xs font-bold"
+                                      />
+                                    </td>
+                                    <td className="px-3 py-2 text-center">
+                                      <input
+                                        type="number"
+                                        min="0"
+                                        max="100"
+                                        step="0.5"
+                                        placeholder="Opsional"
+                                        value={entry.finalOverride}
+                                        onChange={(e) =>
+                                          updateAdjustmentEntry(
+                                            activeEditorBlock.student.id,
+                                            sr.subject,
+                                            { finalOverride: e.target.value }
+                                          )
+                                        }
+                                        className="w-24 px-2 py-1 rounded-lg border border-indigo-300 text-center text-xs font-bold text-indigo-900"
+                                      />
+                                    </td>
+                                    <td className="px-3 py-2 text-center font-extrabold text-indigo-700">
+                                      {sr.score}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
                     </div>
-                  </div>
-                ))}
+                  )}
+
+                  {/* Pratinjau Nilai Rapor per Siswa dengan Kelompok Mapel */}
+                  {nilaiRaporStudentBlocks.map((blk) => (
+                    <div
+                      key={blk.student.id}
+                      className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden"
+                    >
+                      <div className="px-5 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <span className="text-xs font-extrabold text-slate-800">
+                            {blk.no}. {blk.student.name || '-'}
+                          </span>
+                          <span className="text-xs text-slate-500 ml-2">
+                            • Kelas {blk.student.class_name || '-'} • Fase {faseLabel} • NIS/NISN: {blk.student.username || '-'}
+                          </span>
+                        </div>
+                        <div className="text-xs font-bold text-indigo-700">
+                          Rata-Rata: {blk.avgScore} ({blk.avgPredicate})
+                        </div>
+                      </div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs sm:text-sm">
+                          <thead className="bg-slate-50/70 text-slate-600 text-xs uppercase border-b border-slate-200">
+                            <tr>
+                              <th className="px-4 py-2.5 w-12 text-center">No</th>
+                              <th className="px-4 py-2.5">Mata Pelajaran</th>
+                              <th className="px-4 py-2.5 text-center">Nilai Akhir</th>
+                              <th className="px-4 py-2.5">Capaian Kompetensi</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {blk.groupedSections.some((s) => s.rows.length > 0) ? (
+                              blk.groupedSections
+                                .filter((sec) => sec.rows.length > 0)
+                                .map((sec) => (
+                                  <React.Fragment key={sec.groupId}>
+                                    <tr className="bg-indigo-50/60">
+                                      <td
+                                        colSpan="4"
+                                        className="px-4 py-2 text-xs font-extrabold text-indigo-950"
+                                      >
+                                        {sec.groupLabel} — Rata-Rata: {sec.avgScore}
+                                      </td>
+                                    </tr>
+                                    {sec.rows.map((sr, i) => (
+                                      <tr key={sr.subject} className="hover:bg-slate-50">
+                                        <td className="px-4 py-2.5 text-center text-slate-500">
+                                          {i + 1}
+                                        </td>
+                                        <td className="px-4 py-2.5 font-bold text-slate-800">
+                                          {sr.subject}
+                                        </td>
+                                        <td className="px-4 py-2.5 text-center font-extrabold text-indigo-700">
+                                          {sr.score}
+                                        </td>
+                                        <td className="px-4 py-2.5 text-xs text-slate-600">
+                                          {sr.capaian}
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </React.Fragment>
+                                ))
+                            ) : (
+                              <tr>
+                                <td colSpan="4" className="px-4 py-6 text-center text-xs text-slate-400">
+                                  Belum ada nilai mata pelajaran yang masuk.
+                                </td>
+                              </tr>
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  ))}
+                </>
+              )}
 
               {docType === 'kokurikuler' && (
                 <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">

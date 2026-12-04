@@ -21,6 +21,7 @@ import {
 } from '../../utils/examHelpers';
 import ERaporDinasPanel from '../shared/ERaporDinasPanel';
 import ReportAdminModule from './ReportAdminModule';
+import ReportLedgerPrintPanel from '../shared/ReportLedgerPrintPanel';
 
 const KKM_STORAGE_PREFIX = 'cbt_admin_kkm_v1';
 
@@ -1451,6 +1452,12 @@ export default function AdminDashboard({
           icon={<BookOpen className="w-4 h-4" />}
           label="Kelola Rapor"
         />
+        <TabButton
+          active={tab === 'report_ledger'}
+          onClick={() => setTab('report_ledger')}
+          icon={<FileSpreadsheet className="w-4 h-4" />}
+          label="Leger Rapor"
+        />
       </div>
 
       {tab === 'users' && (
@@ -2562,6 +2569,11 @@ export default function AdminDashboard({
       {tab === 'report_admin' && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <ReportAdminModule />
+        </div>
+      )}
+      {tab === 'report_ledger' && (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <ReportLedgerPrintPanel users={users} showToast={showToast} />
         </div>
       )}
 

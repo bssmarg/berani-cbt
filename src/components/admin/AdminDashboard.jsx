@@ -23,6 +23,7 @@ import ERaporDinasPanel from '../shared/ERaporDinasPanel';
 import ReportAdminModule from './ReportAdminModule';
 import ReportLedgerPrintPanel from '../shared/ReportLedgerPrintPanel';
 import OperatorReportPage from './OperatorReportPage';
+import HomeroomP5Page from './HomeroomP5Page';
 
 const KKM_STORAGE_PREFIX = 'cbt_admin_kkm_v1';
 
@@ -1465,6 +1466,12 @@ export default function AdminDashboard({
           icon={<BookOpen className="w-4 h-4" />}
           label="Operator Rapor"
         />
+        <TabButton
+          active={tab === 'homeroom_p5_v2'}
+          onClick={() => setTab('homeroom_p5_v2')}
+          icon={<UserCheck className="w-4 h-4" />}
+          label="Wali Kelas & P5"
+        />
       </div>
 
       {tab === 'users' && (
@@ -2586,6 +2593,11 @@ export default function AdminDashboard({
       {tab === 'operator_report_v2' && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <OperatorReportPage />
+        </div>
+      )}
+      {tab === 'homeroom_p5_v2' && (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <HomeroomP5Page currentUser={currentUser} users={users} showToast={showToast} />
         </div>
       )}
 

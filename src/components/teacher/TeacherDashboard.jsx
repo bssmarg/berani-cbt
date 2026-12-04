@@ -35,6 +35,7 @@ import BeritaAcaraAttendancePanel from '../shared/BeritaAcaraAttendancePanel';
 import AdminScheduleSection from '../admin/AdminScheduleSection';
 import ERaporDinasPanel from '../shared/ERaporDinasPanel';
 import ReportTeacherModule from './ReportTeacherModule';
+import ReportHomeroomModule from './ReportHomeroomModule';
 
 const EMPTY_FORM = {
   id: null,
@@ -967,6 +968,15 @@ export default function TeacherDashboard({
           icon={<ClipboardEdit className="w-4 h-4" />}
           label="Input Rapor & TP"
         />
+        <TabButton
+          active={tab === 'report_homeroom'}
+          onClick={() => {
+            setIsEditingExam(false);
+            setTab('report_homeroom');
+          }}
+          icon={<BookOpen className="w-4 h-4" />}
+          label="Wali Kelas & P5"
+        />
       </div>
 
       {/* TAB 1: BANK SOAL & BUAT/EDIT PAKET UJIAN */}
@@ -1670,6 +1680,15 @@ export default function TeacherDashboard({
             currentUser={currentUser}
             users={users}
             exams={exams}
+            showToast={showToast}
+          />
+        </div>
+      )}
+      {tab === 'report_homeroom' && (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <ReportHomeroomModule
+            currentUser={currentUser}
+            users={users}
             showToast={showToast}
           />
         </div>

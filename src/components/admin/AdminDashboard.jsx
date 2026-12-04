@@ -20,6 +20,7 @@ import {
   calculateExamScores,
 } from '../../utils/examHelpers';
 import ERaporDinasPanel from '../shared/ERaporDinasPanel';
+import ReportAdminModule from './ReportAdminModule';
 
 const KKM_STORAGE_PREFIX = 'cbt_admin_kkm_v1';
 
@@ -1444,6 +1445,12 @@ export default function AdminDashboard({
           icon={<FileSpreadsheet className="w-4 h-4" />}
           label="e-Rapor Dinas"
         />
+        <TabButton
+          active={tab === 'report_admin'}
+          onClick={() => setTab('report_admin')}
+          icon={<BookOpen className="w-4 h-4" />}
+          label="Kelola Rapor"
+        />
       </div>
 
       {tab === 'users' && (
@@ -2550,6 +2557,12 @@ export default function AdminDashboard({
           submissions={submissions}
           showToast={showToast}
         />
+      )}
+
+      {tab === 'report_admin' && (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <ReportAdminModule />
+        </div>
       )}
 
       {transferExamTarget && (

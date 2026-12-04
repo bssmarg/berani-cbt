@@ -36,6 +36,7 @@ import AdminScheduleSection from '../admin/AdminScheduleSection';
 import ERaporDinasPanel from '../shared/ERaporDinasPanel';
 import ReportTeacherModule from './ReportTeacherModule';
 import ReportHomeroomModule from './ReportHomeroomModule';
+import ReportLedgerPrintPanel from '../shared/ReportLedgerPrintPanel';
 
 const EMPTY_FORM = {
   id: null,
@@ -977,6 +978,15 @@ export default function TeacherDashboard({
           icon={<BookOpen className="w-4 h-4" />}
           label="Wali Kelas & P5"
         />
+        <TabButton
+          active={tab === 'report_ledger'}
+          onClick={() => {
+            setIsEditingExam(false);
+            setTab('report_ledger');
+          }}
+          icon={<FileSpreadsheet className="w-4 h-4" />}
+          label="Leger Rapor"
+        />
       </div>
 
       {/* TAB 1: BANK SOAL & BUAT/EDIT PAKET UJIAN */}
@@ -1691,6 +1701,11 @@ export default function TeacherDashboard({
             users={users}
             showToast={showToast}
           />
+        </div>
+      )}
+      {tab === 'report_ledger' && (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <ReportLedgerPrintPanel users={users} showToast={showToast} />
         </div>
       )}
 

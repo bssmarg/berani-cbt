@@ -34,6 +34,8 @@ import LiveMonitoringPanel from '../shared/LiveMonitoringPanel';
 import BeritaAcaraAttendancePanel from '../shared/BeritaAcaraAttendancePanel';
 import AdminScheduleSection from '../admin/AdminScheduleSection';
 import ERaporDinasPanel from '../shared/ERaporDinasPanel';
+import ReportTeacherModule from './ReportTeacherModule';
+import ReportHomeroomModule from './ReportHomeroomModule';
 import ReportLedgerPrintPanel from '../shared/ReportLedgerPrintPanel';
 
 const EMPTY_FORM = {
@@ -881,7 +883,7 @@ export default function TeacherDashboard({
   return (
     <div className="space-y-6">
       {/* NAVIGASI TAB GURU (Angka badge hanya muncul setelah filter/data dipilih) */}
-      <div className="flex flex-wrap gap-2 pb-1">
+      <div className="flex overflow-x-auto gap-2 pb-1">
         <TabButton
           active={tab === 'exams'}
           onClick={() => setTab('exams')}
@@ -957,6 +959,24 @@ export default function TeacherDashboard({
           }}
           icon={<FileSpreadsheet className="w-4 h-4" />}
           label="e-Rapor Dinas"
+        />
+        <TabButton
+          active={tab === 'report_teacher'}
+          onClick={() => {
+            setIsEditingExam(false);
+            setTab('report_teacher');
+          }}
+          icon={<ClipboardEdit className="w-4 h-4" />}
+          label="Input Rapor & TP"
+        />
+        <TabButton
+          active={tab === 'report_homeroom'}
+          onClick={() => {
+            setIsEditingExam(false);
+            setTab('report_homeroom');
+          }}
+          icon={<BookOpen className="w-4 h-4" />}
+          label="Wali Kelas & P5"
         />
         <TabButton
           active={tab === 'report_ledger'}
@@ -1663,6 +1683,25 @@ export default function TeacherDashboard({
           submissions={submissions}
           showToast={showToast}
         />
+      )}
+      {tab === 'report_teacher' && (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <ReportTeacherModule
+            currentUser={currentUser}
+            users={users}
+            exams={exams}
+            showToast={showToast}
+          />
+        </div>
+      )}
+      {tab === 'report_homeroom' && (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <ReportHomeroomModule
+            currentUser={currentUser}
+            users={users}
+            showToast={showToast}
+          />
+        </div>
       )}
       {tab === 'report_ledger' && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">

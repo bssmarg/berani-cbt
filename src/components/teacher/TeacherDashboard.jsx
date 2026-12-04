@@ -34,11 +34,7 @@ import LiveMonitoringPanel from '../shared/LiveMonitoringPanel';
 import BeritaAcaraAttendancePanel from '../shared/BeritaAcaraAttendancePanel';
 import AdminScheduleSection from '../admin/AdminScheduleSection';
 import ERaporDinasPanel from '../shared/ERaporDinasPanel';
-import ReportTeacherModule from './ReportTeacherModule';
-import ReportHomeroomModule from './ReportHomeroomModule';
 import ReportLedgerPrintPanel from '../shared/ReportLedgerPrintPanel';
-import TeacherReportPage from './TeacherReportPage';
-import HomeroomP5Page from '../admin/HomeroomP5Page';
 
 const EMPTY_FORM = {
   id: null,
@@ -963,24 +959,6 @@ export default function TeacherDashboard({
           label="e-Rapor Dinas"
         />
         <TabButton
-          active={tab === 'report_teacher'}
-          onClick={() => {
-            setIsEditingExam(false);
-            setTab('report_teacher');
-          }}
-          icon={<ClipboardEdit className="w-4 h-4" />}
-          label="Input Rapor & TP"
-        />
-        <TabButton
-          active={tab === 'report_homeroom'}
-          onClick={() => {
-            setIsEditingExam(false);
-            setTab('report_homeroom');
-          }}
-          icon={<BookOpen className="w-4 h-4" />}
-          label="Wali Kelas & P5"
-        />
-        <TabButton
           active={tab === 'report_ledger'}
           onClick={() => {
             setIsEditingExam(false);
@@ -988,24 +966,6 @@ export default function TeacherDashboard({
           }}
           icon={<FileSpreadsheet className="w-4 h-4" />}
           label="Leger Rapor"
-        />
-        <TabButton
-          active={tab === 'teacher_report_v2'}
-          onClick={() => {
-            setIsEditingExam(false);
-            setTab('teacher_report_v2');
-          }}
-          icon={<ClipboardEdit className="w-4 h-4" />}
-          label="TP & Nilai Rapor"
-        />
-        <TabButton
-          active={tab === 'homeroom_p5_v2'}
-          onClick={() => {
-            setIsEditingExam(false);
-            setTab('homeroom_p5_v2');
-          }}
-          icon={<BookOpen className="w-4 h-4" />}
-          label="Wali Kelas & P5 (v2)"
         />
       </div>
 
@@ -1704,38 +1664,9 @@ export default function TeacherDashboard({
           showToast={showToast}
         />
       )}
-      {tab === 'report_teacher' && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-          <ReportTeacherModule
-            currentUser={currentUser}
-            users={users}
-            exams={exams}
-            showToast={showToast}
-          />
-        </div>
-      )}
-      {tab === 'report_homeroom' && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-          <ReportHomeroomModule
-            currentUser={currentUser}
-            users={users}
-            showToast={showToast}
-          />
-        </div>
-      )}
       {tab === 'report_ledger' && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <ReportLedgerPrintPanel users={users} showToast={showToast} />
-        </div>
-      )}
-      {tab === 'teacher_report_v2' && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-          <TeacherReportPage currentUser={currentUser} />
-        </div>
-      )}
-      {tab === 'homeroom_p5_v2' && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-          <HomeroomP5Page currentUser={currentUser} users={users} showToast={showToast} />
         </div>
       )}
 

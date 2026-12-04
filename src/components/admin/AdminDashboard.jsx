@@ -20,6 +20,7 @@ import {
   calculateExamScores,
 } from '../../utils/examHelpers';
 import ERaporDinasPanel from '../shared/ERaporDinasPanel';
+import ReportAdminModule from './ReportAdminModule';
 import ReportLedgerPrintPanel from '../shared/ReportLedgerPrintPanel';
 
 const KKM_STORAGE_PREFIX = 'cbt_admin_kkm_v1';
@@ -1396,7 +1397,7 @@ export default function AdminDashboard({
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-2 pb-1">
+      <div className="flex overflow-x-auto gap-2 pb-1">
         <TabButton
           active={tab === 'users'}
           onClick={() => setTab('users')}
@@ -1444,6 +1445,12 @@ export default function AdminDashboard({
           onClick={() => setTab('erapor')}
           icon={<FileSpreadsheet className="w-4 h-4" />}
           label="e-Rapor Dinas"
+        />
+        <TabButton
+          active={tab === 'report_admin'}
+          onClick={() => setTab('report_admin')}
+          icon={<BookOpen className="w-4 h-4" />}
+          label="Kelola Rapor"
         />
         <TabButton
           active={tab === 'report_ledger'}
@@ -2559,6 +2566,11 @@ export default function AdminDashboard({
         />
       )}
 
+      {tab === 'report_admin' && (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <ReportAdminModule />
+        </div>
+      )}
       {tab === 'report_ledger' && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <ReportLedgerPrintPanel users={users} showToast={showToast} />

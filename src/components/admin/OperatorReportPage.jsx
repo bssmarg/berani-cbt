@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { supabase } from '../../lib/supabaseClient'; // sesuaikan path client Anda
+import { supabase } from '../../lib/supabase';
 
 const INITIAL_SETTINGS = {
   id: null,
@@ -64,7 +64,6 @@ export default function OperatorReportPage() {
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState('');
 
-  // Master data
   const [teachers, setTeachers] = useState([]);
   const [settingsForm, setSettingsForm] = useState(INITIAL_SETTINGS);
   const [homerooms, setHomerooms] = useState([]);
@@ -87,7 +86,7 @@ export default function OperatorReportPage() {
     try {
       const [{ data: usersData }, { data: settingsData }, { data: roomsData }] =
         await Promise.all([
-          supabase.from('users').select('id, full_name, email, role').order('full_name'),
+          supabase.from('users').select('*').limit(200),
           supabase
             .from('report_settings')
             .select('*')
@@ -112,8 +111,8 @@ export default function OperatorReportPage() {
         });
         setHomeroomForm((prev) => ({
           ...prev,
-          academic_year: s.academic_year,
-          semester: s.semester,
+          academic_year: s.academic_year || '2026/2027',
+          semester: s.semester || 'ganjil',
         }));
       }
 
@@ -122,8 +121,14 @@ export default function OperatorReportPage() {
 
       const defaultRoomId = selectedHomeroomId || roomList[0]?.id || '';
       setSelectedHomeroomId(defaultRoomId);
-      setStudentForm((prev) => ({ ...prev, homeroom_id: prev.homeroom_id || defaultRoomId }));
-      setSubjectForm((prev) => ({ ...prev, homeroom_id: prev.homeroom_id || defaultRoomId }));
+      setStudentForm((prev) => ({
+        ...prev,
+        homeroom_id: prev.homeroom_id || defaultRoomId,
+      }));
+      setSubjectForm((prev) => ({
+        ...prev,
+        homeroom_id: prev.homeroom_id || defaultRoomId,
+      }));
     } catch (err) {
       showNotice(`Gagal memuat data awal: ${err.message}`);
     } finally {
@@ -164,7 +169,6 @@ export default function OperatorReportPage() {
     setSubjectForm((prev) => ({ ...prev, homeroom_id: selectedHomeroomId || '' }));
   }, [selectedHomeroomId]);
 
-  // 1. Simpan Pengaturan Sekolah & Periode
   const handleSaveSettings = async (e) => {
     e.preventDefault();
     setLoading(true);
@@ -202,7 +206,6 @@ export default function OperatorReportPage() {
     }
   };
 
-  // 2. Simpan / Edit Rombel
   const handleSaveHomeroom = async (e) => {
     e.preventDefault();
     if (!homeroomForm.name.trim()) return;
@@ -242,7 +245,6 @@ export default function OperatorReportPage() {
     }
   };
 
-  // 3. Simpan / Edit Profil Siswa
   const handleSaveStudent = async (e) => {
     e.preventDefault();
     if (!studentForm.full_name.trim() || !studentForm.homeroom_id) return;
@@ -279,7 +281,6 @@ export default function OperatorReportPage() {
     }
   };
 
-  // 4. Simpan / Edit Mata Pelajaran
   const handleSaveSubject = async (e) => {
     e.preventDefault();
     if (!subjectForm.name.trim() || !subjectForm.homeroom_id) return;
@@ -332,8 +333,13 @@ export default function OperatorReportPage() {
     }
   };
 
-  const teacherNameById = (id) =>
-    teachers.find((t) => t.id === id)?.full_name || '-';
+  const teacherLabel = (user) =>
+    user?.full_name || user?.name || user?.nama_lengkap || user?.email || '-';
+
+  const teacherNameById = (id) => {
+    const found = teachers.find((t) => String(t.id) === String(id));
+    return found ? teacherLabel(found) : '-';
+  };
 
   return (
     <div className="p-6 max-w-6xl mx-auto space-y-6">
@@ -351,7 +357,6 @@ export default function OperatorReportPage() {
         )}
       </div>
 
-      {/* Navigasi Tab */}
       <div className="flex flex-wrap gap-2">
         {[
           { key: 'settings', label: '1. Sekolah & Periode' },
@@ -374,7 +379,6 @@ export default function OperatorReportPage() {
         ))}
       </div>
 
-      {/* TAB 1: PENGATURAN SEKOLAH & PERIODE */}
       {activeTab === 'settings' && (
         <form onSubmit={handleSaveSettings} className="bg-white border rounded p-5 space-y-4">
           <h2 className="text-lg font-semibold">Identitas Satuan Pendidikan & Periode Rapor</h2>
@@ -472,7 +476,6 @@ export default function OperatorReportPage() {
         </form>
       )}
 
-      {/* TAB 2: ROMBEL */}
       {activeTab === 'homerooms' && (
         <div className="space-y-5">
           <form onSubmit={handleSaveHomeroom} className="bg-white border rounded p-5 space-y-4">
@@ -521,7 +524,7 @@ export default function OperatorReportPage() {
                   <option value="">-- Pilih Wali Kelas --</option>
                   {teachers.map((t) => (
                     <option key={t.id} value={t.id}>
-                      {t.full_name || t.email}
+                      {teacherLabel(t)}
                     </option>
                   ))}
                 </select>
@@ -617,7 +620,6 @@ export default function OperatorReportPage() {
         </div>
       )}
 
-      {/* TAB 3: DATA SISWA */}
       {activeTab === 'students' && (
         <div className="space-y-5">
           <div className="bg-white border rounded p-4 flex flex-wrap items-center gap-3">
@@ -789,7 +791,6 @@ export default function OperatorReportPage() {
         </div>
       )}
 
-      {/* TAB 4: MATA PELAJARAN */}
       {activeTab === 'subjects' && (
         <div className="space-y-5">
           <div className="bg-white border rounded p-4 flex flex-wrap items-center gap-3">
@@ -832,7 +833,7 @@ export default function OperatorReportPage() {
                   <option value="">-- Pilih Guru Mapel --</option>
                   {teachers.map((t) => (
                     <option key={t.id} value={t.id}>
-                      {t.full_name || t.email}
+                      {teacherLabel(t)}
                     </option>
                   ))}
                 </select>

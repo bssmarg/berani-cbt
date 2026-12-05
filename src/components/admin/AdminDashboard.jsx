@@ -1399,6 +1399,24 @@ export default function AdminDashboard({
 
       <div className="flex overflow-x-auto gap-2 pb-1">
         <TabButton
+          active={tab === 'report_admin'}
+          onClick={() => setTab('report_admin')}
+          icon={<BookOpen className="w-4 h-4" />}
+          label="Kelola Rapor"
+        />
+        <TabButton
+          active={tab === 'erapor'}
+          onClick={() => setTab('erapor')}
+          icon={<FileSpreadsheet className="w-4 h-4" />}
+          label="e-Rapor Dinas"
+        />
+        <TabButton
+          active={tab === 'report_ledger'}
+          onClick={() => setTab('report_ledger')}
+          icon={<FileSpreadsheet className="w-4 h-4" />}
+          label="Leger Rapor"
+        />
+        <TabButton
           active={tab === 'users'}
           onClick={() => setTab('users')}
           icon={<Users className="w-4 h-4" />}
@@ -1439,24 +1457,6 @@ export default function AdminDashboard({
           onClick={() => setTab('login_history')}
           icon={<History className="w-4 h-4" />}
           label={tabCounts.login_history === null ? 'Riwayat Login' : `Riwayat Login (${tabCounts.login_history})`}
-        />
-        <TabButton
-          active={tab === 'erapor'}
-          onClick={() => setTab('erapor')}
-          icon={<FileSpreadsheet className="w-4 h-4" />}
-          label="e-Rapor Dinas"
-        />
-        <TabButton
-          active={tab === 'report_admin'}
-          onClick={() => setTab('report_admin')}
-          icon={<BookOpen className="w-4 h-4" />}
-          label="Kelola Rapor"
-        />
-        <TabButton
-          active={tab === 'report_ledger'}
-          onClick={() => setTab('report_ledger')}
-          icon={<FileSpreadsheet className="w-4 h-4" />}
-          label="Leger Rapor"
         />
       </div>
 

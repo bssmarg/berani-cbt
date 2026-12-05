@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ClipboardCheck,
   Award,
@@ -7,7 +7,10 @@ import {
   Plus,
   Trash2,
   RefreshCw,
+  FileSpreadsheet,
+  Upload,
 } from 'lucide-react';
+import * as XLSX from 'xlsx';
 import { supabase } from '../../lib/supabase';
 
 const PREDICATE_OPTIONS = [
@@ -25,10 +28,19 @@ const PROMOTION_OPTIONS = [
   'Belum Ditetapkan',
 ];
 
+function parseDayCount(val, fallback = 0) {
+  if (val === '' || val === null || val === undefined) return fallback;
+  const n = Number(String(val).trim());
+  return Number.isFinite(n) && n >= 0 ? Math.round(n) : fallback;
+}
+
 export default function ReportHomeroomModule({ currentUser, users = [], showToast }) {
   const [subTab, setSubTab] = useState('homeroom'); // 'homeroom' | 'cocurricular'
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  const homeroomFileInputRef = useRef(null);
+  const cocoFileInputRef = useRef(null);
 
   const [period, setPeriod] = useState({
     academic_year: '2026/2027',
@@ -249,6 +261,139 @@ export default function ReportHomeroomModule({ currentUser, users = [], showToas
     notify('Catatan wali kelas berhasil disusun otomatis.');
   };
 
+  // Download template Excel Absensi, Ekskul & Catatan Wali Kelas
+  const handleDownloadHomeroomTemplate = () => {
+    if (!selectedClass || homeroomRows.length === 0) {
+      notify('Pilih kelas binaan dengan data siswa terlebih dahulu.', 'error');
+      return;
+    }
+
+    const rows = homeroomRows.map((r, idx) => {
+      const ekskulSummary = (r.extracurriculars || [])
+        .filter((e) => e.name?.trim())
+        .map((e) => `${e.name.trim()}:${(e.predicate || 'Baik').trim()}`)
+        .join('; ');
+
+      return {
+        No: idx + 1,
+        NIS_NISN: r.username || '',
+        Nama_Siswa: r.studentName || '',
+        Sakit: r.sickDays ?? 0,
+        Izin: r.permitDays ?? 0,
+        Alpa: r.alphaDays ?? 0,
+        Ekstrakurikuler: ekskulSummary,
+        Catatan_Wali_Kelas: r.homeroomNote || '',
+        Status_Kenaikan: r.promotionStatus || 'Belum Ditetapkan',
+      };
+    });
+
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Template_Wali_Kelas');
+    XLSX.writeFile(wb, `Template_Absensi_WaliKelas_${selectedClass}.xlsx`);
+    notify('Template Excel Absensi & Catatan Wali Kelas berhasil diunduh.');
+  };
+
+  // Import Excel Absensi, Ekskul & Catatan Wali Kelas
+  const handleImportHomeroomExcel = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    try {
+      const buffer = await file.arrayBuffer();
+      const wb = XLSX.read(buffer, { type: 'array' });
+      const firstSheet = wb.Sheets[wb.SheetNames[0]];
+      const rawRows = XLSX.utils.sheet_to_json(firstSheet, { defval: '' });
+
+      if (!rawRows.length) {
+        notify('File Excel kosong.', 'error');
+        return;
+      }
+
+      const byUsername = new Map();
+      const byName = new Map();
+      homeroomRows.forEach((r) => {
+        if (r.username) byUsername.set(String(r.username).trim().toLowerCase(), r.studentId);
+        if (r.studentName) byName.set(String(r.studentName).trim().toLowerCase(), r.studentId);
+      });
+
+      const patchMap = new Map();
+      rawRows.forEach((item) => {
+        const nisnVal = String(
+          item.NIS_NISN ?? item.nis_nisn ?? item.NISN ?? item.Username ?? ''
+        )
+          .trim()
+          .toLowerCase();
+        const nameVal = String(item.Nama_Siswa ?? item.nama_siswa ?? item.Nama ?? '')
+          .trim()
+          .toLowerCase();
+
+        const matchedId = (nisnVal && byUsername.get(nisnVal)) || (nameVal && byName.get(nameVal));
+        if (!matchedId) return;
+
+        const rawEx = String(item.Ekstrakurikuler ?? item.ekstrakurikuler ?? '').trim();
+        let parsedEx = null;
+        if (rawEx) {
+          parsedEx = rawEx
+            .split(';')
+            .map((part) => part.trim())
+            .filter(Boolean)
+            .map((part) => {
+              const [exName, exPred] = part.split(':').map((s) => (s || '').trim());
+              return {
+                name: exName || '',
+                predicate: exPred || 'Baik',
+                note: '',
+              };
+            })
+            .filter((x) => x.name);
+        }
+
+        patchMap.set(matchedId, {
+          sickDays: parseDayCount(item.Sakit ?? item.sakit, null),
+          permitDays: parseDayCount(item.Izin ?? item.izin, null),
+          alphaDays: parseDayCount(item.Alpa ?? item.alfa ?? item.Alpha, null),
+          extracurriculars: parsedEx,
+          homeroomNote: String(
+            item.Catatan_Wali_Kelas ?? item.catatan_wali_kelas ?? item.Catatan ?? ''
+          ).trim(),
+          promotionStatus: String(
+            item.Status_Kenaikan ?? item.status_kenaikan ?? item.Kenaikan ?? ''
+          ).trim(),
+        });
+      });
+
+      if (patchMap.size === 0) {
+        notify('Tidak ada baris Excel yang cocok dengan siswa kelas ini.', 'error');
+        return;
+      }
+
+      setHomeroomRows((prev) =>
+        prev.map((row) => {
+          const p = patchMap.get(row.studentId);
+          if (!p) return row;
+          return {
+            ...row,
+            sickDays: p.sickDays !== null ? p.sickDays : row.sickDays,
+            permitDays: p.permitDays !== null ? p.permitDays : row.permitDays,
+            alphaDays: p.alphaDays !== null ? p.alphaDays : row.alphaDays,
+            extracurriculars:
+              p.extracurriculars !== null ? p.extracurriculars : row.extracurriculars,
+            homeroomNote: p.homeroomNote || row.homeroomNote,
+            promotionStatus: p.promotionStatus || row.promotionStatus,
+          };
+        })
+      );
+
+      notify(
+        `Berhasil mengimpor data ${patchMap.size} siswa. Klik "Simpan Data Wali Kelas" untuk menyimpan ke database.`
+      );
+    } catch (err) {
+      notify(`Gagal mengimpor Excel wali kelas: ${err.message}`, 'error');
+    }
+  };
+
   // Simpan seluruh catatan wali kelas dalam 1 batch upsert
   const handleSaveHomeroomBatch = async () => {
     if (!period.allow_homeroom_input) {
@@ -287,6 +432,125 @@ export default function ReportHomeroomModule({ currentUser, users = [], showToas
       notify(`Data wali kelas untuk ${payload.length} siswa berhasil disimpan.`);
     } catch (err) {
       notify(`Gagal menyimpan data wali kelas: ${err.message}`, 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Download template Excel Kokurikuler / P5
+  const handleDownloadCocoTemplate = () => {
+    if (!selectedClass || studentsInClass.length === 0) {
+      notify('Pilih kelas binaan terlebih dahulu.', 'error');
+      return;
+    }
+
+    const defaultType = period.cocurricular_mode === 'p5' ? 'p5' : 'kokurikuler';
+    const rows = studentsInClass.map((s, idx) => {
+      const existing = cocurricularRows.find((c) => String(c.student_id) === String(s.id));
+      return {
+        No: idx + 1,
+        NIS_NISN: s.username || '',
+        Nama_Siswa: s.name || '',
+        Jenis: existing?.record_type || defaultType,
+        Tema: existing?.project_theme || '',
+        Judul_Projek: existing?.project_title || '',
+        Predikat: existing?.predicate_code || 'SB',
+        Catatan: existing?.process_note || '',
+      };
+    });
+
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Template_Kokurikuler_P5');
+    XLSX.writeFile(wb, `Template_Kokurikuler_P5_${selectedClass}.xlsx`);
+    notify('Template Excel Kokurikuler / P5 berhasil diunduh.');
+  };
+
+  // Import Excel Kokurikuler / P5 & simpan ke report_p5_records
+  const handleImportCocoExcel = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !selectedClass) return;
+
+    setSaving(true);
+    try {
+      const buffer = await file.arrayBuffer();
+      const wb = XLSX.read(buffer, { type: 'array' });
+      const firstSheet = wb.Sheets[wb.SheetNames[0]];
+      const rawRows = XLSX.utils.sheet_to_json(firstSheet, { defval: '' });
+
+      const byUsername = new Map();
+      const byName = new Map();
+      studentsInClass.forEach((s) => {
+        if (s.username) byUsername.set(String(s.username).trim().toLowerCase(), String(s.id));
+        if (s.name) byName.set(String(s.name).trim().toLowerCase(), String(s.id));
+      });
+
+      const defaultType = period.cocurricular_mode === 'p5' ? 'p5' : 'kokurikuler';
+      const recordsToUpsert = [];
+
+      rawRows.forEach((item) => {
+        const nisnVal = String(item.NIS_NISN ?? item.nis_nisn ?? item.NISN ?? '')
+          .trim()
+          .toLowerCase();
+        const nameVal = String(item.Nama_Siswa ?? item.nama_siswa ?? item.Nama ?? '')
+          .trim()
+          .toLowerCase();
+
+        const studentId = (nisnVal && byUsername.get(nisnVal)) || (nameVal && byName.get(nameVal));
+        const title = String(
+          item.Judul_Projek ?? item.judul_projek ?? item.Judul ?? item.Kegiatan ?? ''
+        ).trim();
+        if (!studentId || !title) return;
+
+        const rawType = String(item.Jenis ?? item.jenis ?? defaultType)
+          .trim()
+          .toLowerCase();
+        const recordType = rawType === 'p5' ? 'p5' : 'kokurikuler';
+
+        const existing = cocurricularRows.find(
+          (c) => String(c.student_id) === studentId && (c.record_type || 'p5') === recordType
+        );
+
+        const rawPred = String(item.Predikat ?? item.predikat ?? 'SB')
+          .trim()
+          .toUpperCase();
+        const validPred = ['SB', 'BSH', 'B', 'MB'].includes(rawPred) ? rawPred : 'SB';
+
+        const rec = {
+          academic_year: period.academic_year,
+          semester: period.semester,
+          class_name: selectedClass,
+          student_id: studentId,
+          record_type: recordType,
+          project_theme:
+            String(item.Tema ?? item.tema ?? item.Dimensi ?? '').trim() || null,
+          project_title: title,
+          predicate_code: validPred,
+          process_note:
+            String(item.Catatan ?? item.catatan ?? item.Catatan_Proses ?? '').trim() || null,
+        };
+        if (existing?.id) rec.id = existing.id;
+        recordsToUpsert.push(rec);
+      });
+
+      if (recordsToUpsert.length === 0) {
+        notify(
+          'Tidak ada baris valid untuk diimpor (pastikan Nama_Siswa/NIS_NISN dan Judul_Projek terisi).',
+          'error'
+        );
+        return;
+      }
+
+      const { error } = await supabase
+        .from('report_p5_records')
+        .upsert(recordsToUpsert, { onConflict: 'id' });
+      if (error) throw error;
+
+      await loadClassHomeroomData();
+      notify(`Berhasil mengimpor ${recordsToUpsert.length} catatan Kokurikuler / P5.`);
+    } catch (err) {
+      notify(`Gagal mengimpor Excel Kokurikuler / P5: ${err.message}`, 'error');
     } finally {
       setSaving(false);
     }
@@ -367,10 +631,25 @@ export default function ReportHomeroomModule({ currentUser, users = [], showToas
 
   return (
     <div className="space-y-4 p-4">
+      <input
+        ref={homeroomFileInputRef}
+        type="file"
+        accept=".xlsx,.xls,.csv"
+        className="hidden"
+        onChange={handleImportHomeroomExcel}
+      />
+      <input
+        ref={cocoFileInputRef}
+        type="file"
+        accept=".xlsx,.xls,.csv"
+        className="hidden"
+        onChange={handleImportCocoExcel}
+      />
+
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-base font-bold text-slate-800">
-            e-Rapor Wali Kelas, Ekskul & Kokurikuler / P5
+            e-Rapor Wali Kelas, Ekskul &amp; Kokurikuler / P5
           </h2>
           <p className="text-xs text-slate-500">
             Periode aktif: <b>{period.academic_year}</b> ({period.semester}) • Mode:{' '}
@@ -393,7 +672,7 @@ export default function ReportHomeroomModule({ currentUser, users = [], showToas
             }`}
           >
             <ClipboardCheck className="h-3.5 w-3.5" />
-            Absensi, Ekskul & Catatan
+            Absensi, Ekskul &amp; Catatan
           </button>
           <button
             type="button"
@@ -452,6 +731,24 @@ export default function ReportHomeroomModule({ currentUser, users = [], showToas
               Siswa Kelas <b>{selectedClass}</b>: <b>{homeroomRows.length}</b>
             </div>
             <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={handleDownloadHomeroomTemplate}
+                disabled={homeroomRows.length === 0}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
+                Template Absensi
+              </button>
+              <button
+                type="button"
+                onClick={() => homeroomFileInputRef.current?.click()}
+                disabled={homeroomRows.length === 0}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                Import Excel Absensi
+              </button>
               <button
                 type="button"
                 onClick={generateHomeroomNotes}
@@ -589,6 +886,32 @@ export default function ReportHomeroomModule({ currentUser, users = [], showToas
         </div>
       ) : (
         <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-slate-50/60 px-4 py-2.5">
+            <span className="text-xs text-slate-600">
+              Input catatan Kokurikuler / P5 satu per satu atau impor massal lewat Excel.
+            </span>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={handleDownloadCocoTemplate}
+                disabled={studentsInClass.length === 0}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
+                Template Kokurikuler / P5
+              </button>
+              <button
+                type="button"
+                onClick={() => cocoFileInputRef.current?.click()}
+                disabled={saving || studentsInClass.length === 0}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                Import Excel Kokurikuler / P5
+              </button>
+            </div>
+          </div>
+
           <form
             onSubmit={handleSaveCocurricular}
             className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 p-4 md:grid-cols-6"
@@ -663,7 +986,7 @@ export default function ReportHomeroomModule({ currentUser, users = [], showToas
                 <tr>
                   <th className="p-2.5">Siswa</th>
                   <th className="p-2.5">Jenis</th>
-                  <th className="p-2.5">Tema & Judul Kegiatan</th>
+                  <th className="p-2.5">Tema &amp; Judul Kegiatan</th>
                   <th className="p-2.5">Predikat</th>
                   <th className="p-2.5">Catatan</th>
                   <th className="p-2.5 text-right">Aksi</th>

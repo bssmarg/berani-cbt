@@ -885,6 +885,42 @@ export default function TeacherDashboard({
       {/* NAVIGASI TAB GURU (Angka badge hanya muncul setelah filter/data dipilih) */}
       <div className="flex overflow-x-auto gap-2 pb-1">
         <TabButton
+          active={tab === 'report_homeroom'}
+          onClick={() => {
+            setIsEditingExam(false);
+            setTab('report_homeroom');
+          }}
+          icon={<BookOpen className="w-4 h-4" />}
+          label="Wali Kelas & P5"
+        />
+        <TabButton
+          active={tab === 'report_teacher'}
+          onClick={() => {
+            setIsEditingExam(false);
+            setTab('report_teacher');
+          }}
+          icon={<ClipboardEdit className="w-4 h-4" />}
+          label="Input Rapor & TP"
+        />
+        <TabButton
+          active={tab === 'erapor'}
+          onClick={() => {
+            setIsEditingExam(false);
+            setTab('erapor');
+          }}
+          icon={<FileSpreadsheet className="w-4 h-4" />}
+          label="e-Rapor Dinas"
+        />
+        <TabButton
+          active={tab === 'report_ledger'}
+          onClick={() => {
+            setIsEditingExam(false);
+            setTab('report_ledger');
+          }}
+          icon={<FileSpreadsheet className="w-4 h-4" />}
+          label="Leger Rapor"
+        />
+        <TabButton
           active={tab === 'exams'}
           onClick={() => setTab('exams')}
           icon={<BookOpen className="w-4 h-4" />}
@@ -950,42 +986,6 @@ export default function TeacherDashboard({
           }}
           icon={<FileText className="w-4 h-4" />}
           label="Berita Acara & Absensi"
-        />
-        <TabButton
-          active={tab === 'erapor'}
-          onClick={() => {
-            setIsEditingExam(false);
-            setTab('erapor');
-          }}
-          icon={<FileSpreadsheet className="w-4 h-4" />}
-          label="e-Rapor Dinas"
-        />
-        <TabButton
-          active={tab === 'report_teacher'}
-          onClick={() => {
-            setIsEditingExam(false);
-            setTab('report_teacher');
-          }}
-          icon={<ClipboardEdit className="w-4 h-4" />}
-          label="Input Rapor & TP"
-        />
-        <TabButton
-          active={tab === 'report_homeroom'}
-          onClick={() => {
-            setIsEditingExam(false);
-            setTab('report_homeroom');
-          }}
-          icon={<BookOpen className="w-4 h-4" />}
-          label="Wali Kelas & P5"
-        />
-        <TabButton
-          active={tab === 'report_ledger'}
-          onClick={() => {
-            setIsEditingExam(false);
-            setTab('report_ledger');
-          }}
-          icon={<FileSpreadsheet className="w-4 h-4" />}
-          label="Leger Rapor"
         />
       </div>
 

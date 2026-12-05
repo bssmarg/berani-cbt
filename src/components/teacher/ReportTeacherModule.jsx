@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ListChecks,
   ClipboardEdit,
@@ -8,7 +8,10 @@ import {
   Trash2,
   RefreshCw,
   DownloadCloud,
+  FileSpreadsheet,
+  Upload,
 } from 'lucide-react';
+import * as XLSX from 'xlsx';
 import { supabase } from '../../lib/supabase';
 
 const DEFAULT_SLM_KEYS = ['SLM-1', 'SLM-2', 'SLM-3'];
@@ -65,10 +68,19 @@ function buildDescriptionFromScores(tpsList = [], tpScoresMap = {}, subjectName 
   };
 }
 
+function parseOptionalNumber(val) {
+  if (val === '' || val === null || val === undefined) return '';
+  const n = Number(String(val).replace(',', '.').trim());
+  return Number.isFinite(n) ? n : '';
+}
+
 export default function ReportTeacherModule({ currentUser, users = [], exams = [], showToast }) {
   const [subTab, setSubTab] = useState('grades'); // 'grades' | 'tps'
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  const gradeFileInputRef = useRef(null);
+  const tpFileInputRef = useRef(null);
 
   // Periode & bobot dari report_settings
   const [period, setPeriod] = useState({
@@ -364,6 +376,234 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
     notify('Deskripsi capaian kompetensi berhasil disusun otomatis dari nilai TP.');
   };
 
+  // Download template Excel Nilai Rapor sesuai siswa & TP aktif
+  const handleDownloadGradeTemplate = () => {
+    if (!selectedClass || !activeSubject || gradeRows.length === 0) {
+      notify('Pilih kelas & mata pelajaran dengan data siswa terlebih dahulu.', 'error');
+      return;
+    }
+
+    const exportRows = gradeRows.map((row, idx) => {
+      const base = {
+        No: idx + 1,
+        NIS_NISN: row.username || '',
+        Nama_Siswa: row.studentName || '',
+        'SLM-1': row.slmScores?.['SLM-1'] ?? '',
+        'SLM-2': row.slmScores?.['SLM-2'] ?? '',
+        'SLM-3': row.slmScores?.['SLM-3'] ?? '',
+        STS: row.stsScore ?? '',
+        SAS: row.sasScore ?? '',
+      };
+      tps.forEach((tp) => {
+        base[tp.tp_code] = row.tpScores?.[tp.id] ?? '';
+      });
+      base.Deskripsi_Capaian = row.competencyDesc || '';
+      return base;
+    });
+
+    const ws = XLSX.utils.json_to_sheet(exportRows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Template_Nilai_Rapor');
+    const safeSubj = String(activeSubject.report_label || activeSubject.name || 'Mapel').replace(
+      /[^a-zA-Z0-9_-]+/g,
+      '_'
+    );
+    XLSX.writeFile(wb, `Template_Nilai_${safeSubj}_${selectedClass}.xlsx`);
+    notify('Template Excel nilai rapor berhasil diunduh.');
+  };
+
+  // Import Excel Nilai Rapor
+  const handleImportGradeExcel = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    try {
+      const buffer = await file.arrayBuffer();
+      const wb = XLSX.read(buffer, { type: 'array' });
+      const firstSheet = wb.Sheets[wb.SheetNames[0]];
+      const rawRows = XLSX.utils.sheet_to_json(firstSheet, { defval: '' });
+
+      if (!rawRows.length) {
+        notify('File Excel kosong atau tidak memiliki baris data.', 'error');
+        return;
+      }
+
+      const byUsername = new Map();
+      const byName = new Map();
+      gradeRows.forEach((r) => {
+        if (r.username) byUsername.set(String(r.username).trim().toLowerCase(), r.studentId);
+        if (r.studentName) byName.set(String(r.studentName).trim().toLowerCase(), r.studentId);
+      });
+
+      const updatesByStudent = new Map();
+      rawRows.forEach((item) => {
+        const nisnVal = String(
+          item.NIS_NISN ?? item.nis_nisn ?? item.NISN ?? item.Username ?? item.username ?? ''
+        )
+          .trim()
+          .toLowerCase();
+        const nameVal = String(
+          item.Nama_Siswa ?? item.nama_siswa ?? item.Nama ?? item.name ?? ''
+        )
+          .trim()
+          .toLowerCase();
+
+        const matchedId = (nisnVal && byUsername.get(nisnVal)) || (nameVal && byName.get(nameVal));
+        if (!matchedId) return;
+
+        const slmPatch = {
+          'SLM-1': parseOptionalNumber(item['SLM-1'] ?? item.slm1),
+          'SLM-2': parseOptionalNumber(item['SLM-2'] ?? item.slm2),
+          'SLM-3': parseOptionalNumber(item['SLM-3'] ?? item.slm3),
+        };
+        const stsPatch = parseOptionalNumber(item.STS ?? item.sts);
+        const sasPatch = parseOptionalNumber(item.SAS ?? item.sas);
+
+        const tpPatch = {};
+        tps.forEach((tp) => {
+          const codeKey = tp.tp_code;
+          const altKey = String(codeKey || '').replace('-', '');
+          if (item[codeKey] !== undefined && item[codeKey] !== '') {
+            tpPatch[tp.id] = parseOptionalNumber(item[codeKey]);
+          } else if (altKey && item[altKey] !== undefined && item[altKey] !== '') {
+            tpPatch[tp.id] = parseOptionalNumber(item[altKey]);
+          }
+        });
+
+        const descVal = String(
+          item.Deskripsi_Capaian ?? item.deskripsi_capaian ?? item.Deskripsi ?? ''
+        ).trim();
+
+        updatesByStudent.set(matchedId, {
+          slmPatch,
+          stsPatch,
+          sasPatch,
+          tpPatch,
+          descVal,
+        });
+      });
+
+      if (updatesByStudent.size === 0) {
+        notify('Tidak ada baris di Excel yang cocok dengan siswa pada kelas terpilih.', 'error');
+        return;
+      }
+
+      setGradeRows((prev) =>
+        prev.map((row) => {
+          const patch = updatesByStudent.get(row.studentId);
+          if (!patch) return row;
+
+          const nextSlm = {
+            'SLM-1': patch.slmPatch['SLM-1'] !== '' ? patch.slmPatch['SLM-1'] : row.slmScores['SLM-1'],
+            'SLM-2': patch.slmPatch['SLM-2'] !== '' ? patch.slmPatch['SLM-2'] : row.slmScores['SLM-2'],
+            'SLM-3': patch.slmPatch['SLM-3'] !== '' ? patch.slmPatch['SLM-3'] : row.slmScores['SLM-3'],
+          };
+
+          return recalcRowScores({
+            ...row,
+            slmScores: nextSlm,
+            stsScore: patch.stsPatch !== '' ? patch.stsPatch : row.stsScore,
+            sasScore: patch.sasPatch !== '' ? patch.sasPatch : row.sasScore,
+            tpScores: { ...row.tpScores, ...patch.tpPatch },
+            competencyDesc: patch.descVal || row.competencyDesc,
+          });
+        })
+      );
+
+      notify(
+        `Berhasil mengimpor nilai untuk ${updatesByStudent.size} siswa. Klik "Simpan Nilai Rapor" untuk menyimpan ke database.`
+      );
+    } catch (err) {
+      notify(`Gagal membaca file Excel nilai: ${err.message}`, 'error');
+    }
+  };
+
+  // Download template Excel Bank TP
+  const handleDownloadTpTemplate = () => {
+    if (!selectedClass || !activeSubject) {
+      notify('Pilih kelas dan mata pelajaran terlebih dahulu.', 'error');
+      return;
+    }
+
+    const sampleRows =
+      tps.length > 0
+        ? tps.map((t, i) => ({
+            Urutan: t.sort_order ?? i + 1,
+            Kode_TP: t.tp_code,
+            Deskripsi_TP: t.tp_description,
+          }))
+        : [
+            {
+              Urutan: 1,
+              Kode_TP: 'TP-1',
+              Deskripsi_TP: 'Memahami konsep dasar dan prinsip utama pada materi pembelajaran',
+            },
+            {
+              Urutan: 2,
+              Kode_TP: 'TP-2',
+              Deskripsi_TP: 'Menganalisis dan menyelesaikan permasalahan kontekstual secara tepat',
+            },
+          ];
+
+    const ws = XLSX.utils.json_to_sheet(sampleRows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Template_TP');
+    XLSX.writeFile(wb, `Template_TP_${selectedClass}.xlsx`);
+    notify('Template Excel Bank TP berhasil diunduh.');
+  };
+
+  // Import Excel Bank TP & simpan ke report_tps
+  const handleImportTpExcel = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !selectedClass || !selectedSubjectId) return;
+
+    setSaving(true);
+    try {
+      const buffer = await file.arrayBuffer();
+      const wb = XLSX.read(buffer, { type: 'array' });
+      const firstSheet = wb.Sheets[wb.SheetNames[0]];
+      const rawRows = XLSX.utils.sheet_to_json(firstSheet, { defval: '' });
+
+      const prepared = rawRows
+        .map((r, idx) => {
+          const code = String(r.Kode_TP ?? r.kode_tp ?? r.Kode ?? `TP-${idx + 1}`).trim();
+          const desc = String(
+            r.Deskripsi_TP ?? r.deskripsi_tp ?? r.Deskripsi ?? r.TP ?? ''
+          ).trim();
+          const orderNum = Number(r.Urutan ?? r.urutan ?? idx + 1) || idx + 1;
+          if (!desc) return null;
+          return {
+            academic_year: period.academic_year,
+            semester: period.semester,
+            class_name: selectedClass,
+            subject_id: selectedSubjectId,
+            tp_code: code || `TP-${idx + 1}`,
+            description: desc,
+            tp_description: desc,
+            sort_order: orderNum,
+          };
+        })
+        .filter(Boolean);
+
+      if (prepared.length === 0) {
+        notify('Tidak ada baris TP valid di file Excel (pastikan kolom Deskripsi_TP terisi).', 'error');
+        return;
+      }
+
+      const { error } = await supabase.from('report_tps').insert(prepared);
+      if (error) throw error;
+
+      await loadClassSubjectData();
+      notify(`Berhasil mengimpor ${prepared.length} Tujuan Pembelajaran (TP).`);
+    } catch (err) {
+      notify(`Gagal mengimpor Excel TP: ${err.message}`, 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   // Opsional: tarik nilai ujian terakhir dari submissions untuk mapel & kelas ini
   const handlePullExamScores = async () => {
     if (!activeSubject || !selectedClass || studentsInClass.length === 0) {
@@ -559,10 +799,25 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
 
   return (
     <div className="space-y-4 p-4">
+      <input
+        ref={gradeFileInputRef}
+        type="file"
+        accept=".xlsx,.xls,.csv"
+        className="hidden"
+        onChange={handleImportGradeExcel}
+      />
+      <input
+        ref={tpFileInputRef}
+        type="file"
+        accept=".xlsx,.xls,.csv"
+        className="hidden"
+        onChange={handleImportTpExcel}
+      />
+
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-base font-bold text-slate-800">
-            e-Rapor Guru Mapel — TP, Nilai & Deskripsi Capaian
+            e-Rapor Guru Mapel — TP, Nilai &amp; Deskripsi Capaian
           </h2>
           <p className="text-xs text-slate-500">
             Periode aktif: <b>{period.academic_year}</b> ({period.semester}) • Bobot SLM{' '}
@@ -582,7 +837,7 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
             }`}
           >
             <ClipboardEdit className="h-3.5 w-3.5" />
-            Input Nilai & Deskripsi
+            Input Nilai &amp; Deskripsi
           </button>
           <button
             type="button"
@@ -637,7 +892,7 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
           </select>
         </div>
 
-        <div className="flex items-end gap-2">
+        <div className="flex flex-wrap items-end gap-2">
           <button
             type="button"
             onClick={loadClassSubjectData}
@@ -668,6 +923,31 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
         </div>
       ) : subTab === 'tps' ? (
         <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-slate-50/60 px-4 py-2.5">
+            <span className="text-xs text-slate-600">
+              Kelola Tujuan Pembelajaran (TP) manual atau impor massal lewat Excel.
+            </span>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={handleDownloadTpTemplate}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
+                Template TP
+              </button>
+              <button
+                type="button"
+                onClick={() => tpFileInputRef.current?.click()}
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                Import Excel TP
+              </button>
+            </div>
+          </div>
+
           <form onSubmit={handleSaveTp} className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 p-4 md:grid-cols-6">
             <input
               className="rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
@@ -743,7 +1023,7 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
                 {tps.length === 0 && (
                   <tr>
                     <td colSpan={4} className="p-6 text-center text-slate-400">
-                      Belum ada TP untuk kelas & mata pelajaran ini.
+                      Belum ada TP untuk kelas &amp; mata pelajaran ini.
                     </td>
                   </tr>
                 )}
@@ -759,6 +1039,24 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
               <b>{tps.length}</b>
             </div>
             <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={handleDownloadGradeTemplate}
+                disabled={gradeRows.length === 0}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
+                Template Nilai
+              </button>
+              <button
+                type="button"
+                onClick={() => gradeFileInputRef.current?.click()}
+                disabled={gradeRows.length === 0}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                Import Excel Nilai
+              </button>
               <button
                 type="button"
                 onClick={handleGenerateDescriptions}

@@ -61,20 +61,6 @@ function inferSubjectGroup(subjectName) {
   return 'umum';
 }
 
-export const ROLE_MENU_TABS = {
-  guru: [
-    { id: 'wali_kelas', label: 'Tab Wali Kelas' },
-    { id: 'input_rapor', label: 'Tab Input Rapor' },
-    { id: 'cetak_rapor', label: 'Cetak Rapor' },
-    { id: 'leger_rapor', label: 'Leger Rapor' },
-  ],
-  admin: [
-    { id: 'kelola_rapor', label: 'Kelola Rapor' },
-    { id: 'cetak_rapor', label: 'Cetak Rapor' },
-    { id: 'leger_rapor', label: 'Leger Rapor' },
-  ],
-};
-
 function getPredicateShort(score, kktp = 75) {
   const n = Number(score);
   if (!Number.isFinite(n)) return '-';
@@ -116,36 +102,16 @@ export default function ERaporDinasPanel({
   exams = [],
   submissions = [],
   showToast = () => {},
-  roleMode = 'wali_kelas',
-  activeMenuTab,
-  onSelectMenuTab,
+  initialView = 'cetak_rapor',
 }) {
-  const rawRole = String(roleMode || currentUser?.role || 'guru').toLowerCase();
-  const normalizedRole =
-    rawRole === 'admin' || rawRole === 'superadmin' ? 'admin' : 'guru';
-
-  const menuTabs = ROLE_MENU_TABS[normalizedRole] || ROLE_MENU_TABS.guru;
-  const [internalTab, setInternalTab] = useState(menuTabs[0]?.id || 'cetak_rapor');
-  const currentMenuTab = activeMenuTab || internalTab;
-
-  const handleTabChange = (tabId) => {
-    setInternalTab(tabId);
-    if (typeof onSelectMenuTab === 'function') {
-      onSelectMenuTab(tabId);
-    }
-  };
-
+  const [viewMode, setViewMode] = useState(initialView || 'cetak_rapor');
   const [docType, setDocType] = useState('nilai_rapor');
   const [selectedClass, setSelectedClass] = useState('');
   const [selectedStudentId, setSelectedStudentId] = useState('ALL');
   const [selectedSubject, setSelectedSubject] = useState('ALL');
   const [showAdvancedConfig, setShowAdvancedConfig] = useState(false);
 
-  // Pengelompokan mapel: map subjectLower -> 'umum' | 'pilihan'
   const [subjectGroupOverrides, setSubjectGroupOverrides] = useState({});
-
-  // Nilai non-akhir & penyesuaian nilai akhir:
-  // key: `${studentId}::${subjectLower}` -> { nonFinalScore: string|number, adjustment: string|number, finalOverride: string|number }
   const [gradeAdjustmentsMap, setGradeAdjustmentsMap] = useState({});
   const [activeEditorStudentId, setActiveEditorStudentId] = useState('');
 
@@ -290,9 +256,6 @@ export default function ERaporDinasPanel({
       Number.isFinite(Number(entry.nonFinalScore));
     const nonFinalNum = hasNonFinal ? Number(entry.nonFinalScore) : null;
 
-    // Jika ada nilai ujian & nilai non-akhir: gabungan seimbang (50% non-akhir + 50% ujian)
-    // Jika hanya ada nilai non-akhir: pakai nilai non-akhir
-    // Jika hanya ada nilai ujian: pakai nilai ujian
     let combinedScore = null;
     if (examNum !== null && nonFinalNum !== null) {
       combinedScore = Number((0.5 * nonFinalNum + 0.5 * examNum).toFixed(2));
@@ -308,7 +271,7 @@ export default function ERaporDinasPanel({
       Number.isFinite(Number(entry.adjustment));
     const adjNum = hasAdj ? Number(entry.adjustment) : 0;
 
-    let computedFinal =
+    const computedFinal =
       combinedScore !== null
         ? Number(Math.min(100, Math.max(0, combinedScore + adjNum)).toFixed(2))
         : hasAdj
@@ -429,8 +392,7 @@ export default function ERaporDinasPanel({
           const groupId = getSubjectGroupId(subjName);
           const groupMeta =
             SUBJECT_GROUPS.find((g) => g.id === groupId) || SUBJECT_GROUPS[0];
-          const displayScore =
-            calc.finalScore !== null ? calc.finalScore : '-';
+          const displayScore = calc.finalScore !== null ? calc.finalScore : '-';
 
           return {
             subject: subjName,
@@ -457,9 +419,7 @@ export default function ERaporDinasPanel({
           .filter((n) => typeof n === 'number' && Number.isFinite(n));
         const grpAvg =
           validNums.length > 0
-            ? (
-                validNums.reduce((a, b) => a + b, 0) / validNums.length
-              ).toFixed(2)
+            ? (validNums.reduce((a, b) => a + b, 0) / validNums.length).toFixed(2)
             : '-';
         return {
           groupId: grp.id,
@@ -579,11 +539,11 @@ export default function ERaporDinasPanel({
     * { box-sizing: border-box; }
     body {
       font-family: 'Segoe UI', Arial, Helvetica, sans-serif;
-      color: #0f172a;
-      font-size: 9.5pt;
-      line-height: 1.4;
+      color: #111827;
+      font-size: 9pt;
+      line-height: 1.38;
       margin: 0;
-      padding: 14px;
+      padding: 12px;
       background: #ffffff;
       -webkit-print-color-adjust: exact !important;
       print-color-adjust: exact !important;
@@ -595,138 +555,129 @@ export default function ERaporDinasPanel({
       page-break-after: auto;
     }
 
-    /* Sampul & Kop Modern */
+    /* Sampul Minimalis */
     .cover-box {
-      border: 2px solid #1e3a8a;
-      border-radius: 12px;
-      padding: 36px 28px;
+      border: 1px solid #9ca3af;
+      padding: 36px 24px;
       text-align: center;
       min-height: 820px;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      background: linear-gradient(180deg, #eff6ff 0%, #ffffff 35%, #ffffff 100%);
+      background: #ffffff;
     }
-    .cover-badge {
-      display: inline-block;
-      background: #1e3a8a;
-      color: #ffffff;
-      font-size: 8.5pt;
-      font-weight: bold;
-      letter-spacing: 1px;
-      padding: 4px 12px;
-      border-radius: 999px;
-      margin-bottom: 10px;
-      text-transform: uppercase;
-    }
-    .cover-title { font-size: 17pt; font-weight: 800; color: #0f172a; margin: 6px 0; }
-    .cover-sub { font-size: 12pt; font-weight: 700; color: #1e40af; margin: 4px 0 22px 0; }
-    .cover-logo { width: 92px; height: 92px; object-fit: contain; margin: 14px auto; }
-    .cover-field-box {
-      border: 1.5px solid #93c5fd;
-      background: #f8fafc;
-      border-radius: 8px;
-      padding: 10px 16px;
-      margin: 8px auto 14px auto;
-      max-width: 380px;
+    .cover-title {
+      font-size: 16pt;
       font-weight: 700;
+      color: #111827;
+      margin: 4px 0;
+      letter-spacing: 0.4px;
+    }
+    .cover-sub {
       font-size: 11pt;
-      color: #0f172a;
+      font-weight: 600;
+      color: #374151;
+      margin: 4px 0 24px 0;
+    }
+    .cover-logo {
+      width: 84px;
+      height: 84px;
+      object-fit: contain;
+      margin: 14px auto;
+    }
+    .cover-field-box {
+      border-bottom: 1px solid #6b7280;
+      padding: 6px 12px;
+      margin: 6px auto 16px auto;
+      max-width: 340px;
+      font-weight: 700;
+      font-size: 10.5pt;
+      color: #111827;
     }
     .cover-footer {
-      font-size: 10pt;
-      font-weight: 700;
-      color: #1e3a8a;
-      border-top: 1px solid #cbd5e1;
-      padding-top: 14px;
+      font-size: 9.5pt;
+      font-weight: 600;
+      color: #374151;
+      border-top: 1px solid #d1d5db;
+      padding-top: 12px;
       margin-top: 24px;
     }
 
+    /* Header Identitas Minimalis */
     .modern-header-card {
-      border: 1px solid #cbd5e1;
-      border-top: 4px solid #1e40af;
-      border-radius: 8px;
-      background: #f8fafc;
-      padding: 8px 12px;
+      border-bottom: 1.5px solid #374151;
+      padding-bottom: 6px;
       margin-bottom: 10px;
+      background: #ffffff;
     }
     .header-block-table {
       width: 100%;
       border-collapse: collapse;
-      font-size: 8.4pt;
+      font-size: 8.2pt;
     }
     .header-block-table td {
-      padding: 2px 4px;
+      padding: 1.5px 4px;
       vertical-align: top;
     }
 
+    /* Judul Bagian Minimalis */
     .section-banner {
       text-align: center;
-      font-weight: 800;
-      font-size: 10pt;
-      letter-spacing: 0.6px;
-      margin: 10px 0 7px 0;
-      padding: 5px 10px;
-      background: #eff6ff;
-      color: #1e3a8a;
-      border-left: 4px solid #1e40af;
-      border-right: 4px solid #1e40af;
-      border-radius: 4px;
+      font-weight: 700;
+      font-size: 9.5pt;
+      letter-spacing: 0.5px;
+      margin: 10px 0 6px 0;
+      padding: 3px 0;
+      color: #111827;
+      border-bottom: 1px solid #9ca3af;
       text-transform: uppercase;
     }
 
+    /* Tabel Utama Minimalis */
     .grid-table {
       width: 100%;
       border-collapse: collapse;
       margin-bottom: 10px;
-      font-size: 8.2pt;
+      font-size: 8pt;
     }
     .grid-table th,
     .grid-table td {
-      border: 1px solid #cbd5e1;
-      padding: 5px 7px;
+      border: 1px solid #9ca3af;
+      padding: 4.5px 6.5px;
       vertical-align: top;
     }
     .grid-table th {
-      background-color: #1e3a8a;
-      color: #ffffff;
+      background-color: #f3f4f6;
+      color: #111827;
       font-weight: 700;
       text-align: center;
     }
-    .grid-table tbody tr:nth-child(even) td {
-      background-color: #fafbfd;
-    }
     .group-row td {
-      background-color: #e0e7ff !important;
-      color: #1e1b4b;
+      background-color: #f9fafb !important;
+      color: #111827;
       font-weight: 700;
-      font-size: 8.2pt;
+      font-size: 8pt;
     }
     .score-pill {
-      display: inline-block;
-      background: #eef2ff;
-      color: #3730a3;
-      border: 1px solid #c7d2fe;
-      border-radius: 5px;
-      padding: 1px 6px;
-      font-weight: 800;
+      font-weight: 700;
+      color: #111827;
     }
 
     .sub-box-table {
       width: 100%;
       border-collapse: collapse;
       margin-bottom: 8px;
-      font-size: 8.2pt;
+      font-size: 8pt;
     }
     .sub-box-table th,
     .sub-box-table td {
-      border: 1px solid #cbd5e1;
-      padding: 5px 7px;
+      border: 1px solid #9ca3af;
+      padding: 4.5px 6.5px;
       vertical-align: top;
     }
     .sub-box-table th {
-      background-color: #f1f5f9;
-      color: #0f172a;
+      background-color: #f3f4f6;
+      color: #111827;
       text-align: center;
       font-weight: 700;
     }
@@ -742,7 +693,7 @@ export default function ERaporDinasPanel({
       width: 100%;
       border-collapse: collapse;
       margin-top: 12px;
-      font-size: 8.4pt;
+      font-size: 8.2pt;
       page-break-inside: avoid;
     }
     .ttd-table td {
@@ -751,30 +702,27 @@ export default function ERaporDinasPanel({
       vertical-align: top;
       padding: 4px 6px;
     }
-    .ttd-gap { height: 46px; }
-    .ttd-name { font-weight: 700; text-decoration: underline; color: #0f172a; }
-    .ttd-nip { font-size: 7.8pt; color: #475569; }
+    .ttd-gap { height: 44px; }
+    .ttd-name { font-weight: 700; text-decoration: underline; color: #111827; }
+    .ttd-nip { font-size: 7.6pt; color: #4b5563; }
     .check-mark {
-      font-weight: 800;
-      font-size: 11pt;
+      font-weight: 700;
+      font-size: 10pt;
       text-align: center;
-      color: #1e40af;
+      color: #111827;
     }
 
     .projek-intro {
-      font-size: 8.5pt;
-      margin-bottom: 9px;
-      padding: 7px 10px;
-      background: #f8fafc;
-      border-left: 3px solid #3b82f6;
-      border-radius: 4px;
+      font-size: 8.2pt;
+      margin-bottom: 8px;
+      padding: 4px 0;
       text-align: justify;
     }
     .projek-heading {
       font-weight: 700;
-      font-size: 9.2pt;
-      color: #1e3a8a;
-      margin: 8px 0 4px 0;
+      font-size: 8.8pt;
+      color: #111827;
+      margin: 6px 0 4px 0;
     }
 
     @media print {
@@ -877,17 +825,16 @@ export default function ERaporDinasPanel({
             <div class="sheet-page">
               <div class="cover-box">
                 <div>
-                  <div class="cover-badge">Kurikulum Merdeka</div>
                   <div class="cover-title">RAPOR PESERTA DIDIK</div>
                   <div class="cover-sub">SEKOLAH MENENGAH ATAS (SMA)</div>
                   <img src="${logoUrl}" alt="Logo" class="cover-logo" onerror="this.style.display='none'" />
-                  <div style="font-size:9pt; color:#475569; margin-top:8px;">Nama Peserta Didik</div>
+                  <div style="font-size:8.5pt; color:#4b5563; margin-top:8px;">Nama Peserta Didik</div>
                   <div class="cover-field-box">${escapeHtml(stu.name || '-')}</div>
-                  <div style="font-size:9pt; color:#475569; margin-top:8px;">NIS / NISN</div>
+                  <div style="font-size:8.5pt; color:#4b5563; margin-top:8px;">NIS / NISN</div>
                   <div class="cover-field-box">${escapeHtml(stu.username || '-')}</div>
                 </div>
                 <div class="cover-footer">
-                  ${escapeHtml(schoolName)} • TAHUN AJARAN ${escapeHtml(schoolYear)}
+                  ${escapeHtml(schoolName)} &bull; TAHUN AJARAN ${escapeHtml(schoolYear)}
                 </div>
               </div>
             </div>
@@ -1007,7 +954,7 @@ export default function ERaporDinasPanel({
             groupedHtml ||
             `
               <tr>
-                <td colspan="4" style="text-align:center; color:#64748b; padding:10px;">
+                <td colspan="4" style="text-align:center; color:#6b7280; padding:10px;">
                   Belum ada nilai mata pelajaran yang terekam pada filter saat ini.
                 </td>
               </tr>
@@ -1100,7 +1047,7 @@ export default function ERaporDinasPanel({
               <table class="sub-box-table">
                 <tbody>
                   <tr>
-                    <td style="text-align:center; font-weight:700; background:#f8fafc;">
+                    <td style="text-align:center; font-weight:700;">
                       Keterangan Kenaikan Kelas : ${escapeHtml(ketKenaikan)}
                     </td>
                   </tr>
@@ -1183,8 +1130,8 @@ export default function ERaporDinasPanel({
                 </tbody>
               </table>
 
-              <p style="font-size:7.8pt; color:#475569; margin:4px 0 8px 0;">
-                <strong>Keterangan:</strong> MB = Mulai Berkembang • SB = Sedang Berkembang • BSH = Berkembang Sesuai Harapan • SAB = Sangat Berkembang.
+              <p style="font-size:7.6pt; color:#4b5563; margin:4px 0 8px 0;">
+                <strong>Keterangan:</strong> MB = Mulai Berkembang &bull; SB = Sedang Berkembang &bull; BSH = Berkembang Sesuai Harapan &bull; SAB = Sangat Berkembang.
               </p>
 
               ${buildThreeColSignatures()}
@@ -1304,28 +1251,7 @@ export default function ERaporDinasPanel({
 
   return (
     <div className="space-y-4">
-      <div className="bg-white p-2 rounded-2xl border border-slate-200 shadow-sm flex flex-wrap items-center gap-1.5">
-        {menuTabs.map((tab, index) => {
-          const isActive = currentMenuTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => handleTabChange(tab.id)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition inline-flex items-center gap-1.5 ${
-                isActive
-                  ? 'bg-indigo-600 text-white shadow-xs'
-                  : 'bg-slate-50 text-slate-700 hover:bg-slate-100'
-              }`}
-            >
-              <span className="opacity-80">{index + 1}.</span>
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {currentMenuTab === 'leger_rapor' ? (
+      {viewMode === 'leger_rapor' ? (
         <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -1396,15 +1322,6 @@ export default function ERaporDinasPanel({
               </table>
             </div>
           )}
-        </div>
-      ) : currentMenuTab !== 'cetak_rapor' ? (
-        <div className="bg-white p-8 rounded-2xl border border-slate-200 shadow-sm space-y-2">
-          <h2 className="font-bold text-slate-800 text-base">
-            {menuTabs.find((t, i) => t.id === currentMenuTab)?.label || 'Menu Rapor'}
-          </h2>
-          <p className="text-xs text-slate-500">
-            Gunakan tombol tab di bagian atas untuk berpindah ke <strong>Cetak Rapor</strong> atau <strong>Leger Rapor</strong>.
-          </p>
         </div>
       ) : (
         <>
@@ -1723,7 +1640,6 @@ export default function ERaporDinasPanel({
             <div className="space-y-4">
               {docType === 'nilai_rapor' && (
                 <>
-                  {/* 1. Pengaturan Kelompok Mata Pelajaran */}
                   {availableSubjects.length > 0 && (
                     <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
                       <div className="flex items-center gap-2">
@@ -1760,7 +1676,6 @@ export default function ERaporDinasPanel({
                     </div>
                   )}
 
-                  {/* 2. Input Nilai Non-Akhir & Penyesuaian Nilai Akhir */}
                   {nilaiRaporStudentBlocks.length > 0 && (
                     <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1885,7 +1800,6 @@ export default function ERaporDinasPanel({
                     </div>
                   )}
 
-                  {/* Pratinjau Nilai Rapor per Siswa dengan Kelompok Mapel */}
                   {nilaiRaporStudentBlocks.map((blk) => (
                     <div
                       key={blk.student.id}
@@ -1897,7 +1811,7 @@ export default function ERaporDinasPanel({
                             {blk.no}. {blk.student.name || '-'}
                           </span>
                           <span className="text-xs text-slate-500 ml-2">
-                            • Kelas {blk.student.class_name || '-'} • Fase {faseLabel} • NIS/NISN: {blk.student.username || '-'}
+                            &bull; Kelas {blk.student.class_name || '-'} &bull; Fase {faseLabel} &bull; NIS/NISN: {blk.student.username || '-'}
                           </span>
                         </div>
                         <div className="text-xs font-bold text-indigo-700">

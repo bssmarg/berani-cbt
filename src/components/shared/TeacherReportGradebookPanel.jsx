@@ -113,6 +113,7 @@ export default function TeacherReportGradebookPanel({
     return () => {
       active = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const computeStudentSummary = (row, tpList, cfg) => {
@@ -238,8 +239,8 @@ export default function TeacherReportGradebookPanel({
         ]);
 
         if (cancelled) return;
-        if (tpRes.error) showToast(`Gagal memuat TP: ${tpRes.error.message}`, 'error');
-        if (gradeRes.error) showToast(`Gagal memuat nilai: ${gradeRes.error.message}`, 'error');
+        if (tpRes.error) showToast?.(`Gagal memuat TP: ${tpRes.error.message}`, 'error');
+        if (gradeRes.error) showToast?.(`Gagal memuat nilai: ${gradeRes.error.message}`, 'error');
 
         const loadedTps = tpRes.data || [];
         const existingMap = {};
@@ -280,6 +281,7 @@ export default function TeacherReportGradebookPanel({
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedClass, selectedSubjectId, settings?.academic_year, settings?.semester, classStudents.length]);
 
   const updateCurrentCache = (nextTps, nextRows) => {
@@ -318,7 +320,7 @@ export default function TeacherReportGradebookPanel({
   };
 
   const handleImportGradebookExcel = (e) => {
-    const file = e.target.files[0];
+    const file = e.target.files?.[0];
     if (!file || !selectedClass || !selectedSubjectId) return;
 
     const parseScore = (val) => {
@@ -389,11 +391,11 @@ export default function TeacherReportGradebookPanel({
           return next;
         });
 
-        showToast(
+        showToast?.(
           `Berhasil mengimpor nilai ${matchedCount} siswa dari Excel! Klik "Simpan Semua Nilai" untuk menyimpan ke database.`
         );
       } catch {
-        showToast('Format file Excel nilai tidak valid.', 'error');
+        showToast?.('Format file Excel nilai tidak valid.', 'error');
       } finally {
         e.target.value = '';
       }
@@ -422,14 +424,14 @@ export default function TeacherReportGradebookPanel({
         .single();
 
       if (error) {
-        showToast(`Gagal menambah TP: ${error.message}`, 'error');
+        showToast?.(`Gagal menambah TP: ${error.message}`, 'error');
       } else if (data) {
         const nextTps = [...tps, data];
         setTps(nextTps);
         setNewTpCode(`TP ${nextTps.length + 1}`);
         setNewTpDesc('');
         updateCurrentCache(nextTps, gradeRows);
-        showToast(`${data.tp_code} berhasil ditambahkan!`);
+        showToast?.(`${data.tp_code} berhasil ditambahkan!`);
       }
     } finally {
       setAddingTp(false);
@@ -440,7 +442,7 @@ export default function TeacherReportGradebookPanel({
     if (!window.confirm('Hapus Tujuan Pembelajaran ini? Nilai pada kolom TP ini juga akan terlepas.')) return;
     const { error } = await supabase.from('report_tps').delete().eq('id', tpId);
     if (error) {
-      showToast(`Gagal menghapus TP: ${error.message}`, 'error');
+      showToast?.(`Gagal menghapus TP: ${error.message}`, 'error');
       return;
     }
     const nextTps = tps.filter((t) => t.id !== tpId);
@@ -462,7 +464,7 @@ export default function TeacherReportGradebookPanel({
       updateCurrentCache(nextTps, updated);
       return updated;
     });
-    showToast('TP berhasil dihapus.');
+    showToast?.('TP berhasil dihapus.');
   };
 
   const updateStudentScore = (studentId, field, value, tpId = null) => {
@@ -512,7 +514,7 @@ export default function TeacherReportGradebookPanel({
 
   const handleRegenerateAllDescriptions = () => {
     if (tps.length === 0) {
-      showToast('Tambahkan minimal 1 Tujuan Pembelajaran (TP) terlebih dahulu agar deskripsi otomatis bisa dibuat.', 'error');
+      showToast?.('Tambahkan minimal 1 Tujuan Pembelajaran (TP) terlebih dahulu agar deskripsi otomatis bisa dibuat.', 'error');
       return;
     }
     setGradeRows((prev) => {
@@ -529,7 +531,7 @@ export default function TeacherReportGradebookPanel({
       });
       return next;
     });
-    showToast('Seluruh deskripsi capaian kompetensi berhasil diperbarui otomatis dari nilai TP!');
+    showToast?.('Seluruh deskripsi capaian kompetensi berhasil diperbarui otomatis dari nilai TP!');
   };
 
   const matchingCbtExams = useMemo(() => {
@@ -542,26 +544,36 @@ export default function TeacherReportGradebookPanel({
 
   const handleImportFromCbt = () => {
     if (!selectedCbtExamId) {
-      showToast('Pilih paket ujian CBT sumber terlebih dahulu.', 'error');
+      showToast?.('Pilih paket ujian CBT sumber terlebih dahulu.', 'error');
       return;
     }
-    const examSubs = submissions.filter((s) => String(s.exam_id) === String(selectedCbtExamId));
+    const examSubs = (submissions || []).filter((s) => String(s.exam_id) === String(selectedCbtExamId));
     if (examSubs.length === 0) {
-      showToast('Belum ada nilai siswa yang masuk pada paket ujian CBT tersebut.', 'error');
+      showToast?.('Belum ada nilai siswa yang masuk pada paket ujian CBT tersebut.', 'error');
       return;
     }
+
+    // Ambil nilai terbaik per siswa jika ada lebih dari 1 submission
+    const bestScoreByStudent = new Map();
+    examSubs.forEach((s) => {
+      if (s.total_score === null || s.total_score === undefined) return;
+      const num = Number(s.total_score);
+      if (!Number.isFinite(num)) return;
+      const sid = String(s.student_id);
+      if (!bestScoreByStudent.has(sid) || num > bestScoreByStudent.get(sid)) {
+        bestScoreByStudent.set(sid, num);
+      }
+    });
 
     let importedCount = 0;
     setGradeRows((prev) => {
       const next = { ...prev };
       classStudents.forEach((st) => {
-        const sub = examSubs.find((s) => String(s.student_id) === String(st.id));
-        if (!sub || sub.total_score === null || sub.total_score === undefined) return;
+        const sid = String(st.id);
+        if (!bestScoreByStudent.has(sid)) return;
+        const scoreVal = bestScoreByStudent.get(sid);
 
-        const scoreVal = Number(sub.total_score);
-        if (!Number.isFinite(scoreVal)) return;
-
-        const current = next[String(st.id)] || {
+        const current = next[sid] || {
           slm_scores: {},
           sts_score: '',
           sas_score: '',
@@ -584,7 +596,7 @@ export default function TeacherReportGradebookPanel({
         }
 
         const calc = computeStudentSummary(updatedRow, tps, settings);
-        next[String(st.id)] = {
+        next[sid] = {
           ...updatedRow,
           final_score: calc.finalScore ?? '',
           highest_desc: calc.highestDesc,
@@ -596,7 +608,7 @@ export default function TeacherReportGradebookPanel({
     });
 
     setCbtModalOpen(false);
-    showToast(`Berhasil menarik ${importedCount} nilai ujian CBT! Jangan lupa klik "Simpan Semua Nilai".`);
+    showToast?.(`Berhasil menarik ${importedCount} nilai ujian CBT! Jangan lupa klik "Simpan Semua Nilai".`);
   };
 
   const handleSaveAllGrades = async () => {
@@ -615,7 +627,7 @@ export default function TeacherReportGradebookPanel({
           class_name: selectedClass,
           subject_id: String(selectedSubjectId),
           student_id: String(st.id),
-          teacher_id: String(currentUser.id),
+          teacher_id: String(currentUser?.id || ''),
           slm_scores: r.slm_scores || {},
           sts_score: r.sts_score === '' || r.sts_score === null ? null : Number(r.sts_score),
           sas_score: r.sas_score === '' || r.sas_score === null ? null : Number(r.sas_score),
@@ -631,10 +643,10 @@ export default function TeacherReportGradebookPanel({
         .upsert(payloads, { onConflict: 'academic_year,semester,class_name,subject_id,student_id' });
 
       if (error) {
-        showToast(`Gagal menyimpan buku nilai: ${error.message}`, 'error');
+        showToast?.(`Gagal menyimpan buku nilai: ${error.message}`, 'error');
       } else {
         updateCurrentCache(tps, gradeRows);
-        showToast(`Buku nilai ${selectedSubject?.name || ''} kelas ${selectedClass} berhasil disimpan!`);
+        showToast?.(`Buku nilai ${selectedSubject?.name || ''} kelas ${selectedClass} berhasil disimpan!`);
       }
     } finally {
       setSavingGrades(false);
@@ -956,7 +968,7 @@ export default function TeacherReportGradebookPanel({
                 >
                   <option value="">-- Pilih Paket Ujian CBT --</option>
                   {matchingCbtExams.map((ex) => {
-                    const count = submissions.filter((s) => String(s.exam_id) === String(ex.id)).length;
+                    const count = (submissions || []).filter((s) => String(s.exam_id) === String(ex.id)).length;
                     return (
                       <option key={ex.id} value={ex.id}>
                         {ex.title} ({ex.subject}) — {count} nilai terkumpul

@@ -300,7 +300,7 @@ export default function ERaporDinasPanel({
     };
   };
 
-  const docPelengkapRows = useMemo {
+  const docPelengkapRows = useMemo(() => {
     return targetStudents.map((stu, idx) => {
       const stuSubs = relevantSubmissions.filter(
         (s) => String(s.student_id) === String(stu.id)

@@ -9,6 +9,8 @@ import {
   SlidersHorizontal,
   Layers,
   PenLine,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 
@@ -104,12 +106,15 @@ export default function ERaporDinasPanel({
   showToast = () => {},
   initialView = 'cetak_rapor',
 }) {
-  const [viewMode, setViewMode] = useState(initialView || 'cetak_rapor');
+  const [viewMode] = useState(initialView || 'cetak_rapor');
   const [docType, setDocType] = useState('nilai_rapor');
   const [selectedClass, setSelectedClass] = useState('');
   const [selectedStudentId, setSelectedStudentId] = useState('ALL');
-  const [selectedSubject, setSelectedSubject] = useState('ALL');
+
+  // Panel yang bisa disembunyikan (default tertutup agar ringkas)
   const [showAdvancedConfig, setShowAdvancedConfig] = useState(false);
+  const [showSubjectGrouping, setShowSubjectGrouping] = useState(false);
+  const [showGradeAdjustment, setShowGradeAdjustment] = useState(false);
 
   const [subjectGroupOverrides, setSubjectGroupOverrides] = useState({});
   const [gradeAdjustmentsMap, setGradeAdjustmentsMap] = useState({});
@@ -295,22 +300,9 @@ export default function ERaporDinasPanel({
     };
   };
 
-  const filteredSubmissions = useMemo(() => {
-    if (!selectedSubject || selectedSubject === 'ALL') return relevantSubmissions;
-    return relevantSubmissions.filter((sub) => {
-      const ex = (Array.isArray(exams) ? exams : []).find(
-        (e) => String(e.id) === String(sub.exam_id)
-      );
-      return (
-        String(ex?.subject || '').trim().toLowerCase() ===
-        selectedSubject.toLowerCase()
-      );
-    });
-  }, [relevantSubmissions, exams, selectedSubject]);
-
-  const docPelengkapRows = useMemo(() => {
+  const docPelengkapRows = useMemo {
     return targetStudents.map((stu, idx) => {
-      const stuSubs = filteredSubmissions.filter(
+      const stuSubs = relevantSubmissions.filter(
         (s) => String(s.student_id) === String(stu.id)
       );
       const hasPhoto = Boolean(stu.photo_url);
@@ -341,19 +333,13 @@ export default function ERaporDinasPanel({
         isComplete,
       };
     });
-  }, [targetStudents, filteredSubmissions]);
+  }, [targetStudents, relevantSubmissions]);
 
   const nilaiRaporStudentBlocks = useMemo(() => {
     const kktpNum = Number(kktpValue) || 75;
-    const subjectsToInclude =
-      selectedSubject && selectedSubject !== 'ALL'
-        ? availableSubjects.filter(
-            (s) => s.toLowerCase() === selectedSubject.toLowerCase()
-          )
-        : availableSubjects;
 
     return targetStudents.map((stu, idx) => {
-      const stuSubs = filteredSubmissions.filter(
+      const stuSubs = relevantSubmissions.filter(
         (s) => String(s.student_id) === String(stu.id)
       );
 
@@ -374,43 +360,38 @@ export default function ERaporDinasPanel({
       });
 
       const subjNamesUnion = new Set([
-        ...subjectsToInclude,
+        ...availableSubjects,
         ...Array.from(bestExamBySubject.keys()),
       ]);
 
-      const allSubjectRows = Array.from(subjNamesUnion)
-        .filter((subjName) => {
-          if (!selectedSubject || selectedSubject === 'ALL') return true;
-          return subjName.toLowerCase() === selectedSubject.toLowerCase();
-        })
-        .map((subjName) => {
-          const calc = computeEffectiveSubjectScore(
-            stu.id,
-            subjName,
-            bestExamBySubject.get(subjName)
-          );
-          const groupId = getSubjectGroupId(subjName);
-          const groupMeta =
-            SUBJECT_GROUPS.find((g) => g.id === groupId) || SUBJECT_GROUPS[0];
-          const displayScore = calc.finalScore !== null ? calc.finalScore : '-';
+      const allSubjectRows = Array.from(subjNamesUnion).map((subjName) => {
+        const calc = computeEffectiveSubjectScore(
+          stu.id,
+          subjName,
+          bestExamBySubject.get(subjName)
+        );
+        const groupId = getSubjectGroupId(subjName);
+        const groupMeta =
+          SUBJECT_GROUPS.find((g) => g.id === groupId) || SUBJECT_GROUPS[0];
+        const displayScore = calc.finalScore !== null ? calc.finalScore : '-';
 
-          return {
-            subject: subjName,
-            groupId,
-            groupLabel: groupMeta.label,
-            examScore: calc.examScore !== null ? calc.examScore : '-',
-            nonFinalScore: calc.nonFinalScore !== null ? calc.nonFinalScore : '-',
-            adjustment: calc.adjustment,
-            hasOverride: calc.hasOverride,
-            score: displayScore,
-            numericScore: calc.finalScore,
-            predicate:
-              calc.finalScore !== null
-                ? getPredicateShort(calc.finalScore, kktpNum)
-                : '-',
-            capaian: getCapaianDeskripsi(subjName, calc.finalScore, kktpNum),
-          };
-        });
+        return {
+          subject: subjName,
+          groupId,
+          groupLabel: groupMeta.label,
+          examScore: calc.examScore !== null ? calc.examScore : '-',
+          nonFinalScore: calc.nonFinalScore !== null ? calc.nonFinalScore : '-',
+          adjustment: calc.adjustment,
+          hasOverride: calc.hasOverride,
+          score: displayScore,
+          numericScore: calc.finalScore,
+          predicate:
+            calc.finalScore !== null
+              ? getPredicateShort(calc.finalScore, kktpNum)
+              : '-',
+          capaian: getCapaianDeskripsi(subjName, calc.finalScore, kktpNum),
+        };
+      });
 
       const groupedSections = SUBJECT_GROUPS.map((grp) => {
         const rowsInGroup = allSubjectRows.filter((r) => r.groupId === grp.id);
@@ -459,10 +440,9 @@ export default function ERaporDinasPanel({
     });
   }, [
     targetStudents,
-    filteredSubmissions,
+    relevantSubmissions,
     exams,
     availableSubjects,
-    selectedSubject,
     kktpValue,
     kokurikulerNotesMap,
     subjectGroupOverrides,
@@ -471,7 +451,7 @@ export default function ERaporDinasPanel({
 
   const kokurikulerRows = useMemo(() => {
     return targetStudents.map((stu, idx) => {
-      const stuSubs = filteredSubmissions.filter(
+      const stuSubs = relevantSubmissions.filter(
         (s) => String(s.student_id) === String(stu.id)
       );
       const scores = stuSubs
@@ -512,7 +492,7 @@ export default function ERaporDinasPanel({
         catatan,
       };
     });
-  }, [targetStudents, filteredSubmissions, kokurikulerTitle, kokurikulerNotesMap]);
+  }, [targetStudents, relevantSubmissions, kokurikulerTitle, kokurikulerNotesMap]);
 
   const legerRows = useMemo(() => {
     return nilaiRaporStudentBlocks.map((blk) => {
@@ -555,7 +535,6 @@ export default function ERaporDinasPanel({
       page-break-after: auto;
     }
 
-    /* Sampul Minimalis */
     .cover-box {
       border: 1px solid #9ca3af;
       padding: 36px 24px;
@@ -603,7 +582,6 @@ export default function ERaporDinasPanel({
       margin-top: 24px;
     }
 
-    /* Header Identitas Minimalis */
     .modern-header-card {
       border-bottom: 1.5px solid #374151;
       padding-bottom: 6px;
@@ -620,7 +598,6 @@ export default function ERaporDinasPanel({
       vertical-align: top;
     }
 
-    /* Judul Bagian Minimalis */
     .section-banner {
       text-align: center;
       font-weight: 700;
@@ -633,7 +610,6 @@ export default function ERaporDinasPanel({
       text-transform: uppercase;
     }
 
-    /* Tabel Utama Minimalis */
     .grid-table {
       width: 100%;
       border-collapse: collapse;
@@ -1332,18 +1308,67 @@ export default function ERaporDinasPanel({
                   Cetak Rapor — Format Kurikulum Merdeka
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Pilih jenis dokumen, kelas, dan siswa lalu cetak PDF atau unduh Excel di bagian bawah.
+                  Pilih jenis dokumen, kelas, dan siswa lalu cetak PDF atau ekspor Excel.
                 </p>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setShowAdvancedConfig((prev) => !prev)}
-                className="px-3 py-1.5 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5"
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5" />
-                <span>{showAdvancedConfig ? 'Sembunyikan Pengaturan' : 'Pengaturan Sekolah & TTD'}</span>
-              </button>
+              {/* Tombol Toggle Panel Garis Merah & Pengaturan Sekolah */}
+              <div className="flex flex-wrap items-center gap-2">
+                {docType === 'nilai_rapor' && availableSubjects.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowSubjectGrouping((prev) => !prev)}
+                    className={`px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition ${
+                      showSubjectGrouping
+                        ? 'border-indigo-300 bg-indigo-50 text-indigo-700'
+                        : 'border-slate-300 hover:bg-slate-50 text-slate-700 bg-white'
+                    }`}
+                  >
+                    <Layers className="w-3.5 h-3.5" />
+                    <span>Pengelompokan Mapel</span>
+                    {showSubjectGrouping ? (
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                )}
+
+                {docType === 'nilai_rapor' && nilaiRaporStudentBlocks.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowGradeAdjustment((prev) => !prev)}
+                    className={`px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition ${
+                      showGradeAdjustment
+                        ? 'border-indigo-300 bg-indigo-50 text-indigo-700'
+                        : 'border-slate-300 hover:bg-slate-50 text-slate-700 bg-white'
+                    }`}
+                  >
+                    <PenLine className="w-3.5 h-3.5" />
+                    <span>Penyesuaian Nilai</span>
+                    {showGradeAdjustment ? (
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setShowAdvancedConfig((prev) => !prev)}
+                  className={`px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition ${
+                    showAdvancedConfig
+                      ? 'border-slate-800 bg-slate-800 text-white'
+                      : 'border-slate-300 hover:bg-slate-50 text-slate-700 bg-white'
+                  }`}
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  <span>
+                    {showAdvancedConfig ? 'Sembunyikan Pengaturan' : 'Pengaturan Sekolah & TTD'}
+                  </span>
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
@@ -1383,7 +1408,8 @@ export default function ERaporDinasPanel({
               })}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+            {/* GARIS UNGU DIHAPUS: Grid filter kini 2 kolom (1. Pilih Kelas & 2. Pilih Siswa) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
               <div>
                 <label className="block text-[11px] font-bold text-slate-600 mb-1">
                   1. Pilih Kelas
@@ -1393,7 +1419,6 @@ export default function ERaporDinasPanel({
                   onChange={(e) => {
                     setSelectedClass(e.target.value);
                     setSelectedStudentId('ALL');
-                    setSelectedSubject('ALL');
                     setActiveEditorStudentId('');
                   }}
                   className={`w-full px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-bold outline-none ${
@@ -1430,51 +1455,26 @@ export default function ERaporDinasPanel({
                   ))}
                 </select>
               </div>
+            </div>
 
-              {docType === 'nilai_rapor' ? (
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    3. Mata Pelajaran
-                  </label>
-                  <select
-                    disabled={!selectedClass}
-                    value={selectedSubject}
-                    onChange={(e) => setSelectedSubject(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-bold bg-white text-slate-700 disabled:bg-slate-100 disabled:text-slate-400"
-                  >
-                    <option value="ALL">Semua Mata Pelajaran</option>
-                    {availableSubjects.map((subj) => (
-                      <option key={subj} value={subj}>
-                        {subj}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              ) : docType === 'kokurikuler' ? (
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    3. Judul Projek
-                  </label>
-                  <input
-                    type="text"
-                    value={kokurikulerTitle}
-                    onChange={(e) => setKokurikulerTitle(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm bg-white text-slate-800"
-                  />
-                </div>
-              ) : (
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    3. Tahun Ajaran
-                  </label>
-                  <input
-                    type="text"
-                    value={schoolYear}
-                    onChange={(e) => setSchoolYear(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm bg-white text-slate-800"
-                  />
-                </div>
-              )}
+            {/* GARIS HIJAU: Area Print PDF & Export Excel tepat di bawah filter */}
+            <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={handleExportExcel}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 transition"
+              >
+                <FileSpreadsheet className="w-4 h-4" />
+                <span>Export Excel</span>
+              </button>
+              <button
+                type="button"
+                onClick={handlePrintPdf}
+                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition"
+              >
+                <Printer className="w-4 h-4" />
+                <span>Print PDF ({activeDocMeta.label})</span>
+              </button>
             </div>
 
             {showAdvancedConfig && (
@@ -1620,6 +1620,34 @@ export default function ERaporDinasPanel({
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white text-slate-800"
                   />
                 </div>
+
+                {docType === 'kokurikuler' && (
+                  <div className="sm:col-span-2 lg:col-span-4">
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      Judul Projek Kokurikuler
+                    </label>
+                    <input
+                      type="text"
+                      value={kokurikulerTitle}
+                      onChange={(e) => setKokurikulerTitle(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white text-slate-800"
+                    />
+                  </div>
+                )}
+
+                {docType === 'dokumen_pelengkap' && (
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      Tahun Ajaran
+                    </label>
+                    <input
+                      type="text"
+                      value={schoolYear}
+                      onChange={(e) => setSchoolYear(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white text-slate-800"
+                    />
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -1633,20 +1661,30 @@ export default function ERaporDinasPanel({
                 Pilih Kelas Terlebih Dahulu untuk Memuat {activeDocMeta.label}
               </h3>
               <p className="text-xs text-slate-500 max-w-md mx-auto">
-                Pilih kelas dan siswa untuk melihat pratinjau lalu cetak PDF atau ekspor Excel di bagian bawah.
+                Pilih kelas dan siswa untuk melihat pratinjau lalu cetak PDF atau ekspor Excel.
               </p>
             </div>
           ) : (
             <div className="space-y-4">
               {docType === 'nilai_rapor' && (
                 <>
-                  {availableSubjects.length > 0 && (
+                  {/* GARIS MERAH 1: Bisa disembunyikan */}
+                  {showSubjectGrouping && availableSubjects.length > 0 && (
                     <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
-                      <div className="flex items-center gap-2">
-                        <Layers className="w-4 h-4 text-indigo-600" />
-                        <h3 className="text-xs sm:text-sm font-extrabold text-slate-800">
-                          Pengelompokan Mata Pelajaran di Nilai Rapor
-                        </h3>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Layers className="w-4 h-4 text-indigo-600" />
+                          <h3 className="text-xs sm:text-sm font-extrabold text-slate-800">
+                            Pengelompokan Mata Pelajaran di Nilai Rapor
+                          </h3>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setShowSubjectGrouping(false)}
+                          className="text-xs font-semibold text-slate-500 hover:text-slate-800"
+                        >
+                          Sembunyikan
+                        </button>
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                         {availableSubjects.map((subj) => {
@@ -1676,7 +1714,8 @@ export default function ERaporDinasPanel({
                     </div>
                   )}
 
-                  {nilaiRaporStudentBlocks.length > 0 && (
+                  {/* GARIS MERAH 2: Bisa disembunyikan */}
+                  {showGradeAdjustment && nilaiRaporStudentBlocks.length > 0 && (
                     <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
@@ -1691,11 +1730,11 @@ export default function ERaporDinasPanel({
                           </div>
                         </div>
 
-                        <div className="w-full sm:w-64">
+                        <div className="flex items-center gap-2 w-full sm:w-auto">
                           <select
                             value={activeEditorBlock?.student?.id || ''}
                             onChange={(e) => setActiveEditorStudentId(e.target.value)}
-                            className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800"
+                            className="w-full sm:w-64 px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800"
                           >
                             {nilaiRaporStudentBlocks.map((b) => (
                               <option key={b.student.id} value={b.student.id}>
@@ -1703,6 +1742,13 @@ export default function ERaporDinasPanel({
                               </option>
                             ))}
                           </select>
+                          <button
+                            type="button"
+                            onClick={() => setShowGradeAdjustment(false)}
+                            className="text-xs font-semibold text-slate-500 hover:text-slate-800 shrink-0"
+                          >
+                            Sembunyikan
+                          </button>
                         </div>
                       </div>
 
@@ -1976,25 +2022,6 @@ export default function ERaporDinasPanel({
               )}
             </div>
           )}
-
-          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-end gap-2.5">
-            <button
-              type="button"
-              onClick={handleExportExcel}
-              className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
-            >
-              <FileSpreadsheet className="w-4 h-4" />
-              <span>Export Excel</span>
-            </button>
-            <button
-              type="button"
-              onClick={handlePrintPdf}
-              className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs"
-            >
-              <Printer className="w-4 h-4" />
-              <span>Cetak PDF ({activeDocMeta.label})</span>
-            </button>
-          </div>
         </>
       )}
     </div>

@@ -18,6 +18,7 @@ import PrincipalDashboard from './components/kepsek/PrincipalDashboard';
 import Footer from './components/common/Footer';
 
 const VIEW_SUPPORTED_ROLES = new Set(['guru', 'admin', 'kepsek']);
+const DEFAULT_PROCTOR_PIN = '202602';
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState(null);
@@ -33,22 +34,24 @@ export default function App() {
   const [activeExam, setActiveExam] = useState(null);
 
   // PIN Pengawas dinamis (opsional jika masih ada yang membuka lewat APK)
-  const [proctorPin, setProctorPin] = useState('202602');
+  const [proctorPin, setProctorPin] = useState(DEFAULT_PROCTOR_PIN);
 
   // Deteksi aplikasi terinstal (PWA standalone / APK) & opsi view khusus role guru, admin, kepsek
   const [isInstalledApp, setIsInstalledApp] = useState(false);
   const [viewMode, setViewMode] = useState(() => {
     try {
       return localStorage.getItem('ujianguard_installed_view_mode') || 'mobile';
-    } catch (e) {
+    } catch {
       return 'mobile';
     }
   });
 
-  const showToast = (message, type = 'success') => {
+  const showToast = useCallback((message, type = 'success') => {
     setToast({ message, type });
-    setTimeout(() => setToast(null), 4000);
-  };
+    setTimeout(() => {
+      setToast(null);
+    }, 4000);
+  }, []);
 
   useEffect(() => {
     const checkStandalone = () => {
@@ -79,7 +82,9 @@ export default function App() {
   useEffect(() => {
     try {
       localStorage.setItem('ujianguard_installed_view_mode', viewMode);
-    } catch (e) {}
+    } catch {
+      // Abaikan jika localStorage tidak tersedia
+    }
 
     let viewportMeta = document.querySelector('meta[name="viewport"]');
     if (!viewportMeta) {
@@ -106,7 +111,7 @@ export default function App() {
         setImpersonatorAdmin(JSON.parse(savedAdmin));
         setCurrentUser(JSON.parse(savedTarget));
         return;
-      } catch (e) {
+      } catch {
         sessionStorage.removeItem('ujianguard_impersonator_admin');
         sessionStorage.removeItem('ujianguard_impersonated_user');
       }
@@ -116,7 +121,7 @@ export default function App() {
     if (saved) {
       try {
         setCurrentUser(JSON.parse(saved));
-      } catch (e) {
+      } catch {
         localStorage.removeItem('ujianguard_user');
       }
     }
@@ -134,7 +139,7 @@ export default function App() {
           window.UjianGuardBridge.setProctorPin(String(proctorPin));
         }
       }
-    } catch (e) {
+    } catch {
       // Abaikan jika dibuka di browser biasa
     }
   }, [currentUser, proctorPin]);
@@ -187,7 +192,7 @@ export default function App() {
 
       const settingsQuery = supabase
         .from('app_settings')
-        .select('proctor_pin')
+        .select('*')
         .limit(1)
         .maybeSingle();
 
@@ -203,8 +208,11 @@ export default function App() {
       if (examsRes.data) setExams(examsRes.data);
       if (subsRes.data) setSubmissions(subsRes.data);
       if (schedRes.data) setSchedules(schedRes.data);
-      if (settingsRes?.data?.proctor_pin) {
+
+      if (!settingsRes?.error && settingsRes?.data?.proctor_pin) {
         setProctorPin(String(settingsRes.data.proctor_pin).trim());
+      } else {
+        setProctorPin(DEFAULT_PROCTOR_PIN);
       }
     } catch (err) {
       console.error('Error fetching data:', err);
@@ -245,7 +253,7 @@ export default function App() {
       }
 
       setActiveExam(data);
-    } catch (err) {
+    } catch {
       showToast('Koneksi bermasalah saat mengunduh soal ujian.', 'error');
     } finally {
       setStartingExamId(null);
@@ -297,7 +305,7 @@ export default function App() {
         localStorage.setItem('ujianguard_user', JSON.stringify(data));
         showToast(`Selamat datang, ${data.name}!`);
       }
-    } catch (err) {
+    } catch {
       showToast('Terjadi kesalahan koneksi database.', 'error');
     } finally {
       setLoading(false);
@@ -388,7 +396,10 @@ export default function App() {
                 <span className="uppercase font-bold">
                   {currentUser.role === 'kepsek' ? 'Kepala Sekolah' : currentUser.role}
                 </span>
-                {currentUser.role === 'siswa' && currentUser.class_name ? ` • Kelas ${currentUser.class_name}` : ''})
+                {currentUser.role === 'siswa' && currentUser.class_name
+                  ? ` • Kelas ${currentUser.class_name}`
+                  : ''}
+                )
               </span>
             </div>
             <button
@@ -403,12 +414,18 @@ export default function App() {
         </div>
       )}
 
-      <header className={`bg-indigo-950 text-white shadow-md sticky ${impersonatorAdmin ? 'top-[44px]' : 'top-0'} z-30`}>
+      <header
+        className={`bg-indigo-950 text-white shadow-md sticky ${
+          impersonatorAdmin ? 'top-[44px]' : 'top-0'
+        } z-30`}
+      >
         <div className="max-w-6xl mx-auto px-4 py-3.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <img src="/logo.png" alt="Logo" className="w-9 h-9 object-contain shrink-0" />
             <div className="min-w-0">
-              <h1 className="font-bold text-base sm:text-lg leading-tight truncate">Ujian Online SMA IT RIJALUL GOD</h1>
+              <h1 className="font-bold text-base sm:text-lg leading-tight truncate">
+                Ujian Online SMA IT RIJALUL GOD
+              </h1>
               <p className="text-[11px] text-indigo-300 uppercase tracking-wider font-semibold">
                 {getRoleLabel(currentUser.role)}
               </p>
@@ -448,7 +465,9 @@ export default function App() {
             <div className="hidden sm:block text-right">
               <p className="text-sm font-semibold">{currentUser.name}</p>
               <p className="text-xs text-indigo-300">
-                {currentUser.role === 'siswa' ? `Kelas ${currentUser.class_name || '-'}` : `@${currentUser.username}`}
+                {currentUser.role === 'siswa'
+                  ? `Kelas ${currentUser.class_name || '-'}`
+                  : `@${currentUser.username}`}
               </p>
             </div>
             {currentUser.photo_url && (
@@ -461,6 +480,7 @@ export default function App() {
               />
             )}
             <button
+              type="button"
               onClick={handleLogout}
               className="flex items-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-medium px-3 py-2 rounded-xl transition"
             >
@@ -533,7 +553,11 @@ function ToastBanner({ toast }) {
         toast.type === 'error' ? 'bg-rose-600' : 'bg-emerald-600'
       }`}
     >
-      {toast.type === 'error' ? <AlertTriangle className="w-5 h-5" /> : <CheckCircle2 className="w-5 h-5" />}
+      {toast.type === 'error' ? (
+        <AlertTriangle className="w-5 h-5" />
+      ) : (
+        <CheckCircle2 className="w-5 h-5" />
+      )}
       <span>{toast.message}</span>
     </div>
   );

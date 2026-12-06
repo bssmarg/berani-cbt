@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import {
   ListChecks,
   ClipboardEdit,
@@ -82,7 +82,6 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
   const gradeFileInputRef = useRef(null);
   const tpFileInputRef = useRef(null);
 
-  // Periode & bobot dari report_settings
   const [period, setPeriod] = useState({
     academic_year: '2026/2027',
     semester: 'Ganjil',
@@ -96,7 +95,6 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
   const [selectedSubjectId, setSelectedSubjectId] = useState('');
   const [selectedClass, setSelectedClass] = useState('');
 
-  // Bank TP (report_tps)
   const [tps, setTps] = useState([]);
   const [tpForm, setTpForm] = useState({
     id: null,
@@ -105,33 +103,42 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
     sort_order: 1,
   });
 
-  // Nilai Rapor per siswa (report_grades)
   const [gradeRows, setGradeRows] = useState([]);
 
-  const notify = (msg, type = 'success') => {
-    if (typeof showToast === 'function') {
-      showToast(msg, type);
-    }
-  };
+  const notify = useCallback(
+    (msg, type = 'success') => {
+      if (typeof showToast === 'function') {
+        showToast(msg, type);
+      }
+    },
+    [showToast]
+  );
 
-  // Daftar kelas unik dari siswa yang tersedia
   const classOptions = useMemo(() => {
-    const fromUsers = (users || [])
-      .filter((u) => u.role === 'siswa' && u.class_name)
+    const fromUsers = (Array.isArray(users) ? users : [])
+      .filter((u) => u && u.role === 'siswa' && u.class_name)
       .map((u) => String(u.class_name).trim().toUpperCase());
-    const fromExams = (exams || [])
-      .filter((e) => currentUser?.id && String(e.teacher_id) === String(currentUser.id) && e.target_class)
+    const fromExams = (Array.isArray(exams) ? exams : [])
+      .filter(
+        (e) =>
+          e &&
+          currentUser?.id &&
+          String(e.teacher_id) === String(currentUser.id) &&
+          e.target_class
+      )
       .map((e) => String(e.target_class).trim().toUpperCase());
     return [...new Set([...fromUsers, ...fromExams])].sort();
   }, [users, exams, currentUser?.id]);
 
   const studentsInClass = useMemo(() => {
     if (!selectedClass) return [];
-    return (users || [])
+    const targetCls = String(selectedClass).trim().toUpperCase();
+    return (Array.isArray(users) ? users : [])
       .filter(
         (u) =>
+          u &&
           u.role === 'siswa' &&
-          String(u.class_name || '').trim().toUpperCase() === selectedClass.toUpperCase()
+          String(u.class_name || '').trim().toUpperCase() === targetCls
       )
       .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
   }, [users, selectedClass]);
@@ -141,7 +148,6 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
     [subjects, selectedSubjectId]
   );
 
-  // 1. Muat pengaturan rapor & daftar mapel aktif (ringan)
   useEffect(() => {
     let active = true;
     (async () => {
@@ -183,11 +189,9 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
     return () => {
       active = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [notify]);
 
-  // 2. Muat TP & nilai rapor hanya saat kelas + mapel dipilih
-  const loadClassSubjectData = async () => {
+  const loadClassSubjectData = useCallback(async () => {
     if (!selectedSubjectId || !selectedClass) {
       setTps([]);
       setGradeRows([]);
@@ -221,7 +225,7 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
       if (tpErr) throw tpErr;
       if (grErr) throw grErr;
 
-      const normalizedTps = (tpData || []).map((item) => ({
+      const normalizedTps = (Array.isArray(tpData) ? tpData : []).map((item) => ({
         ...item,
         tp_description: item.tp_description || item.description || '',
       }));
@@ -233,7 +237,7 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
       }));
 
       const gradeByStudent = new Map(
-        (gradesData || []).map((g) => [String(g.student_id), g])
+        (Array.isArray(gradesData) ? gradesData : []).map((g) => [String(g.student_id), g])
       );
 
       const rows = studentsInClass.map((stu) => {
@@ -279,58 +283,59 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
     } finally {
       setLoading(false);
     }
-  };
+  }, [selectedSubjectId, selectedClass, period.academic_year, period.semester, studentsInClass, notify]);
 
   useEffect(() => {
     loadClassSubjectData();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedSubjectId, selectedClass, period.academic_year, period.semester, studentsInClass.length]);
+  }, [loadClassSubjectData]);
 
-  // Hitung rata-rata SLM & Nilai Akhir di sisi klien (hemat compute Supabase Free)
-  const recalcRowScores = (row) => {
-    const slmVals = DEFAULT_SLM_KEYS
-      .map((k) => Number(row.slmScores?.[k]))
-      .filter((n) => Number.isFinite(n) && row.slmScores?.[k] !== '');
+  const recalcRowScores = useCallback(
+    (row) => {
+      const slmVals = DEFAULT_SLM_KEYS
+        .map((slmKey) => Number(row.slmScores?.[slmKey]))
+        .filter((n, idx) => Number.isFinite(n) && row.slmScores?.[DEFAULT_SLM_KEYS[idx]] !== '');
 
-    const slmAvg =
-      slmVals.length > 0
-        ? Number((slmVals.reduce((a, b) => a + b, 0) / slmVals.length).toFixed(2))
+      const slmAvg =
+        slmVals.length > 0
+          ? Number((slmVals.reduce((acc, num) => acc + num, 0) / slmVals.length).toFixed(2))
+          : '';
+
+      const stsNum =
+        row.stsScore === '' || row.stsScore === null ? null : Number(row.stsScore);
+      const sasNum =
+        row.sasScore === '' || row.sasScore === null ? null : Number(row.sasScore);
+
+      const wSlm = Number(period.weight_slm || 0) / 100;
+      const wSts = Number(period.weight_sts || 0) / 100;
+      const wSas = Number(period.weight_sas || 0) / 100;
+
+      const effSlm = slmAvg === '' ? 0 : Number(slmAvg);
+      const effSts = Number.isFinite(stsNum) ? stsNum : 0;
+      const effSas = Number.isFinite(sasNum) ? sasNum : 0;
+
+      const hasAnyComponent =
+        slmVals.length > 0 || Number.isFinite(stsNum) || Number.isFinite(sasNum);
+
+      const finalScore = hasAnyComponent
+        ? Math.round(effSlm * wSlm + effSts * wSts + effSas * wSas)
         : '';
 
-    const stsNum =
-      row.stsScore === '' || row.stsScore === null ? null : Number(row.stsScore);
-    const sasNum =
-      row.sasScore === '' || row.sasScore === null ? null : Number(row.sasScore);
+      return {
+        ...row,
+        slmAvg,
+        finalScore,
+      };
+    },
+    [period.weight_slm, period.weight_sts, period.weight_sas]
+  );
 
-    const wSlm = Number(period.weight_slm || 0) / 100;
-    const wSts = Number(period.weight_sts || 0) / 100;
-    const wSas = Number(period.weight_sas || 0) / 100;
-
-    const effSlm = slmAvg === '' ? 0 : Number(slmAvg);
-    const effSts = Number.isFinite(stsNum) ? stsNum : 0;
-    const effSas = Number.isFinite(sasNum) ? sasNum : 0;
-
-    const hasAnyComponent =
-      slmVals.length > 0 || Number.isFinite(stsNum) || Number.isFinite(sasNum);
-
-    const finalScore = hasAnyComponent
-      ? Math.round(effSlm * wSlm + effSts * wSts + effSas * wSas)
-      : '';
-
-    return {
-      ...row,
-      slmAvg,
-      finalScore,
-    };
-  };
-
-  const handleSlmChange = (studentId, key, val) => {
+  const handleSlmChange = (studentId, slmKey, val) => {
     setGradeRows((prev) =>
       prev.map((r) => {
         if (r.studentId !== studentId) return r;
         return recalcRowScores({
           ...r,
-          slmScores: { ...r.slmScores, [key]: val },
+          slmScores: { ...r.slmScores, [slmKey]: val },
         });
       })
     );
@@ -357,7 +362,6 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
     );
   };
 
-  // Generate deskripsi capaian kompetensi otomatis untuk semua baris
   const handleGenerateDescriptions = () => {
     const subjName = activeSubject?.report_label || activeSubject?.name || '';
     const kktp = activeSubject?.kktp ?? 75;
@@ -376,7 +380,6 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
     notify('Deskripsi capaian kompetensi berhasil disusun otomatis dari nilai TP.');
   };
 
-  // Download template Excel Nilai Rapor sesuai siswa & TP aktif
   const handleDownloadGradeTemplate = () => {
     if (!selectedClass || !activeSubject || gradeRows.length === 0) {
       notify('Pilih kelas & mata pelajaran dengan data siswa terlebih dahulu.', 'error');
@@ -412,7 +415,6 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
     notify('Template Excel nilai rapor berhasil diunduh.');
   };
 
-  // Import Excel Nilai Rapor
   const handleImportGradeExcel = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -519,7 +521,6 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
     }
   };
 
-  // Download template Excel Bank TP
   const handleDownloadTpTemplate = () => {
     if (!selectedClass || !activeSubject) {
       notify('Pilih kelas dan mata pelajaran terlebih dahulu.', 'error');
@@ -553,7 +554,6 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
     notify('Template Excel Bank TP berhasil diunduh.');
   };
 
-  // Import Excel Bank TP & simpan ke report_tps
   const handleImportTpExcel = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -604,22 +604,36 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
     }
   };
 
-  // Opsional: tarik nilai ujian terakhir dari submissions untuk mapel & kelas ini
   const handlePullExamScores = async () => {
     if (!activeSubject || !selectedClass || studentsInClass.length === 0) {
       notify('Pilih kelas dan mata pelajaran terlebih dahulu.', 'error');
       return;
     }
 
-    const matchingExamIds = (exams || [])
-      .filter(
-        (ex) =>
-          String(ex.subject || '').trim().toLowerCase() ===
-            String(activeSubject.name || '').trim().toLowerCase() &&
-          (!ex.target_class ||
-            String(ex.target_class).trim().toUpperCase() === selectedClass.toUpperCase())
-      )
-      .map((ex) => ex.id);
+    const subjCandidates = [
+      String(activeSubject.name || '').trim().toLowerCase(),
+      String(activeSubject.report_label || '').trim().toLowerCase(),
+    ].filter(Boolean);
+    const targetCls = String(selectedClass).trim().toUpperCase();
+
+    const matchingExamIds = (Array.isArray(exams) ? exams : [])
+      .filter((ex) => {
+        if (!ex) return false;
+        const exSubj = String(ex.subject || '').trim().toLowerCase();
+        const subjMatch =
+          subjCandidates.includes(exSubj) ||
+          subjCandidates.some((cand) => exSubj && (exSubj.includes(cand) || cand.includes(exSubj)));
+        const clsMatch =
+          !ex.target_class ||
+          String(ex.target_class).trim().toUpperCase() === targetCls ||
+          String(ex.target_class)
+            .toUpperCase()
+            .split(/[,\s/]+/)
+            .includes(targetCls);
+        return subjMatch && clsMatch;
+      })
+      .map((ex) => ex.id)
+      .filter(Boolean);
 
     if (matchingExamIds.length === 0) {
       notify('Tidak ditemukan paket ujian yang cocok untuk mapel & kelas ini.', 'error');
@@ -628,7 +642,7 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
 
     setLoading(true);
     try {
-      const studentIds = studentsInClass.map((s) => s.id);
+      const studentIds = studentsInClass.map((s) => s.id).filter(Boolean);
       const { data: subs, error } = await supabase
         .from('submissions')
         .select('student_id, total_score, submitted_at')
@@ -639,10 +653,12 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
       if (error) throw error;
 
       const bestByStudent = new Map();
-      (subs || []).forEach((s) => {
+      (Array.isArray(subs) ? subs : []).forEach((s) => {
+        if (!s || s.student_id === undefined || s.student_id === null) return;
         const key = String(s.student_id);
-        if (!bestByStudent.has(key) && s.total_score !== null && s.total_score !== undefined) {
-          bestByStudent.set(key, Number(s.total_score));
+        const numericScore = Number(s.total_score);
+        if (!bestByStudent.has(key) && s.total_score !== null && s.total_score !== '' && Number.isFinite(numericScore)) {
+          bestByStudent.set(key, numericScore);
         }
       });
 
@@ -655,7 +671,7 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
           return recalcRowScores({
             ...row,
             examRefScore: scoreVal,
-            sasScore: row.sasScore === '' ? scoreVal : row.sasScore,
+            sasScore: row.sasScore === '' || row.sasScore === null ? scoreVal : row.sasScore,
           });
         })
       );
@@ -672,7 +688,6 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
     }
   };
 
-  // Simpan TP baru/edit ke report_tps
   const handleSaveTp = async (e) => {
     e.preventDefault();
     if (!selectedSubjectId || !selectedClass) {
@@ -733,7 +748,6 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
     }
   };
 
-  // Simpan seluruh nilai rapor kelas + mapel (1 batch upsert ringan)
   const handleSaveGradesBatch = async () => {
     if (!period.allow_teacher_input) {
       notify('Input nilai guru sedang ditutup oleh Admin.', 'error');
@@ -745,17 +759,17 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
     try {
       const payload = gradeRows.map((r) => {
         const cleanTpScores = {};
-        Object.entries(r.tpScores || {}).forEach(([k, v]) => {
-          if (v !== '' && v !== null && v !== undefined) {
-            cleanTpScores[k] = Number(v);
+        Object.entries(r.tpScores || {}).forEach(([tpKey, val]) => {
+          if (val !== '' && val !== null && val !== undefined) {
+            cleanTpScores[tpKey] = Number(val);
           }
         });
 
         const cleanSlmScores = {};
-        DEFAULT_SLM_KEYS.forEach((k) => {
-          const v = r.slmScores?.[k];
-          if (v !== '' && v !== null && v !== undefined) {
-            cleanSlmScores[k] = Number(v);
+        DEFAULT_SLM_KEYS.forEach((slmKey) => {
+          const val = r.slmScores?.[slmKey];
+          if (val !== '' && val !== null && val !== undefined) {
+            cleanSlmScores[slmKey] = Number(val);
           }
         });
 
@@ -854,7 +868,6 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
         </div>
       </div>
 
-      {/* Filter Kelas & Mapel (wajib dipilih agar query tetap ringan) */}
       <div className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 sm:grid-cols-3">
         <div>
           <label className="block text-[11px] font-bold text-slate-600 mb-1">
@@ -1083,9 +1096,9 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
               <thead className="bg-slate-50 text-slate-600 uppercase">
                 <tr>
                   <th className="p-2.5 min-w-[160px]">Nama Siswa</th>
-                  {DEFAULT_SLM_KEYS.map((k) => (
-                    <th key={k} className="p-2 w-16 text-center">
-                      {k}
+                  {DEFAULT_SLM_KEYS.map((slmKey) => (
+                    <th key={slmKey} className="p-2 w-16 text-center">
+                      {slmKey}
                     </th>
                   ))}
                   <th className="p-2 w-16 text-center">Rata SLM</th>
@@ -1108,15 +1121,15 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
                       <div>{row.studentName}</div>
                       <div className="text-[10px] font-mono text-slate-400">{row.username}</div>
                     </td>
-                    {DEFAULT_SLM_KEYS.map((k) => (
-                      <td key={k} className="p-1.5 text-center">
+                    {DEFAULT_SLM_KEYS.map((slmKey) => (
+                      <td key={slmKey} className="p-1.5 text-center">
                         <input
                           type="number"
                           min="0"
                           max="100"
                           className="w-14 rounded border border-slate-300 px-1.5 py-1 text-center text-xs"
-                          value={row.slmScores[k]}
-                          onChange={(e) => handleSlmChange(row.studentId, k, e.target.value)}
+                          value={row.slmScores[slmKey]}
+                          onChange={(e) => handleSlmChange(row.studentId, slmKey, e.target.value)}
                         />
                       </td>
                     ))}

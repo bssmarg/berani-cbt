@@ -136,7 +136,6 @@ export default function ReportTeacherModule({
     [showToast]
   );
 
-  // Gabungkan plotting dari props & query langsung agar tetap akurat walau prop belum terisi
   const effectiveSubjectIds = useMemo(() => {
     const fromProp = (Array.isArray(assignedSubjectIds) ? assignedSubjectIds : [])
       .map((id) => String(id).trim())

@@ -108,8 +108,89 @@ export default function TeacherDashboard({
   refreshData,
   showToast = () => {},
 }) {
-  // Tab utama: exams | all_schedules | proctor_schedules | live | grades | berita_acara | erapor
   const [tab, setTab] = useState('exams');
+
+  // Role & Plotting Rapor Guru
+  const [homeroomClasses, setHomeroomClasses] = useState([]);
+  const [assignedSubjectIds, setAssignedSubjectIds] = useState([]);
+  const [assignedClasses, setAssignedClasses] = useState([]);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      if (!currentUser?.id && !currentUser?.name) return;
+      try {
+        const { data: setRow } = await supabase
+          .from('report_settings')
+          .select('academic_year, semester')
+          .order('id', { ascending: true })
+          .limit(1)
+          .maybeSingle();
+
+        const ay = setRow?.academic_year || '2026/2027';
+        const sem = setRow?.semester || 'Ganjil';
+
+        const [{ data: assignRows }, { data: hrRows }] = await Promise.all([
+          supabase
+            .from('report_teacher_assignments')
+            .select('teacher_id, class_name, subject_id, assignment_role')
+            .eq('academic_year', ay)
+            .eq('semester', sem),
+          supabase
+            .from('report_homerooms')
+            .select('class_name, teacher_id, teacher_name'),
+        ]);
+
+        if (!active) return;
+
+        const uid = String(currentUser?.id || '').trim();
+        const uname = String(currentUser?.name || '').trim().toLowerCase();
+
+        const myAssigns = (assignRows || []).filter((a) => {
+          const aTid = String(a.teacher_id || '').trim();
+          return (uid && aTid === uid) || (uname && aTid.toLowerCase() === uname);
+        });
+
+        const hrFromAssign = myAssigns
+          .filter((a) => a.assignment_role === 'homeroom' && a.class_name)
+          .map((a) => String(a.class_name).trim().toUpperCase());
+
+        const hrFromTable = (hrRows || [])
+          .filter((h) => {
+            const hTid = String(h.teacher_id || '').trim();
+            const hName = String(h.teacher_name || '').trim().toLowerCase();
+            return (uid && hTid === uid) || (uname && (hTid.toLowerCase() === uname || hName === uname));
+          })
+          .map((h) => String(h.class_name || '').trim().toUpperCase());
+
+        const subjAssigns = myAssigns.filter(
+          (a) => a.assignment_role === 'subject_teacher' && a.subject_id
+        );
+
+        setHomeroomClasses([...new Set([...hrFromAssign, ...hrFromTable])].sort());
+        setAssignedSubjectIds([...new Set(subjAssigns.map((a) => String(a.subject_id)))]);
+        setAssignedClasses(
+          [...new Set(subjAssigns.map((a) => String(a.class_name || '').trim().toUpperCase()).filter(Boolean))].sort()
+        );
+      } catch {
+        // Biarkan kosong jika belum ada plotting
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [currentUser?.id, currentUser?.name]);
+
+  const isHomeroomTeacher = homeroomClasses.length > 0;
+
+  useEffect(() => {
+    if (
+      !isHomeroomTeacher &&
+      (tab === 'report_homeroom' || tab === 'report_ledger')
+    ) {
+      setTab('report_teacher');
+    }
+  }, [isHomeroomTeacher, tab]);
 
   // State Gabungan Bank Soal & Buat/Edit Paket Ujian
   const [isEditingExam, setIsEditingExam] = useState(false);
@@ -120,18 +201,14 @@ export default function TeacherDashboard({
   const [deletingExamId, setDeletingExamId] = useState(null);
   const [cloningExam, setCloningExam] = useState(null);
 
-  // 1. Filter Bank Soal Saya (data & angka banner muncul setelah kelas/mapel dipilih)
   const [myExamClassFilter, setMyExamClassFilter] = useState('');
   const [myExamSubjectFilter, setMyExamSubjectFilter] = useState('');
 
-  // 2. Filter Jadwal Seluruh Ujian (cukup pilih Tanggal saja)
   const [allSchedDateFilter, setAllSchedDateFilter] = useState('');
   const [showAdminScheduleSection, setShowAdminScheduleSection] = useState(false);
 
-  // 3. Filter Jadwal Mengawas Saya (cukup pilih Tanggal saja)
   const [proctorDateFilter, setProctorDateFilter] = useState('');
 
-  // 5. State Nilai & Koreksi Esai (angka banner muncul setelah data dimuat di panel)
   const [loadedGradesCount, setLoadedGradesCount] = useState(null);
   const [teacherKkmValue, setTeacherKkmValue] = useState(() => {
     const saved = readTeacherSavedKkm(currentUser?.id, 'ALL', 'ALL', 'ALL');
@@ -247,7 +324,6 @@ export default function TeacherDashboard({
     []
   );
 
-  // 1 & 5. Batasi ketat hanya paket soal & submission milik guru bersangkutan
   const myExams = useMemo(() => {
     const list = Array.isArray(exams) ? exams : [];
     if (!currentUser?.id) return [];
@@ -477,7 +553,6 @@ export default function TeacherDashboard({
     [schedules]
   );
 
-  // 2. Jadwal Seluruh Ujian (cukup filter tanggal saja)
   const availableScheduleDates = useMemo(
     () => [...new Set(safeSchedules.map((s) => s.exam_date).filter(Boolean))].sort(),
     [safeSchedules]
@@ -500,7 +575,6 @@ export default function TeacherDashboard({
     );
   }, [isAllSchedFilterSelected, filteredAllSchedules]);
 
-  // 3. Jadwal Mengawas Saya (cukup filter tanggal saja)
   const isMyProctorSlot = useCallback(
     (slot) => {
       const proctor = String(
@@ -550,7 +624,6 @@ export default function TeacherDashboard({
     );
   }, [isProctorFilterSelected, myProctorSchedules]);
 
-  // 4. Prop user khusus Live Monitoring agar guru dapat memilih & memantau seluruh mapel
   const liveMonitorViewerUser = useMemo(
     () => ({
       ...currentUser,
@@ -882,8 +955,6 @@ export default function TeacherDashboard({
 
   return (
     <div className="space-y-6">
-      {/* NAVIGASI TAB GURU (Angka badge hanya muncul setelah filter/data dipilih) */}
-    {/* NAVIGASI TAB GURU (Angka badge hanya muncul setelah filter/data dipilih) */}
       <div className="flex overflow-x-auto gap-2 pb-1">
         <TabButton
           active={tab === 'exams'}
@@ -953,15 +1024,6 @@ export default function TeacherDashboard({
           label="Berita Acara & Absensi"
         />
         <TabButton
-          active={tab === 'report_homeroom'}
-          onClick={() => {
-            setIsEditingExam(false);
-            setTab('report_homeroom');
-          }}
-          icon={<BookOpen className="w-4 h-4" />}
-          label="Wali Kelas & P5"
-        />
-        <TabButton
           active={tab === 'report_teacher'}
           onClick={() => {
             setIsEditingExam(false);
@@ -970,6 +1032,17 @@ export default function TeacherDashboard({
           icon={<ClipboardEdit className="w-4 h-4" />}
           label="Input Rapor & TP"
         />
+        {isHomeroomTeacher && (
+          <TabButton
+            active={tab === 'report_homeroom'}
+            onClick={() => {
+              setIsEditingExam(false);
+              setTab('report_homeroom');
+            }}
+            icon={<BookOpen className="w-4 h-4" />}
+            label="Wali Kelas & P5"
+          />
+        )}
         <TabButton
           active={tab === 'erapor'}
           onClick={() => {
@@ -979,18 +1052,19 @@ export default function TeacherDashboard({
           icon={<FileSpreadsheet className="w-4 h-4" />}
           label="e-Rapor Dinas"
         />
-        <TabButton
-          active={tab === 'report_ledger'}
-          onClick={() => {
-            setIsEditingExam(false);
-            setTab('report_ledger');
-          }}
-          icon={<FileSpreadsheet className="w-4 h-4" />}
-          label="Leger Rapor"
-        />
+        {isHomeroomTeacher && (
+          <TabButton
+            active={tab === 'report_ledger'}
+            onClick={() => {
+              setIsEditingExam(false);
+              setTab('report_ledger');
+            }}
+            icon={<FileSpreadsheet className="w-4 h-4" />}
+            label="Leger Rapor"
+          />
+        )}
       </div>
 
-      {/* TAB 1: BANK SOAL & BUAT/EDIT PAKET UJIAN */}
       {tab === 'exams' && (
         <>
           {isEditingExam ? (
@@ -1324,7 +1398,6 @@ export default function TeacherDashboard({
         </>
       )}
 
-      {/* TAB 2: JADWAL SELURUH UJIAN (Filter Tanggal Saja) */}
       {tab === 'all_schedules' && (
         <div className="space-y-4">
           <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
@@ -1460,7 +1533,6 @@ export default function TeacherDashboard({
         </div>
       )}
 
-      {/* TAB 3: JADWAL MENGAWAS SAYA (Filter Tanggal Saja) */}
       {tab === 'proctor_schedules' && (
         <div className="space-y-4">
           <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
@@ -1590,7 +1662,6 @@ export default function TeacherDashboard({
         </div>
       )}
 
-      {/* TAB 4: LIVE MONITORING (Guru dapat memantau seluruh mapel & dropdown aktif) */}
       {tab === 'live' && (
         <LiveMonitoringPanel
           exams={exams}
@@ -1606,7 +1677,6 @@ export default function TeacherDashboard({
         />
       )}
 
-      {/* TAB 5: NILAI & KOREKSI ESAI (Dibatasi hanya paket & nilai milik guru bersangkutan) */}
       {tab === 'grades' && (
         <div className="space-y-3">
           <div className="bg-white px-4 py-3 rounded-2xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
@@ -1663,7 +1733,6 @@ export default function TeacherDashboard({
         </div>
       )}
 
-      {/* TAB 6: BERITA ACARA & ABSENSI */}
       {tab === 'berita_acara' && (
         <BeritaAcaraAttendancePanel
           exams={exams}
@@ -1675,7 +1744,30 @@ export default function TeacherDashboard({
         />
       )}
 
-      {/* TAB 7: E-RAPOR DINAS */}
+      {tab === 'report_teacher' && (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <ReportTeacherModule
+            currentUser={currentUser}
+            users={users}
+            exams={exams}
+            assignedSubjectIds={assignedSubjectIds}
+            assignedClasses={assignedClasses}
+            showToast={showToast}
+          />
+        </div>
+      )}
+
+      {tab === 'report_homeroom' && isHomeroomTeacher && (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <ReportHomeroomModule
+            currentUser={currentUser}
+            users={users}
+            assignedClasses={homeroomClasses}
+            showToast={showToast}
+          />
+        </div>
+      )}
+
       {tab === 'erapor' && (
         <ERaporDinasPanel
           currentUser={currentUser}
@@ -1685,32 +1777,17 @@ export default function TeacherDashboard({
           showToast={showToast}
         />
       )}
-      {tab === 'report_teacher' && (
+
+      {tab === 'report_ledger' && isHomeroomTeacher && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-          <ReportTeacherModule
-            currentUser={currentUser}
+          <ReportLedgerPrintPanel
             users={users}
-            exams={exams}
+            assignedClasses={homeroomClasses}
             showToast={showToast}
           />
-        </div>
-      )}
-      {tab === 'report_homeroom' && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-          <ReportHomeroomModule
-            currentUser={currentUser}
-            users={users}
-            showToast={showToast}
-          />
-        </div>
-      )}
-      {tab === 'report_ledger' && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-          <ReportLedgerPrintPanel users={users} showToast={showToast} />
         </div>
       )}
 
-      {/* MODAL KOREKSI ESAI */}
       {gradingSubmission && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-2xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden">

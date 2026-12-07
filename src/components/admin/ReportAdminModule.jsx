@@ -1,30 +1,38 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import * as XLSX from 'xlsx';
 import {
   Settings,
   Users,
   BookOpen,
   UserCheck,
+  UserPlus,
+  BarChart3,
   Save,
   Plus,
+  Trash2,
   RefreshCw,
   Download,
   Upload,
   Info,
   Sparkles,
   FileSpreadsheet,
+  CheckCircle2,
+  AlertCircle,
+  Clock,
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 
 const TABS = [
-  { id: 'settings', label: 'Pengaturan Rapor', icon: Settings },
-  { id: 'students', label: 'Master Siswa', icon: Users },
+  { id: 'monitoring', label: 'Progres Nilai', icon: BarChart3 },
+  { id: 'assignments', label: 'Plotting Guru Mapel', icon: UserPlus },
   { id: 'homerooms', label: 'Wali Kelas', icon: UserCheck },
   { id: 'subjects', label: 'Mapel & Mapping', icon: BookOpen },
+  { id: 'students', label: 'Master Siswa', icon: Users },
+  { id: 'settings', label: 'Pengaturan Rapor', icon: Settings },
 ];
 
 export default function ReportAdminModule() {
-  const [activeTab, setActiveTab] = useState('settings');
+  const [activeTab, setActiveTab] = useState('monitoring');
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [importingExcel, setImportingExcel] = useState(false);
@@ -98,6 +106,17 @@ export default function ReportAdminModule() {
     is_active: true,
   });
 
+  // 5. Plotting Guru Mapel & Rekap Progres Nilai
+  const [assignments, setAssignments] = useState([]);
+  const [assignForm, setAssignForm] = useState({
+    teacher_id: '',
+    class_name: '',
+    subject_id: '',
+  });
+  const [gradeSummaryRows, setGradeSummaryRows] = useState([]);
+  const [filterClass, setFilterClass] = useState('');
+  const [filterStatus, setFilterStatus] = useState('ALL'); // 'ALL' | 'INCOMPLETE' | 'COMPLETE'
+
   const showNotice = (text, type = 'info') => {
     setNotice({ text, type });
     setTimeout(() => setNotice({ text: '', type: 'info' }), 4000);
@@ -106,15 +125,22 @@ export default function ReportAdminModule() {
   const loadTabData = async (tab = activeTab) => {
     setLoading(true);
     try {
+      // Selalu ambil pengaturan dasar agar tahun ajaran & semester aktif selalu sinkron
+      const { data: baseSettings, error: baseSetErr } = await supabase
+        .from('report_settings')
+        .select('*')
+        .order('id', { ascending: true })
+        .limit(1)
+        .maybeSingle();
+      if (baseSetErr) throw baseSetErr;
+
+      const mergedSettings = baseSettings ? { ...settings, ...baseSettings } : settings;
+      if (baseSettings) {
+        setSettings(mergedSettings);
+      }
+
       if (tab === 'settings') {
-        const { data, error } = await supabase
-          .from('report_settings')
-          .select('*')
-          .order('id', { ascending: true })
-          .limit(1)
-          .maybeSingle();
-        if (error) throw error;
-        if (data) setSettings((prev) => ({ ...prev, ...data }));
+        // Sudah termuat di atas
       }
 
       if (tab === 'students') {
@@ -172,6 +198,60 @@ export default function ReportAdminModule() {
           .order('name', { ascending: true });
         if (error) throw error;
         setSubjects(data || []);
+      }
+
+      if (tab === 'assignments' || tab === 'monitoring') {
+        const [
+          { data: guruData, error: gErr },
+          { data: subjData, error: sErr },
+          { data: hrData, error: hrErr },
+          { data: stuUsers, error: stuErr },
+          { data: assignData, error: aErr },
+          { data: gradesData, error: grErr },
+        ] = await Promise.all([
+          supabase
+            .from('users')
+            .select('id, name, username')
+            .eq('role', 'guru')
+            .order('name', { ascending: true }),
+          supabase
+            .from('report_subjects')
+            .select('id, code, name, report_label, report_sort_order, is_active')
+            .order('report_sort_order', { ascending: true, nullsFirst: false })
+            .order('name', { ascending: true }),
+          supabase
+            .from('report_homerooms')
+            .select('id, class_name, teacher_id, teacher_name')
+            .order('class_name', { ascending: true }),
+          supabase
+            .from('users')
+            .select('id, class_name')
+            .eq('role', 'siswa'),
+          supabase
+            .from('report_teacher_assignments')
+            .select('id, academic_year, semester, teacher_id, class_name, subject_id, assignment_role')
+            .eq('academic_year', mergedSettings.academic_year)
+            .eq('semester', mergedSettings.semester),
+          supabase
+            .from('report_grades')
+            .select('student_id, class_name, subject_id, final_score')
+            .eq('academic_year', mergedSettings.academic_year)
+            .eq('semester', mergedSettings.semester),
+        ]);
+
+        if (gErr) throw gErr;
+        if (sErr) throw sErr;
+        if (hrErr) throw hrErr;
+        if (stuErr) throw stuErr;
+        if (aErr) throw aErr;
+        if (grErr) throw grErr;
+
+        setTeachers(guruData || []);
+        setSubjects(subjData || []);
+        setHomerooms(hrData || []);
+        setStudents(stuUsers || []);
+        setAssignments(assignData || []);
+        setGradeSummaryRows(gradesData || []);
       }
     } catch (err) {
       showNotice(`Gagal memuat data: ${err.message}`, 'error');
@@ -426,7 +506,7 @@ export default function ReportAdminModule() {
     }
   };
 
-  // Simpan Wali Kelas
+  // Simpan Wali Kelas (report_homerooms + sinkronkan ke report_teacher_assignments)
   const handleSaveHomeroom = async (e) => {
     e.preventDefault();
     if (!homeroomForm.class_name.trim() || !homeroomForm.teacher_name.trim()) {
@@ -436,10 +516,13 @@ export default function ReportAdminModule() {
 
     setSaving(true);
     try {
+      const cleanClass = homeroomForm.class_name.trim().toUpperCase();
+      const resolvedTeacherId = homeroomForm.teacher_id || homeroomForm.teacher_name.trim();
+
       const payload = {
-        class_name: homeroomForm.class_name.trim().toUpperCase(),
+        class_name: cleanClass,
         phase: homeroomForm.phase.trim() || null,
-        teacher_id: homeroomForm.teacher_id || homeroomForm.teacher_name.trim(),
+        teacher_id: resolvedTeacherId,
         teacher_name: homeroomForm.teacher_name.trim(),
         teacher_nip: homeroomForm.teacher_nip.trim() || null,
         updated_at: new Date().toISOString(),
@@ -450,6 +533,24 @@ export default function ReportAdminModule() {
         .from('report_homerooms')
         .upsert(payload, { onConflict: 'id' });
       if (error) throw error;
+
+      // Sinkronkan peran wali kelas ke report_teacher_assignments agar konsisten dengan plotting
+      await supabase
+        .from('report_teacher_assignments')
+        .delete()
+        .eq('academic_year', settings.academic_year)
+        .eq('semester', settings.semester)
+        .eq('class_name', cleanClass)
+        .eq('assignment_role', 'homeroom');
+
+      await supabase.from('report_teacher_assignments').insert({
+        academic_year: settings.academic_year,
+        semester: settings.semester,
+        teacher_id: String(resolvedTeacherId),
+        class_name: cleanClass,
+        subject_id: null,
+        assignment_role: 'homeroom',
+      });
 
       setHomeroomForm({
         id: null,
@@ -519,6 +620,169 @@ export default function ReportAdminModule() {
     }
   };
 
+  // Tambah & Hapus Plotting Guru Mapel
+  const handleAddAssignment = async (e) => {
+    e.preventDefault();
+    const cleanClass = String(assignForm.class_name || '').trim().toUpperCase();
+    if (!assignForm.teacher_id || !cleanClass || !assignForm.subject_id) {
+      showNotice('Pilih guru, kelas, dan mata pelajaran terlebih dahulu.', 'error');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const { error } = await supabase.from('report_teacher_assignments').insert({
+        academic_year: settings.academic_year,
+        semester: settings.semester,
+        teacher_id: String(assignForm.teacher_id),
+        class_name: cleanClass,
+        subject_id: assignForm.subject_id,
+        assignment_role: 'subject_teacher',
+      });
+      if (error) throw error;
+
+      await loadTabData('assignments');
+      showNotice('Plotting guru mapel berhasil disimpan.');
+    } catch (err) {
+      showNotice(`Gagal menyimpan plotting: ${err.message}`, 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteAssignment = async (id) => {
+    if (!window.confirm('Hapus plotting guru mapel ini?')) return;
+    setSaving(true);
+    try {
+      const { error } = await supabase
+        .from('report_teacher_assignments')
+        .delete()
+        .eq('id', id);
+      if (error) throw error;
+      await loadTabData('assignments');
+      showNotice('Plotting berhasil dihapus.');
+    } catch (err) {
+      showNotice(`Gagal menghapus plotting: ${err.message}`, 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Rekap kelas, guru, dan progres input nilai per mapel
+  const teacherById = useMemo(() => {
+    const map = new Map();
+    (teachers || []).forEach((t) => map.set(String(t.id), t));
+    return map;
+  }, [teachers]);
+
+  const classOptions = useMemo(() => {
+    const setCls = new Set();
+    (students || []).forEach((s) => {
+      if (s.class_name) setCls.add(String(s.class_name).trim().toUpperCase());
+    });
+    (homerooms || []).forEach((h) => {
+      if (h.class_name) setCls.add(String(h.class_name).trim().toUpperCase());
+    });
+    (assignments || []).forEach((a) => {
+      if (a.class_name) setCls.add(String(a.class_name).trim().toUpperCase());
+    });
+    return [...setCls].sort();
+  }, [students, homerooms, assignments]);
+
+  const activeSubjects = useMemo(
+    () => (subjects || []).filter((s) => s.is_active !== false),
+    [subjects]
+  );
+
+  const monitoringRows = useMemo(() => {
+    const studentsCountByClass = new Map();
+    (students || []).forEach((s) => {
+      const cls = String(s.class_name || '').trim().toUpperCase();
+      if (!cls) return;
+      studentsCountByClass.set(cls, (studentsCountByClass.get(cls) || 0) + 1);
+    });
+
+    const homeroomByClass = new Map();
+    (homerooms || []).forEach((h) => {
+      const cls = String(h.class_name || '').trim().toUpperCase();
+      if (cls) homeroomByClass.set(cls, h.teacher_name);
+    });
+
+    const teachersByClassSubj = new Map();
+    (assignments || []).forEach((a) => {
+      if (a.assignment_role !== 'subject_teacher' || !a.subject_id) return;
+      const cls = String(a.class_name || '').trim().toUpperCase();
+      const key = `${cls}__${String(a.subject_id)}`;
+      const tName = teacherById.get(String(a.teacher_id))?.name || `Guru (${a.teacher_id})`;
+      if (!teachersByClassSubj.has(key)) teachersByClassSubj.set(key, []);
+      teachersByClassSubj.get(key).push(tName);
+    });
+
+    const filledStudentsByClassSubj = new Map();
+    (gradeSummaryRows || []).forEach((g) => {
+      const hasScore = g.final_score !== null && g.final_score !== undefined && g.final_score !== '';
+      if (!hasScore) return;
+      const cls = String(g.class_name || '').trim().toUpperCase();
+      const subjId = String(g.subject_id || '');
+      if (!cls || !subjId) return;
+      const key = `${cls}__${subjId}`;
+      if (!filledStudentsByClassSubj.has(key)) filledStudentsByClassSubj.set(key, new Set());
+      filledStudentsByClassSubj.get(key).add(String(g.student_id));
+    });
+
+    const rows = [];
+    classOptions.forEach((cls) => {
+      const totalStudents = studentsCountByClass.get(cls) || 0;
+      const waliName = homeroomByClass.get(cls) || '-';
+
+      activeSubjects.forEach((subj) => {
+        const key = `${cls}__${String(subj.id)}`;
+        const guruList = teachersByClassSubj.get(key) || [];
+        const filledCount = filledStudentsByClassSubj.get(key)?.size || 0;
+        const isComplete = totalStudents > 0 && filledCount >= totalStudents;
+        const status = isComplete
+          ? 'COMPLETE'
+          : filledCount > 0
+            ? 'PARTIAL'
+            : 'NOT_STARTED';
+
+        rows.push({
+          key,
+          className: cls,
+          waliName,
+          subjectName: subj.report_label || subj.name,
+          guruText: guruList.length > 0 ? guruList.join(', ') : 'Belum di-plotting',
+          hasGuru: guruList.length > 0,
+          filledCount,
+          totalStudents,
+          status,
+        });
+      });
+    });
+
+    return rows.filter((r) => {
+      if (filterClass && r.className !== filterClass) return false;
+      if (filterStatus === 'INCOMPLETE') return r.status !== 'COMPLETE';
+      if (filterStatus === 'COMPLETE') return r.status === 'COMPLETE';
+      return true;
+    });
+  }, [
+    students,
+    homerooms,
+    assignments,
+    teacherById,
+    gradeSummaryRows,
+    classOptions,
+    activeSubjects,
+    filterClass,
+    filterStatus,
+  ]);
+
+  const subjectTeacherAssignments = useMemo(
+    () => (assignments || []).filter((a) => a.assignment_role === 'subject_teacher'),
+    [assignments]
+  );
+
   const inputClass =
     'w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 outline-none transition';
 
@@ -536,11 +800,11 @@ export default function ReportAdminModule() {
                 Manajemen e-Rapor Kurikulum Merdeka
               </h2>
               <span className="hidden sm:inline-flex px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-indigo-50 text-indigo-700 border border-indigo-100">
-                Panel Admin
+                Panel Admin • {settings.academic_year} ({settings.semester})
               </span>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              Kelola identitas sekolah, bobot penilaian, master biodata siswa, wali kelas, dan pemetaan mata pelajaran.
+              Pantau progres input nilai per mapel, plotting guru mapel &amp; wali kelas, serta kelola master data rapor.
             </p>
           </div>
         </div>
@@ -591,14 +855,230 @@ export default function ReportAdminModule() {
         })}
       </div>
 
-      {/* TAB 1: PENGATURAN RAPOR */}
+      {/* TAB BARU 1: MONITORING PROGRES INPUT NILAI */}
+      {activeTab === 'monitoring' && (
+        <div className="space-y-4">
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap gap-2">
+              <select
+                value={filterClass}
+                onChange={(e) => setFilterClass(e.target.value)}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700"
+              >
+                <option value="">Semua Kelas</option>
+                {classOptions.map((cls) => (
+                  <option key={cls} value={cls}>
+                    Kelas {cls}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={filterStatus}
+                onChange={(e) => setFilterStatus(e.target.value)}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700"
+              >
+                <option value="ALL">Semua Status Kelengkapan</option>
+                <option value="INCOMPLETE">Belum / Sebagian Terisi</option>
+                <option value="COMPLETE">Sudah Lengkap</option>
+              </select>
+            </div>
+
+            <div className="text-xs text-slate-500">
+              Total baris tampil: <b>{monitoringRows.length}</b>
+            </div>
+          </div>
+
+          <div className="bg-white overflow-x-auto rounded-2xl border border-slate-200/80 shadow-xs">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
+                <tr>
+                  <th className="px-4 py-3">Kelas</th>
+                  <th className="px-4 py-3">Wali Kelas</th>
+                  <th className="px-4 py-3">Mata Pelajaran</th>
+                  <th className="px-4 py-3">Guru Pengampu</th>
+                  <th className="px-4 py-3 text-center">Progres Siswa</th>
+                  <th className="px-4 py-3 text-center">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {monitoringRows.map((row) => (
+                  <tr key={row.key} className="hover:bg-slate-50/80">
+                    <td className="px-4 py-3 font-bold text-indigo-700">{row.className}</td>
+                    <td className="px-4 py-3 text-slate-600">{row.waliName}</td>
+                    <td className="px-4 py-3 font-bold text-slate-800">{row.subjectName}</td>
+                    <td className="px-4 py-3">
+                      <span className={row.hasGuru ? 'text-slate-700 font-medium' : 'text-rose-600 font-bold'}>
+                        {row.guruText}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-center font-mono font-bold text-slate-800">
+                      {row.filledCount}/{row.totalStudents}
+                    </td>
+                    <td className="px-4 py-3 text-center">
+                      {row.status === 'COMPLETE' ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                          <CheckCircle2 className="h-3 w-3" />
+                          Lengkap
+                        </span>
+                      ) : row.status === 'PARTIAL' ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
+                          <Clock className="h-3 w-3" />
+                          Sebagian
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2.5 py-0.5 text-[11px] font-bold text-rose-700">
+                          <AlertCircle className="h-3 w-3" />
+                          Belum Input
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+                {monitoringRows.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="p-8 text-center text-slate-400">
+                      Belum ada data kelas/mapel untuk ditampilkan.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB BARU 2: PLOTTING GURU MAPEL */}
+      {activeTab === 'assignments' && (
+        <div className="space-y-4">
+          <form
+            onSubmit={handleAddAssignment}
+            className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs space-y-4"
+          >
+            <div>
+              <h3 className="text-sm font-extrabold text-slate-800">
+                Plotting Guru Mata Pelajaran per Kelas
+              </h3>
+              <p className="text-xs text-slate-500">
+                Guru hanya akan melihat dan mengisi nilai untuk kelas serta mata pelajaran yang diplot di sini.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">Guru Mapel *</label>
+                <select
+                  className={inputClass}
+                  value={assignForm.teacher_id}
+                  onChange={(e) => setAssignForm({ ...assignForm, teacher_id: e.target.value })}
+                >
+                  <option value="">-- Pilih Guru --</option>
+                  {teachers.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">Kelas *</label>
+                <input
+                  list="plotting-class-list"
+                  className={inputClass}
+                  placeholder="Contoh: X-A atau 10.1"
+                  value={assignForm.class_name}
+                  onChange={(e) => setAssignForm({ ...assignForm, class_name: e.target.value })}
+                />
+                <datalist id="plotting-class-list">
+                  {classOptions.map((cls) => (
+                    <option key={cls} value={cls} />
+                  ))}
+                </datalist>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">Mata Pelajaran *</label>
+                <select
+                  className={inputClass}
+                  value={assignForm.subject_id}
+                  onChange={(e) => setAssignForm({ ...assignForm, subject_id: e.target.value })}
+                >
+                  <option value="">-- Pilih Mapel --</option>
+                  {activeSubjects.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.report_label || s.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex items-end">
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-50 shadow-xs transition"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Simpan Plotting</span>
+                </button>
+              </div>
+            </div>
+          </form>
+
+          <div className="bg-white overflow-x-auto rounded-2xl border border-slate-200/80 shadow-xs">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
+                <tr>
+                  <th className="px-4 py-3">Guru</th>
+                  <th className="px-4 py-3">Kelas</th>
+                  <th className="px-4 py-3">Mata Pelajaran</th>
+                  <th className="px-4 py-3 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {subjectTeacherAssignments.map((a) => {
+                  const tName = teacherById.get(String(a.teacher_id))?.name || `ID: ${a.teacher_id}`;
+                  const subj = (subjects || []).find((s) => String(s.id) === String(a.subject_id));
+                  return (
+                    <tr key={a.id} className="hover:bg-slate-50/80">
+                      <td className="px-4 py-3 font-bold text-slate-800">{tName}</td>
+                      <td className="px-4 py-3 font-bold text-indigo-700">{a.class_name}</td>
+                      <td className="px-4 py-3 text-slate-700">{subj?.report_label || subj?.name || '-'}</td>
+                      <td className="px-4 py-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteAssignment(a.id)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white font-bold transition"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>Hapus</span>
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {subjectTeacherAssignments.length === 0 && (
+                  <tr>
+                    <td colSpan={4} className="p-8 text-center text-slate-400">
+                      Belum ada plotting guru mapel pada periode ini.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 1 ASLI: PENGATURAN RAPOR */}
       {activeTab === 'settings' && (
         <form
           onSubmit={handleSaveSettings}
           className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-xs space-y-5"
         >
           <div className="border-b border-slate-100 pb-3">
-            <h3 className="text-sm font-extrabold text-slate-800">Identitas Satuan Pendidikan & Periode Aktif</h3>
+            <h3 className="text-sm font-extrabold text-slate-800">Identitas Satuan Pendidikan &amp; Periode Aktif</h3>
             <p className="text-xs text-slate-500">Data ini otomatis dicetak pada sampul dan halaman pengesahan e-Rapor siswa.</p>
           </div>
 
@@ -622,7 +1102,7 @@ export default function ReportAdminModule() {
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1.5">Tahun Ajaran & Semester</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">Tahun Ajaran &amp; Semester</label>
               <div className="flex gap-2">
                 <input
                   className={inputClass}
@@ -660,7 +1140,7 @@ export default function ReportAdminModule() {
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1.5">Kota/Kabupaten & Tanggal Rapor</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">Kota/Kabupaten &amp; Tanggal Rapor</label>
               <div className="flex gap-2">
                 <input
                   className={inputClass}
@@ -769,10 +1249,9 @@ export default function ReportAdminModule() {
         </form>
       )}
 
-      {/* TAB 2: MASTER SISWA (MANUAL + IMPORT EXCEL + TEMPLATE) */}
+      {/* TAB 2 ASLI: MASTER SISWA */}
       {activeTab === 'students' && (
         <div className="space-y-4">
-          {/* Banner Import Massal Excel */}
           <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
@@ -780,7 +1259,7 @@ export default function ReportAdminModule() {
               </div>
               <div>
                 <h3 className="text-sm font-extrabold text-slate-800">
-                  Import Massal Master Siswa & Biodata Rapor (.xlsx)
+                  Import Massal Master Siswa &amp; Biodata Rapor (.xlsx)
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
                   Kolom template: <b>nama</b>, <b>username</b>, <b>password</b>, <b>kelas</b>, <b>nis</b>, <b>nisn</b>, <b>jenis_kelamin</b> (L/P), <b>tempat_lahir</b>, <b>tanggal_lahir</b>, <b>nama_ayah</b>, <b>nama_ibu</b>.
@@ -821,7 +1300,6 @@ export default function ReportAdminModule() {
             </div>
           </div>
 
-          {/* Form Input / Edit Manual */}
           <form
             onSubmit={handleSaveStudent}
             className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs space-y-4"
@@ -939,7 +1417,6 @@ export default function ReportAdminModule() {
             </div>
           </form>
 
-          {/* Tabel Daftar Siswa */}
           <div className="bg-white overflow-x-auto rounded-2xl border border-slate-200/80 shadow-xs">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
@@ -1005,7 +1482,7 @@ export default function ReportAdminModule() {
         </div>
       )}
 
-      {/* TAB 3: WALI KELAS */}
+      {/* TAB 3 ASLI: WALI KELAS */}
       {activeTab === 'homerooms' && (
         <div className="space-y-4">
           <form
@@ -1014,7 +1491,7 @@ export default function ReportAdminModule() {
           >
             <div>
               <h3 className="text-sm font-extrabold text-slate-800">Penugasan Wali Kelas per Rombel</h3>
-              <p className="text-xs text-slate-500">Hubungkan kelas dengan akun guru agar guru dapat mengakses menu Wali Kelas & P5.</p>
+              <p className="text-xs text-slate-500">Hubungkan kelas dengan akun guru agar guru dapat mengakses menu Wali Kelas &amp; P5.</p>
             </div>
 
             <div className="grid grid-cols-1 gap-3 md:grid-cols-5">
@@ -1062,13 +1539,13 @@ export default function ReportAdminModule() {
                 <label className="block text-[11px] font-bold text-slate-600 mb-1">Nama Tercetak di Rapor *</label>
                 <input
                   className={inputClass}
-                  placeholder="Nama lengkap & gelar"
+                  placeholder="Nama lengkap &amp; gelar"
                   value={homeroomForm.teacher_name}
                   onChange={(e) => setHomeroomForm({ ...homeroomForm, teacher_name: e.target.value })}
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">NIP / NIY & Simpan</label>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">NIP / NIY &amp; Simpan</label>
                 <div className="flex gap-2">
                   <input
                     className={inputClass}
@@ -1130,7 +1607,7 @@ export default function ReportAdminModule() {
         </div>
       )}
 
-      {/* TAB 4: MAPEL & MAPPING RAPOR (DILENGKAPI LABEL & PETUNJUK TIAP KOLOM) */}
+      {/* TAB 4 ASLI: MAPEL & MAPPING RAPOR */}
       {activeTab === 'subjects' && (
         <div className="space-y-4">
           <form
@@ -1140,7 +1617,7 @@ export default function ReportAdminModule() {
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-sm font-extrabold text-slate-800">
-                  {subjectForm.id ? 'Edit Pengaturan Mata Pelajaran' : 'Tambah & Pemetaan Mata Pelajaran Rapor'}
+                  {subjectForm.id ? 'Edit Pengaturan Mata Pelajaran' : 'Tambah &amp; Pemetaan Mata Pelajaran Rapor'}
                 </h3>
                 <p className="text-xs text-slate-500">
                   Setiap kolom memiliki keterangan fungsi agar urutan, pengelompokan, KKTP, dan penggabungan nilai di e-Rapor sesuai standar dinas.
@@ -1172,7 +1649,6 @@ export default function ReportAdminModule() {
             </div>
 
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
-              {/* 1. Kode Mapel */}
               <div className="p-3 rounded-xl bg-slate-50/70 border border-slate-200/80">
                 <label className="block text-xs font-bold text-slate-800 mb-1">
                   1. Kode Mapel <span className="text-rose-500">*</span>
@@ -1184,11 +1660,10 @@ export default function ReportAdminModule() {
                   onChange={(e) => setSubjectForm({ ...subjectForm, code: e.target.value })}
                 />
                 <p className="mt-1.5 text-[11px] leading-snug text-slate-500">
-                  Kode unik singkat identitas mata pelajaran di database & template Excel.
+                  Kode unik singkat identitas mata pelajaran di database &amp; template Excel.
                 </p>
               </div>
 
-              {/* 2. Nama Mapel Sistem */}
               <div className="p-3 rounded-xl bg-slate-50/70 border border-slate-200/80">
                 <label className="block text-xs font-bold text-slate-800 mb-1">
                   2. Nama Mapel (Input Guru) <span className="text-rose-500">*</span>
@@ -1200,11 +1675,10 @@ export default function ReportAdminModule() {
                   onChange={(e) => setSubjectForm({ ...subjectForm, name: e.target.value })}
                 />
                 <p className="mt-1.5 text-[11px] leading-snug text-slate-500">
-                  Nama mapel yang dipilih guru pada halaman <b>Input Rapor & TP</b>.
+                  Nama mapel yang dipilih guru pada halaman <b>Input Rapor &amp; TP</b>.
                 </p>
               </div>
 
-              {/* 3. Label Cetak di Rapor */}
               <div className="p-3 rounded-xl bg-slate-50/70 border border-slate-200/80">
                 <label className="block text-xs font-bold text-slate-800 mb-1">
                   3. Nama Tercetak di Rapor
@@ -1220,7 +1694,6 @@ export default function ReportAdminModule() {
                 </p>
               </div>
 
-              {/* 4. Kelompok Mapel Rapor */}
               <div className="p-3 rounded-xl bg-slate-50/70 border border-slate-200/80">
                 <label className="block text-xs font-bold text-slate-800 mb-1">
                   4. Kelompok Rapor
@@ -1241,11 +1714,10 @@ export default function ReportAdminModule() {
                   <option value="Muatan Lokal">C. Muatan Lokal</option>
                 </select>
                 <p className="mt-1.5 text-[11px] leading-snug text-slate-500">
-                  Menentukan bagian pengelompokan mapel di lembaran cetak rapor & leger.
+                  Menentukan bagian pengelompokan mapel di lembaran cetak rapor &amp; leger.
                 </p>
               </div>
 
-              {/* 5. Nomor Urut Tampil */}
               <div className="p-3 rounded-xl bg-slate-50/70 border border-slate-200/80">
                 <label className="block text-xs font-bold text-slate-800 mb-1">
                   5. Nomor Urut di Rapor
@@ -1263,7 +1735,6 @@ export default function ReportAdminModule() {
                 </p>
               </div>
 
-              {/* 6. KKTP / KKM */}
               <div className="p-3 rounded-xl bg-slate-50/70 border border-slate-200/80">
                 <label className="block text-xs font-bold text-slate-800 mb-1">
                   6. Nilai KKTP (Ketuntasan)
@@ -1282,7 +1753,6 @@ export default function ReportAdminModule() {
                 </p>
               </div>
 
-              {/* 7. Gabung Mapel (Mapping) */}
               <div className="p-3 rounded-xl bg-slate-50/70 border border-slate-200/80">
                 <label className="block text-xs font-bold text-slate-800 mb-1">
                   7. Mapping Penggabungan Nilai
@@ -1308,7 +1778,6 @@ export default function ReportAdminModule() {
                 </p>
               </div>
 
-              {/* 8. Tombol Simpan */}
               <div className="p-3 rounded-xl bg-indigo-50/50 border border-indigo-100 flex flex-col justify-between">
                 <div>
                   <span className="block text-xs font-bold text-indigo-950 mb-1">8. Simpan Konfigurasi</span>
@@ -1382,3 +1851,7 @@ export default function ReportAdminModule() {
     </div>
   );
 }
+```[cite: 4]
+
+### Langkah Berikutnya
+Setelah Anda pasang versi `ReportAdminModule.jsx` ini, kita lanjut ke **pembatasan di sisi Guru & Wali Kelas** (agar kelas & mapel di `ReportTeacherModule` mengikuti plotting guru, tab Wali Kelas muncul sesuai peran wali kelas, dan cetak rapor memvalidasi kelengkapan nilai seluruh mapel). Mau langsung saya buatkan atau unggah dulu `ReportTeacherModule.jsx` / `TeacherDashboard.jsx` yang terpasang sekarang?

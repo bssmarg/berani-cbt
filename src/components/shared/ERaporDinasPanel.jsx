@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   Printer,
   FileSpreadsheet,
@@ -13,6 +13,7 @@ import {
   ChevronUp,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
+import { supabase } from '../../lib/supabase';
 
 const DOC_TYPES = [
   {
@@ -90,6 +91,24 @@ function getCapaianDeskripsi(subject, score, kktp = 75) {
   return `Perlu bimbingan dan pendampingan terarah untuk mencapai kompetensi dasar pada mata pelajaran ${subj}.`;
 }
 
+function resolveTeacherDescription(gradeRecord, subjectName, score, kktp = 75) {
+  if (gradeRecord) {
+    const directDesc = String(gradeRecord.competency_desc || '').trim();
+    if (directDesc) return directDesc;
+
+    const highText = String(gradeRecord.highest_desc || '').trim();
+    const lowText = String(gradeRecord.lowest_desc || '').trim();
+    if (highText || lowText) {
+      const subjLabel = subjectName ? ` mata pelajaran ${subjectName}` : '';
+      if (highText && lowText) {
+        return `Pada${subjLabel}, peserta didik ${highText.replace(/\.$/, '')}; namun ${lowText.charAt(0).toLowerCase()}${lowText.slice(1)}`;
+      }
+      return `Pada${subjLabel}, peserta didik ${(highText || lowText).charAt(0).toLowerCase()}${(highText || lowText).slice(1)}`;
+    }
+  }
+  return getCapaianDeskripsi(subjectName, score, kktp);
+}
+
 function escapeHtml(str) {
   return String(str ?? '')
     .replace(/&/g, '&amp;')
@@ -123,6 +142,9 @@ export default function ERaporDinasPanel({
   const [subjectGroupOverrides, setSubjectGroupOverrides] = useState({});
   const [gradeAdjustmentsMap, setGradeAdjustmentsMap] = useState({});
   const [activeEditorStudentId, setActiveEditorStudentId] = useState('');
+
+  const [reportSubjectsMap, setReportSubjectsMap] = useState(new Map());
+  const [reportGradesList, setReportGradesList] = useState([]);
 
   const [schoolName, setSchoolName] = useState('SMA IT RIJALUL GOD');
   const [npsn, setNpsn] = useState('-');
@@ -205,6 +227,39 @@ export default function ERaporDinasPanel({
     [targetStudents]
   );
 
+  const loadTeacherReportData = useCallback(async () => {
+    try {
+      const [{ data: subjRows, error: sErr }, { data: gradeRows, error: gErr }] =
+        await Promise.all([
+          supabase
+            .from('report_subjects')
+            .select('id, code, name, report_label, kktp, is_active')
+            .eq('is_active', true),
+          supabase
+            .from('report_grades')
+            .select(
+              'student_id, class_name, subject_id, final_score, competency_desc, highest_desc, lowest_desc'
+            ),
+        ]);
+
+      if (sErr) throw sErr;
+      if (gErr) throw gErr;
+
+      const sMap = new Map();
+      (Array.isArray(subjRows) ? subjRows : []).forEach((subj) => {
+        sMap.set(String(subj.id), subj);
+      });
+      setReportSubjectsMap(sMap);
+      setReportGradesList(Array.isArray(gradeRows) ? gradeRows : []);
+    } catch {
+      // Biarkan fallback berjalan bila tabel belum tersedia
+    }
+  }, []);
+
+  useEffect(() => {
+    loadTeacherReportData();
+  }, [loadTeacherReportData]);
+
   const relevantSubmissions = useMemo(
     () =>
       (Array.isArray(submissions) ? submissions : []).filter((sub) =>
@@ -224,8 +279,14 @@ export default function ERaporDinasPanel({
       );
       if (ex?.subject) subjSet.add(String(ex.subject).trim());
     });
+    (Array.isArray(reportGradesList) ? reportGradesList : []).forEach((gr) => {
+      if (!targetStudentIds.has(String(gr.student_id))) return;
+      const subj = reportSubjectsMap.get(String(gr.subject_id));
+      const label = subj?.report_label || subj?.name;
+      if (label) subjSet.add(String(label).trim());
+    });
     return [...subjSet].sort();
-  }, [exams, relevantSubmissions]);
+  }, [exams, relevantSubmissions, reportGradesList, targetStudentIds, reportSubjectsMap]);
 
   const getSubjectGroupId = (subjName) => {
     const key = String(subjName || '').trim().toLowerCase();
@@ -380,21 +441,40 @@ export default function ERaporDinasPanel({
         }
       });
 
+      const gradeRecBySubjKey = new Map();
+      (Array.isArray(reportGradesList) ? reportGradesList : []).forEach((gr) => {
+        if (String(gr.student_id) !== String(stu.id)) return;
+        const subj = reportSubjectsMap.get(String(gr.subject_id));
+        const label = String(subj?.report_label || subj?.name || '').trim();
+        if (!label) return;
+        const key = label.toLowerCase();
+        if (!gradeRecBySubjKey.has(key)) {
+          gradeRecBySubjKey.set(key, {
+            ...gr,
+            subjectLabel: label,
+            kktp: subj?.kktp ?? kktpNum,
+          });
+        }
+      });
+
       const subjNamesUnion = new Set([
         ...availableSubjects,
         ...Array.from(bestExamBySubject.keys()),
+        ...Array.from(gradeRecBySubjKey.values()).map((item) => item.subjectLabel),
       ]);
 
       const allSubjectRows = Array.from(subjNamesUnion).map((subjName) => {
-        const calc = computeEffectiveSubjectScore(
-          stu.id,
-          subjName,
-          bestExamBySubject.get(subjName)
-        );
+        const matchedGradeRec = gradeRecBySubjKey.get(String(subjName).trim().toLowerCase());
+        const baseScore = bestExamBySubject.has(subjName)
+          ? bestExamBySubject.get(subjName)
+          : matchedGradeRec?.final_score;
+
+        const calc = computeEffectiveSubjectScore(stu.id, subjName, baseScore);
         const groupId = getSubjectGroupId(subjName);
         const groupMeta =
           SUBJECT_GROUPS.find((g) => g.id === groupId) || SUBJECT_GROUPS[0];
         const displayScore = calc.finalScore !== null ? calc.finalScore : '-';
+        const effectiveKktp = matchedGradeRec?.kktp ?? kktpNum;
 
         return {
           subject: subjName,
@@ -408,9 +488,14 @@ export default function ERaporDinasPanel({
           numericScore: calc.finalScore,
           predicate:
             calc.finalScore !== null
-              ? getPredicateShort(calc.finalScore, kktpNum)
+              ? getPredicateShort(calc.finalScore, effectiveKktp)
               : '-',
-          capaian: getCapaianDeskripsi(subjName, calc.finalScore, kktpNum),
+          capaian: resolveTeacherDescription(
+            matchedGradeRec,
+            subjName,
+            calc.finalScore,
+            effectiveKktp
+          ),
         };
       });
 
@@ -468,6 +553,8 @@ export default function ERaporDinasPanel({
     kokurikulerNotesMap,
     subjectGroupOverrides,
     gradeAdjustmentsMap,
+    reportGradesList,
+    reportSubjectsMap,
   ]);
 
   const kokurikulerRows = useMemo(() => {

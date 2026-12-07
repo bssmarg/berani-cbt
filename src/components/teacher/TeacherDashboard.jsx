@@ -1681,7 +1681,7 @@ export default function TeacherDashboard({
         <div className="space-y-3">
           <div className="bg-white px-4 py-3 rounded-2xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
             <div className="text-xs">
-              <span className="font-bold text-slate-700">Standar KKM Ketuntasan (Guru): </span>
+              <span className="font-bold text-slate-700">Standar KKTP Ketuntasan (Guru): </span>
               <span className="font-extrabold text-indigo-700">{teacherKkmValue}</span>
               <span className="text-slate-400 ml-1.5">(Tersimpan otomatis per paket/kelas/mapel)</span>
             </div>
@@ -1707,7 +1707,7 @@ export default function TeacherDashboard({
                 onClick={() => handleSaveTeacherKkm(teacherKkmDraft)}
                 className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition"
               >
-                Simpan KKM
+                Simpan KKTP
               </button>
             </div>
           </div>

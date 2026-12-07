@@ -125,7 +125,6 @@ export default function ReportAdminModule() {
   const loadTabData = async (tab = activeTab) => {
     setLoading(true);
     try {
-      // Selalu ambil pengaturan dasar agar tahun ajaran & semester aktif selalu sinkron
       const { data: baseSettings, error: baseSetErr } = await supabase
         .from('report_settings')
         .select('*')
@@ -137,10 +136,6 @@ export default function ReportAdminModule() {
       const mergedSettings = baseSettings ? { ...settings, ...baseSettings } : settings;
       if (baseSettings) {
         setSettings(mergedSettings);
-      }
-
-      if (tab === 'settings') {
-        // Sudah termuat di atas
       }
 
       if (tab === 'students') {
@@ -534,7 +529,6 @@ export default function ReportAdminModule() {
         .upsert(payload, { onConflict: 'id' });
       if (error) throw error;
 
-      // Sinkronkan peran wali kelas ke report_teacher_assignments agar konsisten dengan plotting
       await supabase
         .from('report_teacher_assignments')
         .delete()
@@ -668,7 +662,6 @@ export default function ReportAdminModule() {
     }
   };
 
-  // Rekap kelas, guru, dan progres input nilai per mapel
   const teacherById = useMemo(() => {
     const map = new Map();
     (teachers || []).forEach((t) => map.set(String(t.id), t));
@@ -1851,7 +1844,3 @@ export default function ReportAdminModule() {
     </div>
   );
 }
-```[cite: 4]
-
-### Langkah Berikutnya
-Setelah Anda pasang versi `ReportAdminModule.jsx` ini, kita lanjut ke **pembatasan di sisi Guru & Wali Kelas** (agar kelas & mapel di `ReportTeacherModule` mengikuti plotting guru, tab Wali Kelas muncul sesuai peran wali kelas, dan cetak rapor memvalidasi kelengkapan nilai seluruh mapel). Mau langsung saya buatkan atau unggah dulu `ReportTeacherModule.jsx` / `TeacherDashboard.jsx` yang terpasang sekarang?

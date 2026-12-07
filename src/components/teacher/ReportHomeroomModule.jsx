@@ -9,6 +9,9 @@ import {
   RefreshCw,
   FileSpreadsheet,
   Upload,
+  CheckCircle2,
+  AlertCircle,
+  Lock,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { supabase } from '../../lib/supabase';
@@ -34,8 +37,13 @@ function parseDayCount(val, fallback = 0) {
   return Number.isFinite(n) && n >= 0 ? Math.round(n) : fallback;
 }
 
-export default function ReportHomeroomModule({ currentUser, users = [], showToast }) {
-  const [subTab, setSubTab] = useState('homeroom'); // 'homeroom' | 'cocurricular'
+export default function ReportHomeroomModule({
+  currentUser,
+  users = [],
+  assignedClasses = [],
+  showToast,
+}) {
+  const [subTab, setSubTab] = useState('homeroom'); // 'homeroom' | 'cocurricular' | 'checklist'
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -52,8 +60,9 @@ export default function ReportHomeroomModule({ currentUser, users = [], showToas
   const [selectedClass, setSelectedClass] = useState('');
   const [homeroomRows, setHomeroomRows] = useState([]);
   const [cocurricularRows, setCocurricularRows] = useState([]);
+  const [activeSubjects, setActiveSubjects] = useState([]);
+  const [classGrades, setClassGrades] = useState([]);
 
-  // Form cepat untuk input/update Kokurikuler / P5 per siswa
   const [cucoForm, setCucoForm] = useState({
     studentId: '',
     recordType: 'kokurikuler',
@@ -70,11 +79,26 @@ export default function ReportHomeroomModule({ currentUser, users = [], showToas
   };
 
   const classOptions = useMemo(() => {
+    if (Array.isArray(assignedClasses) && assignedClasses.length > 0) {
+      return [...new Set(assignedClasses.map((c) => String(c).trim().toUpperCase()))].sort();
+    }
     const list = (users || [])
       .filter((u) => u.role === 'siswa' && u.class_name)
       .map((u) => String(u.class_name).trim().toUpperCase());
     return [...new Set(list)].sort();
-  }, [users]);
+  }, [assignedClasses, users]);
+
+  useEffect(() => {
+    if (classOptions.length === 1 && !selectedClass) {
+      setSelectedClass(classOptions[0]);
+    } else if (
+      selectedClass &&
+      classOptions.length > 0 &&
+      !classOptions.includes(selectedClass)
+    ) {
+      setSelectedClass(classOptions[0]);
+    }
+  }, [classOptions, selectedClass]);
 
   const studentsInClass = useMemo(() => {
     if (!selectedClass) return [];
@@ -87,29 +111,38 @@ export default function ReportHomeroomModule({ currentUser, users = [], showToas
       .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
   }, [users, selectedClass]);
 
-  // 1. Muat pengaturan rapor (periode & mode kokurikuler/P5)
   useEffect(() => {
     let active = true;
     (async () => {
       try {
-        const { data } = await supabase
-          .from('report_settings')
-          .select('academic_year, semester, cocurricular_mode, allow_homeroom_input')
-          .order('id', { ascending: true })
-          .limit(1)
-          .maybeSingle();
+        const [{ data: setData }, { data: subjData }] = await Promise.all([
+          supabase
+            .from('report_settings')
+            .select('academic_year, semester, cocurricular_mode, allow_homeroom_input')
+            .order('id', { ascending: true })
+            .limit(1)
+            .maybeSingle(),
+          supabase
+            .from('report_subjects')
+            .select('id, code, name, report_label, report_sort_order, is_active')
+            .order('report_sort_order', { ascending: true, nullsFirst: false })
+            .order('name', { ascending: true }),
+        ]);
 
-        if (!active || !data) return;
-        setPeriod({
-          academic_year: data.academic_year || '2026/2027',
-          semester: data.semester || 'Ganjil',
-          cocurricular_mode: data.cocurricular_mode || 'kokurikuler_2025',
-          allow_homeroom_input: data.allow_homeroom_input !== false,
-        });
-        setCucoForm((prev) => ({
-          ...prev,
-          recordType: data.cocurricular_mode === 'p5' ? 'p5' : 'kokurikuler',
-        }));
+        if (!active) return;
+        if (setData) {
+          setPeriod({
+            academic_year: setData.academic_year || '2026/2027',
+            semester: setData.semester || 'Ganjil',
+            cocurricular_mode: setData.cocurricular_mode || 'kokurikuler_2025',
+            allow_homeroom_input: setData.allow_homeroom_input !== false,
+          });
+          setCucoForm((prev) => ({
+            ...prev,
+            recordType: setData.cocurricular_mode === 'p5' ? 'p5' : 'kokurikuler',
+          }));
+        }
+        setActiveSubjects((subjData || []).filter((s) => s.is_active !== false));
       } catch (err) {
         notify(`Gagal memuat pengaturan periode: ${err.message}`, 'error');
       }
@@ -120,38 +153,48 @@ export default function ReportHomeroomModule({ currentUser, users = [], showToas
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 2. Muat data wali kelas & kokurikuler/P5 hanya saat kelas dipilih
   const loadClassHomeroomData = async () => {
     if (!selectedClass) {
       setHomeroomRows([]);
       setCocurricularRows([]);
+      setClassGrades([]);
       return;
     }
 
     setLoading(true);
     try {
-      const [{ data: hrRecs, error: hrErr }, { data: cuRecs, error: cuErr }] =
-        await Promise.all([
-          supabase
-            .from('report_homeroom_records')
-            .select(
-              'id, student_id, sick_days, permit_days, alpha_days, extracurriculars, homeroom_note, promotion_status'
-            )
-            .eq('academic_year', period.academic_year)
-            .eq('semester', period.semester)
-            .eq('class_name', selectedClass),
-          supabase
-            .from('report_p5_records')
-            .select(
-              'id, student_id, record_type, project_theme, project_title, predicate_code, dimensions, process_note'
-            )
-            .eq('academic_year', period.academic_year)
-            .eq('semester', period.semester)
-            .eq('class_name', selectedClass),
-        ]);
+      const [
+        { data: hrRecs, error: hrErr },
+        { data: cuRecs, error: cuErr },
+        { data: grRecs, error: grErr },
+      ] = await Promise.all([
+        supabase
+          .from('report_homeroom_records')
+          .select(
+            'id, student_id, sick_days, permit_days, alpha_days, extracurriculars, homeroom_note, promotion_status'
+          )
+          .eq('academic_year', period.academic_year)
+          .eq('semester', period.semester)
+          .eq('class_name', selectedClass),
+        supabase
+          .from('report_p5_records')
+          .select(
+            'id, student_id, record_type, project_theme, project_title, predicate_code, dimensions, process_note'
+          )
+          .eq('academic_year', period.academic_year)
+          .eq('semester', period.semester)
+          .eq('class_name', selectedClass),
+        supabase
+          .from('report_grades')
+          .select('student_id, subject_id, final_score')
+          .eq('academic_year', period.academic_year)
+          .eq('semester', period.semester)
+          .eq('class_name', selectedClass),
+      ]);
 
       if (hrErr) throw hrErr;
       if (cuErr) throw cuErr;
+      if (grErr) throw grErr;
 
       const hrMap = new Map(
         (hrRecs || []).map((r) => [String(r.student_id), r])
@@ -179,6 +222,7 @@ export default function ReportHomeroomModule({ currentUser, users = [], showToas
 
       setHomeroomRows(mergedHr);
       setCocurricularRows(cuRecs || []);
+      setClassGrades(grRecs || []);
       if (studentsInClass[0]) {
         setCucoForm((prev) => ({
           ...prev,
@@ -196,6 +240,37 @@ export default function ReportHomeroomModule({ currentUser, users = [], showToas
     loadClassHomeroomData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedClass, period.academic_year, period.semester, studentsInClass.length]);
+
+  const gradeChecklist = useMemo(() => {
+    const totalStudents = studentsInClass.length;
+    const filledBySubj = new Map();
+
+    (classGrades || []).forEach((g) => {
+      const hasScore =
+        g.final_score !== null && g.final_score !== undefined && g.final_score !== '';
+      if (!hasScore) return;
+      const key = String(g.subject_id || '');
+      if (!filledBySubj.has(key)) filledBySubj.set(key, new Set());
+      filledBySubj.get(key).add(String(g.student_id));
+    });
+
+    return activeSubjects.map((subj) => {
+      const filled = filledBySubj.get(String(subj.id))?.size || 0;
+      const complete = totalStudents > 0 && filled >= totalStudents;
+      return {
+        id: subj.id,
+        name: subj.report_label || subj.name,
+        filled,
+        total: totalStudents,
+        complete,
+      };
+    });
+  }, [studentsInClass.length, classGrades, activeSubjects]);
+
+  const incompleteSubjects = useMemo(
+    () => gradeChecklist.filter((item) => !item.complete),
+    [gradeChecklist]
+  );
 
   const updateRowField = (studentId, field, value) => {
     setHomeroomRows((prev) =>
@@ -238,7 +313,6 @@ export default function ReportHomeroomModule({ currentUser, users = [], showToas
     );
   };
 
-  // Generator catatan wali kelas otomatis yang ringan di browser
   const generateHomeroomNotes = () => {
     setHomeroomRows((prev) =>
       prev.map((r) => {
@@ -261,7 +335,6 @@ export default function ReportHomeroomModule({ currentUser, users = [], showToas
     notify('Catatan wali kelas berhasil disusun otomatis.');
   };
 
-  // Download template Excel Absensi, Ekskul & Catatan Wali Kelas
   const handleDownloadHomeroomTemplate = () => {
     if (!selectedClass || homeroomRows.length === 0) {
       notify('Pilih kelas binaan dengan data siswa terlebih dahulu.', 'error');
@@ -294,7 +367,6 @@ export default function ReportHomeroomModule({ currentUser, users = [], showToas
     notify('Template Excel Absensi & Catatan Wali Kelas berhasil diunduh.');
   };
 
-  // Import Excel Absensi, Ekskul & Catatan Wali Kelas
   const handleImportHomeroomExcel = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -394,7 +466,6 @@ export default function ReportHomeroomModule({ currentUser, users = [], showToas
     }
   };
 
-  // Simpan seluruh catatan wali kelas dalam 1 batch upsert
   const handleSaveHomeroomBatch = async () => {
     if (!period.allow_homeroom_input) {
       notify('Input wali kelas sedang ditutup oleh Admin.', 'error');
@@ -437,7 +508,6 @@ export default function ReportHomeroomModule({ currentUser, users = [], showToas
     }
   };
 
-  // Download template Excel Kokurikuler / P5
   const handleDownloadCocoTemplate = () => {
     if (!selectedClass || studentsInClass.length === 0) {
       notify('Pilih kelas binaan terlebih dahulu.', 'error');
@@ -466,7 +536,6 @@ export default function ReportHomeroomModule({ currentUser, users = [], showToas
     notify('Template Excel Kokurikuler / P5 berhasil diunduh.');
   };
 
-  // Import Excel Kokurikuler / P5 & simpan ke report_p5_records
   const handleImportCocoExcel = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -556,7 +625,6 @@ export default function ReportHomeroomModule({ currentUser, users = [], showToas
     }
   };
 
-  // Simpan catatan Kokurikuler / P5 ke report_p5_records
   const handleSaveCocurricular = async (e) => {
     e.preventDefault();
     if (!selectedClass || !cucoForm.studentId) {
@@ -629,6 +697,24 @@ export default function ReportHomeroomModule({ currentUser, users = [], showToas
     return map;
   }, [studentsInClass]);
 
+  if (classOptions.length === 0) {
+    return (
+      <div className="p-6">
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-center space-y-2">
+          <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center mx-auto">
+            <Lock className="w-5 h-5" />
+          </div>
+          <h3 className="text-sm font-bold text-amber-950">
+            Akun Belum Terdaftar Sebagai Wali Kelas
+          </h3>
+          <p className="text-xs text-amber-800 max-w-md mx-auto">
+            Hubungi Admin untuk menetapkan rombel perwalian Anda pada periode aktif (<b>{period.academic_year} • {period.semester}</b>).
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4 p-4">
       <input
@@ -661,7 +747,7 @@ export default function ReportHomeroomModule({ currentUser, users = [], showToas
           </p>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
             onClick={() => setSubTab('homeroom')}
@@ -686,21 +772,33 @@ export default function ReportHomeroomModule({ currentUser, users = [], showToas
             <Award className="h-3.5 w-3.5" />
             Kokurikuler / P5 ({cocurricularRows.length})
           </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('checklist')}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold ${
+              subTab === 'checklist'
+                ? 'bg-indigo-600 text-white'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            <CheckCircle2 className="h-3.5 w-3.5" />
+            Cek Nilai Mapel ({incompleteSubjects.length} belum)
+          </button>
         </div>
       </div>
 
-      {/* Filter Kelas */}
+      {/* Filter Kelas Binaan */}
       <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5">
         <div className="w-full sm:w-64">
           <label className="block text-[11px] font-bold text-slate-600 mb-1">
-            Pilih Kelas Binaan
+            Kelas Binaan Anda
           </label>
           <select
             value={selectedClass}
             onChange={(e) => setSelectedClass(e.target.value)}
             className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800"
           >
-            <option value="">-- Pilih Kelas --</option>
+            {classOptions.length > 1 && <option value="">-- Pilih Kelas --</option>}
             {classOptions.map((cls) => (
               <option key={cls} value={cls}>
                 Kelas {cls}
@@ -722,7 +820,66 @@ export default function ReportHomeroomModule({ currentUser, users = [], showToas
 
       {!selectedClass ? (
         <div className="rounded-2xl border border-dashed border-slate-300 p-8 text-center text-xs text-slate-500">
-          Pilih <b>Kelas Binaan</b> terlebih dahulu untuk menginput absensi, ekstrakurikuler, catatan wali kelas, atau kokurikuler/P5.
+          Pilih <b>Kelas Binaan</b> terlebih dahulu.
+        </div>
+      ) : subTab === 'checklist' ? (
+        <div className="space-y-3">
+          {incompleteSubjects.length > 0 ? (
+            <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-950">
+              <div className="font-extrabold mb-1">
+                Masih ada {incompleteSubjects.length} mata pelajaran yang nilainya belum lengkap di Kelas {selectedClass}:
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {incompleteSubjects.map((item) => (
+                  <span
+                    key={item.id}
+                    className="px-2.5 py-0.5 rounded-lg bg-white border border-amber-300 font-bold text-amber-900"
+                  >
+                    {item.name} ({item.filled}/{item.total})
+                  </span>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-xs font-bold text-emerald-900">
+              Seluruh mata pelajaran di Kelas {selectedClass} sudah terisi lengkap untuk semua siswa.
+            </div>
+          )}
+
+          <div className="overflow-x-auto rounded-2xl border border-slate-200">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 text-slate-600 uppercase">
+                <tr>
+                  <th className="p-3">Mata Pelajaran</th>
+                  <th className="p-3 text-center">Siswa Terisi</th>
+                  <th className="p-3 text-center">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {gradeChecklist.map((row) => (
+                  <tr key={row.id} className="hover:bg-slate-50/70">
+                    <td className="p-3 font-bold text-slate-800">{row.name}</td>
+                    <td className="p-3 text-center font-mono font-bold">
+                      {row.filled}/{row.total}
+                    </td>
+                    <td className="p-3 text-center">
+                      {row.complete ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                          <CheckCircle2 className="h-3 w-3" />
+                          Lengkap
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2.5 py-0.5 text-[11px] font-bold text-rose-700">
+                          <AlertCircle className="h-3 w-3" />
+                          Belum Lengkap
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       ) : subTab === 'homeroom' ? (
         <div className="space-y-3">

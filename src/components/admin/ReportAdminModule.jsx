@@ -19,6 +19,9 @@ import {
   CheckCircle2,
   AlertCircle,
   Clock,
+  CheckSquare,
+  Square,
+  Layers,
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 
@@ -106,13 +109,14 @@ export default function ReportAdminModule() {
     is_active: true,
   });
 
-  // 5. Plotting Guru Mapel & Rekap Progres Nilai
+  // 5. Plotting Guru Mapel (Multi-Pilih Kelas) & Rekap Progres Nilai
   const [assignments, setAssignments] = useState([]);
   const [assignForm, setAssignForm] = useState({
     teacher_id: '',
-    class_name: '',
     subject_id: '',
   });
+  const [selectedAssignClasses, setSelectedAssignClasses] = useState([]);
+  const [customAssignClassInput, setCustomAssignClassInput] = useState('');
   const [gradeSummaryRows, setGradeSummaryRows] = useState([]);
   const [filterClass, setFilterClass] = useState('');
   const [filterStatus, setFilterStatus] = useState('ALL'); // 'ALL' | 'INCOMPLETE' | 'COMPLETE'
@@ -614,29 +618,132 @@ export default function ReportAdminModule() {
     }
   };
 
-  // Tambah & Hapus Plotting Guru Mapel
+  const teacherById = useMemo(() => {
+    const map = new Map();
+    (teachers || []).forEach((t) => map.set(String(t.id), t));
+    return map;
+  }, [teachers]);
+
+  const classOptions = useMemo(() => {
+    const setCls = new Map();
+    (students || []).forEach((s) => {
+      if (s.class_name) {
+        const val = String(s.class_name).trim().toUpperCase();
+        if (!setCls.has(val)) setCls.set(val, val);
+      }
+    });
+    (homerooms || []).forEach((h) => {
+      if (h.class_name) {
+        const val = String(h.class_name).trim().toUpperCase();
+        if (!setCls.has(val)) setCls.set(val, val);
+      }
+    });
+    (assignments || []).forEach((a) => {
+      if (a.class_name) {
+        const val = String(a.class_name).trim().toUpperCase();
+        if (!setCls.has(val)) setCls.set(val, val);
+      }
+    });
+    return [...setCls.values()].sort((a, b) =>
+      a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
+    );
+  }, [students, homerooms, assignments]);
+
+  const classGradePrefixes = useMemo(() => {
+    const prefixes = new Set();
+    classOptions.forEach((cls) => {
+      const match = String(cls).trim().match(/^(\d+|VII|VIII|IX|X|XI|XII)\b/i);
+      if (match) prefixes.add(match[1].toUpperCase());
+    });
+    return [...prefixes];
+  }, [classOptions]);
+
+  const toggleAssignClass = (cls) => {
+    const clean = String(cls || '').trim().toUpperCase();
+    if (!clean) return;
+    setSelectedAssignClasses((prev) =>
+      prev.includes(clean) ? prev.filter((c) => c !== clean) : [...prev, clean]
+    );
+  };
+
+  const handleToggleAssignPrefix = (prefix) => {
+    const matches = classOptions.filter((cls) =>
+      String(cls).trim().toUpperCase().startsWith(prefix.toUpperCase())
+    );
+    const allSelected =
+      matches.length > 0 && matches.every((m) => selectedAssignClasses.includes(m));
+
+    if (allSelected) {
+      setSelectedAssignClasses((prev) => prev.filter((c) => !matches.includes(c)));
+    } else {
+      setSelectedAssignClasses((prev) => [...new Set([...prev, ...matches])]);
+    }
+  };
+
+  const handleAddCustomAssignClasses = () => {
+    const parts = customAssignClassInput
+      .split(/[,;\n]+/)
+      .map((p) => p.trim().toUpperCase())
+      .filter(Boolean);
+    if (parts.length === 0) return;
+    setSelectedAssignClasses((prev) => [...new Set([...prev, ...parts])]);
+    setCustomAssignClassInput('');
+  };
+
+  // Tambah Plotting Guru Mapel (Multi-Kelas Sekaligus) & Hapus
   const handleAddAssignment = async (e) => {
     e.preventDefault();
-    const cleanClass = String(assignForm.class_name || '').trim().toUpperCase();
-    if (!assignForm.teacher_id || !cleanClass || !assignForm.subject_id) {
-      showNotice('Pilih guru, kelas, dan mata pelajaran terlebih dahulu.', 'error');
+    if (!assignForm.teacher_id || !assignForm.subject_id || selectedAssignClasses.length === 0) {
+      showNotice('Pilih guru, mata pelajaran, dan minimal 1 kelas terlebih dahulu.', 'error');
       return;
     }
 
     setSaving(true);
     try {
-      const { error } = await supabase.from('report_teacher_assignments').insert({
-        academic_year: settings.academic_year,
-        semester: settings.semester,
-        teacher_id: String(assignForm.teacher_id),
-        class_name: cleanClass,
-        subject_id: assignForm.subject_id,
-        assignment_role: 'subject_teacher',
-      });
+      const existingKeys = new Set(
+        (assignments || [])
+          .filter((a) => a.assignment_role === 'subject_teacher')
+          .map(
+            (a) =>
+              `${String(a.teacher_id).trim()}::${String(a.subject_id).trim()}::${String(
+                a.class_name || ''
+              )
+                .trim()
+                .toUpperCase()}`
+          )
+      );
+
+      const rowsToInsert = selectedAssignClasses
+        .map((cls) => String(cls).trim().toUpperCase())
+        .filter(Boolean)
+        .filter(
+          (cleanClass) =>
+            !existingKeys.has(
+              `${String(assignForm.teacher_id).trim()}::${String(
+                assignForm.subject_id
+              ).trim()}::${cleanClass}`
+            )
+        )
+        .map((cleanClass) => ({
+          academic_year: settings.academic_year,
+          semester: settings.semester,
+          teacher_id: String(assignForm.teacher_id),
+          class_name: cleanClass,
+          subject_id: assignForm.subject_id,
+          assignment_role: 'subject_teacher',
+        }));
+
+      if (rowsToInsert.length === 0) {
+        showNotice('Semua kelas yang dipilih sudah terplot untuk guru & mapel tersebut.');
+        return;
+      }
+
+      const { error } = await supabase.from('report_teacher_assignments').insert(rowsToInsert);
       if (error) throw error;
 
+      setSelectedAssignClasses([]);
       await loadTabData('assignments');
-      showNotice('Plotting guru mapel berhasil disimpan.');
+      showNotice(`Berhasil menyimpan ${rowsToInsert.length} plotting kelas sekaligus.`);
     } catch (err) {
       showNotice(`Gagal menyimpan plotting: ${err.message}`, 'error');
     } finally {
@@ -661,26 +768,6 @@ export default function ReportAdminModule() {
       setSaving(false);
     }
   };
-
-  const teacherById = useMemo(() => {
-    const map = new Map();
-    (teachers || []).forEach((t) => map.set(String(t.id), t));
-    return map;
-  }, [teachers]);
-
-  const classOptions = useMemo(() => {
-    const setCls = new Set();
-    (students || []).forEach((s) => {
-      if (s.class_name) setCls.add(String(s.class_name).trim().toUpperCase());
-    });
-    (homerooms || []).forEach((h) => {
-      if (h.class_name) setCls.add(String(h.class_name).trim().toUpperCase());
-    });
-    (assignments || []).forEach((a) => {
-      if (a.class_name) setCls.add(String(a.class_name).trim().toUpperCase());
-    });
-    return [...setCls].sort();
-  }, [students, homerooms, assignments]);
 
   const activeSubjects = useMemo(
     () => (subjects || []).filter((s) => s.is_active !== false),
@@ -941,23 +1028,34 @@ export default function ReportAdminModule() {
         </div>
       )}
 
-      {/* TAB BARU 2: PLOTTING GURU MAPEL */}
+      {/* TAB BARU 2: PLOTTING GURU MAPEL (MULTI-PILIH KELAS) */}
       {activeTab === 'assignments' && (
         <div className="space-y-4">
           <form
             onSubmit={handleAddAssignment}
             className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs space-y-4"
           >
-            <div>
-              <h3 className="text-sm font-extrabold text-slate-800">
-                Plotting Guru Mata Pelajaran per Kelas
-              </h3>
-              <p className="text-xs text-slate-500">
-                Guru hanya akan melihat dan mengisi nilai untuk kelas serta mata pelajaran yang diplot di sini.
-              </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-800">
+                  Plotting Guru Mata Pelajaran Multi-Kelas
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Pilih guru dan mata pelajaran, lalu klik beberapa kelas sekaligus agar lebih cepat.
+                </p>
+              </div>
+              {selectedAssignClasses.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedAssignClasses([])}
+                  className="text-xs font-bold text-slate-500 hover:text-slate-800"
+                >
+                  Reset pilihan ({selectedAssignClasses.length})
+                </button>
+              )}
             </div>
 
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <div>
                 <label className="block text-[11px] font-bold text-slate-600 mb-1">Guru Mapel *</label>
                 <select
@@ -975,22 +1073,6 @@ export default function ReportAdminModule() {
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">Kelas *</label>
-                <input
-                  list="plotting-class-list"
-                  className={inputClass}
-                  placeholder="Contoh: X-A atau 10.1"
-                  value={assignForm.class_name}
-                  onChange={(e) => setAssignForm({ ...assignForm, class_name: e.target.value })}
-                />
-                <datalist id="plotting-class-list">
-                  {classOptions.map((cls) => (
-                    <option key={cls} value={cls} />
-                  ))}
-                </datalist>
-              </div>
-
-              <div>
                 <label className="block text-[11px] font-bold text-slate-600 mb-1">Mata Pelajaran *</label>
                 <select
                   className={inputClass}
@@ -1005,17 +1087,118 @@ export default function ReportAdminModule() {
                   ))}
                 </select>
               </div>
+            </div>
 
-              <div className="flex items-end">
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-[11px] font-bold text-slate-600">
+                  Pilih Kelas ({selectedAssignClasses.length} terpilih) *
+                </label>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {classGradePrefixes.map((prefix) => (
+                    <button
+                      key={prefix}
+                      type="button"
+                      onClick={() => handleToggleAssignPrefix(prefix)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-200"
+                    >
+                      <Layers className="h-3 w-3" />
+                      <span>Kelas {prefix}</span>
+                    </button>
+                  ))}
+
+                  {classOptions.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelectedAssignClasses(
+                          selectedAssignClasses.length === classOptions.length
+                            ? []
+                            : [...classOptions]
+                        )
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-bold text-indigo-700 hover:bg-indigo-100"
+                    >
+                      {selectedAssignClasses.length === classOptions.length ? (
+                        <>
+                          <CheckSquare className="h-3 w-3" />
+                          <span>Batal Semua</span>
+                        </>
+                      ) : (
+                        <>
+                          <Square className="h-3 w-3" />
+                          <span>Semua Kelas</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {classOptions.length > 0 ? (
+                <div className="flex flex-wrap gap-2">
+                  {classOptions.map((cls) => {
+                    const activeCls = selectedAssignClasses.includes(cls);
+                    return (
+                      <button
+                        key={cls}
+                        type="button"
+                        onClick={() => toggleAssignClass(cls)}
+                        className={`rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
+                          activeCls
+                            ? 'border-indigo-600 bg-indigo-600 text-white shadow-2xs'
+                            : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300 hover:bg-slate-100'
+                        }`}
+                      >
+                        {cls}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-400">
+                  Belum ada daftar kelas otomatis dari siswa/plotting. Tambahkan kelas manual di bawah.
+                </p>
+              )}
+
+              <div className="flex flex-wrap gap-2 pt-1">
+                <input
+                  type="text"
+                  className={`${inputClass} flex-1 min-w-[220px] uppercase`}
+                  placeholder="Tambah kelas baru pisah koma (misal: 10.1, 10.2, 10.3)"
+                  value={customAssignClassInput}
+                  onChange={(e) => setCustomAssignClassInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddCustomAssignClasses();
+                    }
+                  }}
+                />
                 <button
-                  type="submit"
-                  disabled={saving}
-                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-50 shadow-xs transition"
+                  type="button"
+                  onClick={handleAddCustomAssignClasses}
+                  className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
                 >
-                  <Plus className="h-4 w-4" />
-                  <span>Simpan Plotting</span>
+                  + Tambah ke Pilihan
                 </button>
               </div>
+            </div>
+
+            <div className="flex justify-end pt-1">
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-5 py-2.5 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-50 shadow-xs transition"
+              >
+                <Plus className="h-4 w-4" />
+                <span>
+                  {saving
+                    ? 'Menyimpan...'
+                    : `Simpan Plotting (${selectedAssignClasses.length} Kelas)`}
+                </span>
+              </button>
             </div>
           </form>
 

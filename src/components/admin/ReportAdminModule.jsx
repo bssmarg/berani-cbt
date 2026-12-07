@@ -312,7 +312,7 @@ export default function ReportAdminModule() {
         const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
 
         const validRows = rows.filter(
-          (r) => String(r.nama || '').trim() && String(r.username || '').trim()
+          (r) => String(r.nama ?? '').trim() && String(r.username ?? '').trim()
         );
 
         if (validRows.length === 0) {
@@ -321,11 +321,11 @@ export default function ReportAdminModule() {
         }
 
         const userPayloads = validRows.map((r) => ({
-          name: String(r.nama).trim(),
-          username: String(r.username).trim(),
-          password: String(r.password || '123').trim(),
+          name: String(r.nama ?? '').trim(),
+          username: String(r.username ?? '').trim(),
+          password: String(r.password ?? '123').trim() || '123',
           role: 'siswa',
-          class_name: String(r.kelas || '').trim().toUpperCase() || null,
+          class_name: String(r.kelas ?? '').trim().toUpperCase() || null,
         }));
 
         const { data: upsertedUsers, error: uErr } = await supabase
@@ -336,24 +336,24 @@ export default function ReportAdminModule() {
         if (uErr) throw uErr;
 
         const idByUsername = new Map(
-          (upsertedUsers || []).map((u) => [String(u.username).trim().toLowerCase(), u.id])
+          (upsertedUsers || []).map((u) => [String(u.username ?? '').trim().toLowerCase(), u.id])
         );
 
         const profilePayloads = validRows
           .map((r) => {
-            const uname = String(r.username).trim().toLowerCase();
+            const uname = String(r.username ?? '').trim().toLowerCase();
             const uid = idByUsername.get(uname);
             if (!uid) return null;
-            const rawGender = String(r.jenis_kelamin || 'L').trim().toUpperCase();
+            const rawGender = String(r.jenis_kelamin ?? 'L').trim().toUpperCase();
             return {
               student_id: String(uid),
-              nis: String(r.nis || '').trim() || null,
-              nisn: String(r.nisn || '').trim() || null,
+              nis: String(r.nis ?? '').trim() || null,
+              nisn: String(r.nisn ?? '').trim() || null,
               gender: rawGender === 'P' ? 'P' : 'L',
-              birth_place: String(r.tempat_lahir || '').trim() || null,
-              birth_date: String(r.tanggal_lahir || '').trim() || null,
-              father_name: String(r.nama_ayah || '').trim() || null,
-              mother_name: String(r.nama_ibu || '').trim() || null,
+              birth_place: String(r.tempat_lahir ?? '').trim() || null,
+              birth_date: String(r.tanggal_lahir ?? '').trim() || null,
+              father_name: String(r.nama_ayah ?? '').trim() || null,
+              mother_name: String(r.nama_ibu ?? '').trim() || null,
               updated_at: new Date().toISOString(),
             };
           })
@@ -421,11 +421,16 @@ export default function ReportAdminModule() {
   // Simpan Siswa Manual (users + report_student_profiles)
   const handleSaveStudent = async (e) => {
     e.preventDefault();
-    if (!studentForm.name.trim() || !studentForm.username.trim()) {
+    const cleanName = String(studentForm.name ?? '').trim();
+    const cleanUsername = String(studentForm.username ?? '').trim();
+    const cleanPassword = String(studentForm.password ?? '').trim();
+    const cleanClass = String(studentForm.class_name ?? '').trim().toUpperCase();
+
+    if (!cleanName || !cleanUsername) {
       showNotice('Nama dan username/NIS siswa wajib diisi.', 'error');
       return;
     }
-    if (!studentForm.id && !studentForm.password.trim()) {
+    if (!studentForm.id && !cleanPassword) {
       showNotice('Password awal wajib diisi untuk siswa baru.', 'error');
       return;
     }
@@ -438,11 +443,11 @@ export default function ReportAdminModule() {
         const { data: createdUser, error: uErr } = await supabase
           .from('users')
           .insert({
-            name: studentForm.name.trim(),
-            username: studentForm.username.trim(),
-            password: studentForm.password.trim(),
+            name: cleanName,
+            username: cleanUsername,
+            password: cleanPassword,
             role: 'siswa',
-            class_name: studentForm.class_name.trim().toUpperCase() || null,
+            class_name: cleanClass || null,
           })
           .select('id')
           .single();
@@ -450,12 +455,12 @@ export default function ReportAdminModule() {
         studentUserId = createdUser.id;
       } else {
         const userUpdate = {
-          name: studentForm.name.trim(),
-          username: studentForm.username.trim(),
-          class_name: studentForm.class_name.trim().toUpperCase() || null,
+          name: cleanName,
+          username: cleanUsername,
+          class_name: cleanClass || null,
         };
-        if (studentForm.password.trim()) {
-          userUpdate.password = studentForm.password.trim();
+        if (cleanPassword) {
+          userUpdate.password = cleanPassword;
         }
         const { error: uErr } = await supabase
           .from('users')
@@ -469,13 +474,13 @@ export default function ReportAdminModule() {
         .upsert(
           {
             student_id: String(studentUserId),
-            nis: studentForm.nis.trim() || null,
-            nisn: studentForm.nisn.trim() || null,
+            nis: String(studentForm.nis ?? '').trim() || null,
+            nisn: String(studentForm.nisn ?? '').trim() || null,
             gender: studentForm.gender || null,
-            birth_place: studentForm.birth_place.trim() || null,
+            birth_place: String(studentForm.birth_place ?? '').trim() || null,
             birth_date: studentForm.birth_date || null,
-            father_name: studentForm.father_name.trim() || null,
-            mother_name: studentForm.mother_name.trim() || null,
+            father_name: String(studentForm.father_name ?? '').trim() || null,
+            mother_name: String(studentForm.mother_name ?? '').trim() || null,
             updated_at: new Date().toISOString(),
           },
           { onConflict: 'student_id' }
@@ -487,7 +492,7 @@ export default function ReportAdminModule() {
         name: '',
         username: '',
         password: '',
-        class_name: studentForm.class_name,
+        class_name: cleanClass,
         nis: '',
         nisn: '',
         gender: 'L',
@@ -508,22 +513,28 @@ export default function ReportAdminModule() {
   // Simpan Wali Kelas (report_homerooms + sinkronkan ke report_teacher_assignments)
   const handleSaveHomeroom = async (e) => {
     e.preventDefault();
-    if (!homeroomForm.class_name.trim() || !homeroomForm.teacher_name.trim()) {
+    const cleanClass = String(homeroomForm.class_name ?? '').trim().toUpperCase();
+    const cleanTeacherName = String(homeroomForm.teacher_name ?? '').trim();
+    const cleanPhase = String(homeroomForm.phase ?? '').trim();
+    const cleanNip = String(homeroomForm.teacher_nip ?? '').trim();
+
+    if (!cleanClass || !cleanTeacherName) {
       showNotice('Nama kelas dan nama wali kelas wajib diisi.', 'error');
       return;
     }
 
     setSaving(true);
     try {
-      const cleanClass = homeroomForm.class_name.trim().toUpperCase();
-      const resolvedTeacherId = homeroomForm.teacher_id || homeroomForm.teacher_name.trim();
+      const resolvedTeacherId = homeroomForm.teacher_id
+        ? String(homeroomForm.teacher_id)
+        : cleanTeacherName;
 
       const payload = {
         class_name: cleanClass,
-        phase: homeroomForm.phase.trim() || null,
+        phase: cleanPhase || null,
         teacher_id: resolvedTeacherId,
-        teacher_name: homeroomForm.teacher_name.trim(),
-        teacher_nip: homeroomForm.teacher_nip.trim() || null,
+        teacher_name: cleanTeacherName,
+        teacher_nip: cleanNip || null,
         updated_at: new Date().toISOString(),
       };
       if (homeroomForm.id) payload.id = homeroomForm.id;
@@ -570,7 +581,15 @@ export default function ReportAdminModule() {
   // Simpan Mapel & Mapping Rapor
   const handleSaveSubject = async (e) => {
     e.preventDefault();
-    if (!subjectForm.code.trim() || !subjectForm.name.trim()) {
+    const cleanCode = String(subjectForm.code ?? '').trim().toUpperCase();
+    const cleanName = String(subjectForm.name ?? '').trim();
+    const cleanLabel = String(subjectForm.report_label ?? '').trim();
+    const cleanSubjectGroup = String(subjectForm.subject_group ?? '').trim() || 'Umum';
+    const cleanReportGroup =
+      String(subjectForm.report_group ?? '').trim() || cleanSubjectGroup || 'Umum';
+    const cleanTargetGrades = String(subjectForm.target_grades ?? '').trim() || 'X,XI,XII';
+
+    if (!cleanCode || !cleanName) {
       showNotice('Kode dan nama mapel wajib diisi.', 'error');
       return;
     }
@@ -578,13 +597,13 @@ export default function ReportAdminModule() {
     setSaving(true);
     try {
       const payload = {
-        code: subjectForm.code.trim().toUpperCase(),
-        name: subjectForm.name.trim(),
-        report_label: subjectForm.report_label.trim() || subjectForm.name.trim(),
-        subject_group: subjectForm.subject_group.trim() || 'Umum',
-        report_group: subjectForm.report_group.trim() || subjectForm.subject_group.trim() || 'Umum',
+        code: cleanCode,
+        name: cleanName,
+        report_label: cleanLabel || cleanName,
+        subject_group: cleanSubjectGroup,
+        report_group: cleanReportGroup,
         report_sort_order: Number(subjectForm.report_sort_order) || 1,
-        target_grades: subjectForm.target_grades.trim() || 'X,XI,XII',
+        target_grades: cleanTargetGrades,
         kktp: Number(subjectForm.kktp) || 75,
         merged_into_subject_id: subjectForm.merged_into_subject_id || null,
         is_active: Boolean(subjectForm.is_active),
@@ -628,20 +647,20 @@ export default function ReportAdminModule() {
     const setCls = new Map();
     (students || []).forEach((s) => {
       if (s.class_name) {
-        const val = String(s.class_name).trim().toUpperCase();
-        if (!setCls.has(val)) setCls.set(val, val);
+        const val = String(s.class_name ?? '').trim().toUpperCase();
+        if (val && !setCls.has(val)) setCls.set(val, val);
       }
     });
     (homerooms || []).forEach((h) => {
       if (h.class_name) {
-        const val = String(h.class_name).trim().toUpperCase();
-        if (!setCls.has(val)) setCls.set(val, val);
+        const val = String(h.class_name ?? '').trim().toUpperCase();
+        if (val && !setCls.has(val)) setCls.set(val, val);
       }
     });
     (assignments || []).forEach((a) => {
       if (a.class_name) {
-        const val = String(a.class_name).trim().toUpperCase();
-        if (!setCls.has(val)) setCls.set(val, val);
+        const val = String(a.class_name ?? '').trim().toUpperCase();
+        if (val && !setCls.has(val)) setCls.set(val, val);
       }
     });
     return [...setCls.values()].sort((a, b) =>
@@ -652,14 +671,14 @@ export default function ReportAdminModule() {
   const classGradePrefixes = useMemo(() => {
     const prefixes = new Set();
     classOptions.forEach((cls) => {
-      const match = String(cls).trim().match(/^(\d+|VII|VIII|IX|X|XI|XII)\b/i);
+      const match = String(cls ?? '').trim().match(/^(\d+|VII|VIII|IX|X|XI|XII)\b/i);
       if (match) prefixes.add(match[1].toUpperCase());
     });
     return [...prefixes];
   }, [classOptions]);
 
   const toggleAssignClass = (cls) => {
-    const clean = String(cls || '').trim().toUpperCase();
+    const clean = String(cls ?? '').trim().toUpperCase();
     if (!clean) return;
     setSelectedAssignClasses((prev) =>
       prev.includes(clean) ? prev.filter((c) => c !== clean) : [...prev, clean]
@@ -668,7 +687,7 @@ export default function ReportAdminModule() {
 
   const handleToggleAssignPrefix = (prefix) => {
     const matches = classOptions.filter((cls) =>
-      String(cls).trim().toUpperCase().startsWith(prefix.toUpperCase())
+      String(cls ?? '').trim().toUpperCase().startsWith(prefix.toUpperCase())
     );
     const allSelected =
       matches.length > 0 && matches.every((m) => selectedAssignClasses.includes(m));
@@ -681,7 +700,7 @@ export default function ReportAdminModule() {
   };
 
   const handleAddCustomAssignClasses = () => {
-    const parts = customAssignClassInput
+    const parts = String(customAssignClassInput ?? '')
       .split(/[,;\n]+/)
       .map((p) => p.trim().toUpperCase())
       .filter(Boolean);
@@ -706,7 +725,7 @@ export default function ReportAdminModule() {
           .map(
             (a) =>
               `${String(a.teacher_id).trim()}::${String(a.subject_id).trim()}::${String(
-                a.class_name || ''
+                a.class_name ?? ''
               )
                 .trim()
                 .toUpperCase()}`
@@ -714,7 +733,7 @@ export default function ReportAdminModule() {
       );
 
       const rowsToInsert = selectedAssignClasses
-        .map((cls) => String(cls).trim().toUpperCase())
+        .map((cls) => String(cls ?? '').trim().toUpperCase())
         .filter(Boolean)
         .filter(
           (cleanClass) =>
@@ -777,21 +796,21 @@ export default function ReportAdminModule() {
   const monitoringRows = useMemo(() => {
     const studentsCountByClass = new Map();
     (students || []).forEach((s) => {
-      const cls = String(s.class_name || '').trim().toUpperCase();
+      const cls = String(s.class_name ?? '').trim().toUpperCase();
       if (!cls) return;
       studentsCountByClass.set(cls, (studentsCountByClass.get(cls) || 0) + 1);
     });
 
     const homeroomByClass = new Map();
     (homerooms || []).forEach((h) => {
-      const cls = String(h.class_name || '').trim().toUpperCase();
+      const cls = String(h.class_name ?? '').trim().toUpperCase();
       if (cls) homeroomByClass.set(cls, h.teacher_name);
     });
 
     const teachersByClassSubj = new Map();
     (assignments || []).forEach((a) => {
       if (a.assignment_role !== 'subject_teacher' || !a.subject_id) return;
-      const cls = String(a.class_name || '').trim().toUpperCase();
+      const cls = String(a.class_name ?? '').trim().toUpperCase();
       const key = `${cls}__${String(a.subject_id)}`;
       const tName = teacherById.get(String(a.teacher_id))?.name || `Guru (${a.teacher_id})`;
       if (!teachersByClassSubj.has(key)) teachersByClassSubj.set(key, []);
@@ -802,7 +821,7 @@ export default function ReportAdminModule() {
     (gradeSummaryRows || []).forEach((g) => {
       const hasScore = g.final_score !== null && g.final_score !== undefined && g.final_score !== '';
       if (!hasScore) return;
-      const cls = String(g.class_name || '').trim().toUpperCase();
+      const cls = String(g.class_name ?? '').trim().toUpperCase();
       const subjId = String(g.subject_id || '');
       if (!cls || !subjId) return;
       const key = `${cls}__${subjId}`;
@@ -935,7 +954,7 @@ export default function ReportAdminModule() {
         })}
       </div>
 
-      {/* TAB BARU 1: MONITORING PROGRES INPUT NILAI */}
+      {/* TAB 1: MONITORING PROGRES INPUT NILAI */}
       {activeTab === 'monitoring' && (
         <div className="space-y-4">
           <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs flex flex-wrap items-center justify-between gap-3">
@@ -1028,7 +1047,7 @@ export default function ReportAdminModule() {
         </div>
       )}
 
-      {/* TAB BARU 2: PLOTTING GURU MAPEL (MULTI-PILIH KELAS) */}
+      {/* TAB 2: PLOTTING GURU MAPEL (MULTI-PILIH KELAS) */}
       {activeTab === 'assignments' && (
         <div className="space-y-4">
           <form
@@ -1247,7 +1266,7 @@ export default function ReportAdminModule() {
         </div>
       )}
 
-      {/* TAB 1 ASLI: PENGATURAN RAPOR */}
+      {/* TAB 3: PENGATURAN RAPOR */}
       {activeTab === 'settings' && (
         <form
           onSubmit={handleSaveSettings}
@@ -1425,7 +1444,7 @@ export default function ReportAdminModule() {
         </form>
       )}
 
-      {/* TAB 2 ASLI: MASTER SISWA */}
+      {/* TAB 4: MASTER SISWA */}
       {activeTab === 'students' && (
         <div className="space-y-4">
           <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -1658,7 +1677,7 @@ export default function ReportAdminModule() {
         </div>
       )}
 
-      {/* TAB 3 ASLI: WALI KELAS */}
+      {/* TAB 5: WALI KELAS */}
       {activeTab === 'homerooms' && (
         <div className="space-y-4">
           <form
@@ -1676,7 +1695,7 @@ export default function ReportAdminModule() {
                 <input
                   className={inputClass}
                   placeholder="Contoh: X-A"
-                  value={homeroomForm.class_name}
+                  value={homeroomForm.class_name ?? ''}
                   onChange={(e) => setHomeroomForm({ ...homeroomForm, class_name: e.target.value })}
                 />
               </div>
@@ -1685,7 +1704,7 @@ export default function ReportAdminModule() {
                 <input
                   className={inputClass}
                   placeholder="Fase E / Fase F"
-                  value={homeroomForm.phase}
+                  value={homeroomForm.phase ?? ''}
                   onChange={(e) => setHomeroomForm({ ...homeroomForm, phase: e.target.value })}
                 />
               </div>
@@ -1693,7 +1712,7 @@ export default function ReportAdminModule() {
                 <label className="block text-[11px] font-bold text-slate-600 mb-1">Pilih Akun Guru</label>
                 <select
                   className={inputClass}
-                  value={homeroomForm.teacher_id}
+                  value={homeroomForm.teacher_id ?? ''}
                   onChange={(e) => {
                     const selected = teachers.find((t) => String(t.id) === e.target.value);
                     setHomeroomForm({
@@ -1716,7 +1735,7 @@ export default function ReportAdminModule() {
                 <input
                   className={inputClass}
                   placeholder="Nama lengkap &amp; gelar"
-                  value={homeroomForm.teacher_name}
+                  value={homeroomForm.teacher_name ?? ''}
                   onChange={(e) => setHomeroomForm({ ...homeroomForm, teacher_name: e.target.value })}
                 />
               </div>
@@ -1726,7 +1745,7 @@ export default function ReportAdminModule() {
                   <input
                     className={inputClass}
                     placeholder="NIP/NIY (opsional)"
-                    value={homeroomForm.teacher_nip}
+                    value={homeroomForm.teacher_nip ?? ''}
                     onChange={(e) => setHomeroomForm({ ...homeroomForm, teacher_nip: e.target.value })}
                   />
                   <button
@@ -1762,7 +1781,16 @@ export default function ReportAdminModule() {
                     <td className="px-4 py-3 text-right">
                       <button
                         type="button"
-                        onClick={() => setHomeroomForm(hr)}
+                        onClick={() =>
+                          setHomeroomForm({
+                            id: hr.id,
+                            class_name: hr.class_name ?? '',
+                            phase: hr.phase ?? 'Fase E',
+                            teacher_id: hr.teacher_id ?? '',
+                            teacher_name: hr.teacher_name ?? '',
+                            teacher_nip: hr.teacher_nip ?? '',
+                          })
+                        }
                         className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-600 hover:text-white font-bold transition"
                       >
                         Edit
@@ -1783,7 +1811,7 @@ export default function ReportAdminModule() {
         </div>
       )}
 
-      {/* TAB 4 ASLI: MAPEL & MAPPING RAPOR */}
+      {/* TAB 6: MAPEL & MAPPING RAPOR */}
       {activeTab === 'subjects' && (
         <div className="space-y-4">
           <form
@@ -1832,7 +1860,7 @@ export default function ReportAdminModule() {
                 <input
                   className={inputClass}
                   placeholder="Contoh: KIM-X atau MTK"
-                  value={subjectForm.code}
+                  value={subjectForm.code ?? ''}
                   onChange={(e) => setSubjectForm({ ...subjectForm, code: e.target.value })}
                 />
                 <p className="mt-1.5 text-[11px] leading-snug text-slate-500">
@@ -1847,7 +1875,7 @@ export default function ReportAdminModule() {
                 <input
                   className={inputClass}
                   placeholder="Contoh: Kimia"
-                  value={subjectForm.name}
+                  value={subjectForm.name ?? ''}
                   onChange={(e) => setSubjectForm({ ...subjectForm, name: e.target.value })}
                 />
                 <p className="mt-1.5 text-[11px] leading-snug text-slate-500">
@@ -1862,7 +1890,7 @@ export default function ReportAdminModule() {
                 <input
                   className={inputClass}
                   placeholder="Kosongkan jika sama dengan Nama Mapel"
-                  value={subjectForm.report_label}
+                  value={subjectForm.report_label ?? ''}
                   onChange={(e) => setSubjectForm({ ...subjectForm, report_label: e.target.value })}
                 />
                 <p className="mt-1.5 text-[11px] leading-snug text-slate-500">
@@ -1876,7 +1904,7 @@ export default function ReportAdminModule() {
                 </label>
                 <select
                   className={inputClass}
-                  value={subjectForm.report_group}
+                  value={subjectForm.report_group ?? 'Umum'}
                   onChange={(e) =>
                     setSubjectForm({
                       ...subjectForm,
@@ -1903,7 +1931,7 @@ export default function ReportAdminModule() {
                   min="1"
                   className={inputClass}
                   placeholder="1, 2, 3..."
-                  value={subjectForm.report_sort_order}
+                  value={subjectForm.report_sort_order ?? 1}
                   onChange={(e) => setSubjectForm({ ...subjectForm, report_sort_order: e.target.value })}
                 />
                 <p className="mt-1.5 text-[11px] leading-snug text-slate-500">
@@ -1921,7 +1949,7 @@ export default function ReportAdminModule() {
                   max="100"
                   className={inputClass}
                   placeholder="75"
-                  value={subjectForm.kktp}
+                  value={subjectForm.kktp ?? 75}
                   onChange={(e) => setSubjectForm({ ...subjectForm, kktp: e.target.value })}
                 />
                 <p className="mt-1.5 text-[11px] leading-snug text-slate-500">
@@ -2004,7 +2032,21 @@ export default function ReportAdminModule() {
                     <td className="px-4 py-3 text-right">
                       <button
                         type="button"
-                        onClick={() => setSubjectForm(subj)}
+                        onClick={() =>
+                          setSubjectForm({
+                            id: subj.id,
+                            code: subj.code ?? '',
+                            name: subj.name ?? '',
+                            report_label: subj.report_label ?? '',
+                            subject_group: subj.subject_group ?? 'Umum',
+                            report_group: subj.report_group ?? subj.subject_group ?? 'Umum',
+                            report_sort_order: subj.report_sort_order ?? 1,
+                            target_grades: subj.target_grades ?? 'X,XI,XII',
+                            kktp: subj.kktp ?? 75,
+                            merged_into_subject_id: subj.merged_into_subject_id ?? '',
+                            is_active: subj.is_active !== false,
+                          })
+                        }
                         className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-600 hover:text-white font-bold transition"
                       >
                         Edit

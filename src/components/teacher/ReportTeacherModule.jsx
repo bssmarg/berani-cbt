@@ -10,6 +10,7 @@ import {
   DownloadCloud,
   FileSpreadsheet,
   Upload,
+  Lock,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { supabase } from '../../lib/supabase';
@@ -74,7 +75,23 @@ function parseOptionalNumber(val) {
   return Number.isFinite(n) ? n : '';
 }
 
-export default function ReportTeacherModule({ currentUser, users = [], exams = [], showToast }) {
+function matchesTeacherIdentity(rowTeacherId, currentUser) {
+  const raw = String(rowTeacherId || '').trim().toLowerCase();
+  if (!raw || !currentUser) return false;
+  const candidates = [currentUser.id, currentUser.username, currentUser.name]
+    .map((v) => String(v || '').trim().toLowerCase())
+    .filter(Boolean);
+  return candidates.includes(raw);
+}
+
+export default function ReportTeacherModule({
+  currentUser,
+  users = [],
+  exams = [],
+  assignedSubjectIds = [],
+  assignedClasses = [],
+  showToast,
+}) {
   const [subTab, setSubTab] = useState('grades'); // 'grades' | 'tps'
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -92,6 +109,7 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
   });
 
   const [subjects, setSubjects] = useState([]);
+  const [assignmentPairs, setAssignmentPairs] = useState([]);
   const [selectedSubjectId, setSelectedSubjectId] = useState('');
   const [selectedClass, setSelectedClass] = useState('');
 
@@ -105,6 +123,10 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
 
   const [gradeRows, setGradeRows] = useState([]);
 
+  const isPrivilegedRole = ['admin', 'superadmin'].includes(
+    String(currentUser?.role || '').toLowerCase()
+  );
+
   const notify = useCallback(
     (msg, type = 'success') => {
       if (typeof showToast === 'function') {
@@ -114,10 +136,40 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
     [showToast]
   );
 
+  // Gabungkan plotting dari props & query langsung agar tetap akurat walau prop belum terisi
+  const effectiveSubjectIds = useMemo(() => {
+    const fromProp = (Array.isArray(assignedSubjectIds) ? assignedSubjectIds : [])
+      .map((id) => String(id).trim())
+      .filter(Boolean);
+    const fromPairs = assignmentPairs
+      .map((p) => String(p.subject_id || '').trim())
+      .filter(Boolean);
+    return [...new Set([...fromProp, ...fromPairs])];
+  }, [assignedSubjectIds, assignmentPairs]);
+
+  const effectiveAssignedClasses = useMemo(() => {
+    const fromProp = (Array.isArray(assignedClasses) ? assignedClasses : [])
+      .map((c) => String(c).trim().toUpperCase())
+      .filter(Boolean);
+    const fromPairs = assignmentPairs
+      .map((p) => String(p.class_name || '').trim().toUpperCase())
+      .filter(Boolean);
+    return [...new Set([...fromProp, ...fromPairs])].sort();
+  }, [assignedClasses, assignmentPairs]);
+
+  const hasSubjectPlotting = effectiveSubjectIds.length > 0;
+  const hasClassPlotting = effectiveAssignedClasses.length > 0;
+
   const classOptions = useMemo(() => {
-    const fromUsers = (Array.isArray(users) ? users : [])
-      .filter((u) => u && u.role === 'siswa' && u.class_name)
-      .map((u) => String(u.class_name).trim().toUpperCase());
+    if (hasClassPlotting) {
+      return effectiveAssignedClasses;
+    }
+    if (isPrivilegedRole) {
+      const fromUsers = (Array.isArray(users) ? users : [])
+        .filter((u) => u && u.role === 'siswa' && u.class_name)
+        .map((u) => String(u.class_name).trim().toUpperCase());
+      return [...new Set(fromUsers)].sort();
+    }
     const fromExams = (Array.isArray(exams) ? exams : [])
       .filter(
         (e) =>
@@ -127,8 +179,63 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
           e.target_class
       )
       .map((e) => String(e.target_class).trim().toUpperCase());
-    return [...new Set([...fromUsers, ...fromExams])].sort();
-  }, [users, exams, currentUser?.id]);
+    return [...new Set(fromExams)].sort();
+  }, [hasClassPlotting, effectiveAssignedClasses, isPrivilegedRole, users, exams, currentUser?.id]);
+
+  const availableSubjects = useMemo(() => {
+    let list = Array.isArray(subjects) ? subjects : [];
+
+    if (!isPrivilegedRole) {
+      if (!hasSubjectPlotting) return [];
+      list = list.filter((s) => effectiveSubjectIds.includes(String(s.id)));
+    } else if (hasSubjectPlotting) {
+      list = list.filter((s) => effectiveSubjectIds.includes(String(s.id)));
+    }
+
+    if (selectedClass && assignmentPairs.length > 0) {
+      const clsUpper = String(selectedClass).trim().toUpperCase();
+      const classSpecificSubjIds = assignmentPairs
+        .filter(
+          (p) =>
+            p.subject_id &&
+            (!p.class_name || String(p.class_name).trim().toUpperCase() === clsUpper)
+        )
+        .map((p) => String(p.subject_id).trim());
+
+      if (classSpecificSubjIds.length > 0) {
+        const filteredByClass = list.filter((s) => classSpecificSubjIds.includes(String(s.id)));
+        if (filteredByClass.length > 0) {
+          return filteredByClass;
+        }
+      }
+    }
+
+    return list;
+  }, [subjects, isPrivilegedRole, hasSubjectPlotting, effectiveSubjectIds, selectedClass, assignmentPairs]);
+
+  useEffect(() => {
+    if (classOptions.length === 1 && !selectedClass) {
+      setSelectedClass(classOptions[0]);
+    } else if (selectedClass && classOptions.length > 0 && !classOptions.includes(selectedClass)) {
+      setSelectedClass(classOptions[0]);
+    } else if (classOptions.length === 0 && selectedClass) {
+      setSelectedClass('');
+    }
+  }, [classOptions, selectedClass]);
+
+  useEffect(() => {
+    if (availableSubjects.length === 1 && !selectedSubjectId) {
+      setSelectedSubjectId(String(availableSubjects[0].id));
+    } else if (
+      selectedSubjectId &&
+      availableSubjects.length > 0 &&
+      !availableSubjects.some((s) => String(s.id) === String(selectedSubjectId))
+    ) {
+      setSelectedSubjectId(String(availableSubjects[0].id));
+    } else if (availableSubjects.length === 0 && selectedSubjectId) {
+      setSelectedSubjectId('');
+    }
+  }, [availableSubjects, selectedSubjectId]);
 
   const studentsInClass = useMemo(() => {
     if (!selectedClass) return [];
@@ -144,15 +251,18 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
   }, [users, selectedClass]);
 
   const activeSubject = useMemo(
-    () => subjects.find((s) => String(s.id) === String(selectedSubjectId)) || null,
-    [subjects, selectedSubjectId]
+    () =>
+      availableSubjects.find((s) => String(s.id) === String(selectedSubjectId)) ||
+      subjects.find((s) => String(s.id) === String(selectedSubjectId)) ||
+      null,
+    [availableSubjects, subjects, selectedSubjectId]
   );
 
   useEffect(() => {
     let active = true;
     (async () => {
       try {
-        const [{ data: setRow }, { data: subjRows }] = await Promise.all([
+        const [{ data: setRow }, { data: subjRows }, { data: assignRows }] = await Promise.all([
           supabase
             .from('report_settings')
             .select('academic_year, semester, weight_slm, weight_sts, weight_sas, allow_teacher_input')
@@ -165,23 +275,38 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
             .eq('is_active', true)
             .order('report_sort_order', { ascending: true, nullsFirst: false })
             .order('name', { ascending: true }),
+          supabase
+            .from('report_teacher_assignments')
+            .select('teacher_id, class_name, subject_id, assignment_role'),
         ]);
 
         if (!active) return;
+
+        const activeAy = setRow?.academic_year || '2026/2027';
+        const activeSem = setRow?.semester || 'Ganjil';
+
         if (setRow) {
           setPeriod({
-            academic_year: setRow.academic_year || '2026/2027',
-            semester: setRow.semester || 'Ganjil',
+            academic_year: activeAy,
+            semester: activeSem,
             weight_slm: Number(setRow.weight_slm ?? 40),
             weight_sts: Number(setRow.weight_sts ?? 30),
             weight_sas: Number(setRow.weight_sas ?? 30),
             allow_teacher_input: setRow.allow_teacher_input !== false,
           });
         }
-        if (Array.isArray(subjRows) && subjRows.length > 0) {
+
+        if (Array.isArray(subjRows)) {
           setSubjects(subjRows);
-          setSelectedSubjectId((prev) => prev || subjRows[0].id);
         }
+
+        const matchedPairs = (Array.isArray(assignRows) ? assignRows : []).filter((a) => {
+          const roleOk = !a.assignment_role || a.assignment_role === 'subject_teacher';
+          const ayOk = !a.academic_year || a.academic_year === activeAy;
+          const semOk = !a.semester || a.semester === activeSem;
+          return roleOk && ayOk && semOk && matchesTeacherIdentity(a.teacher_id, currentUser);
+        });
+        setAssignmentPairs(matchedPairs);
       } catch (err) {
         notify(`Gagal memuat pengaturan/mapel: ${err.message}`, 'error');
       }
@@ -189,7 +314,7 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
     return () => {
       active = false;
     };
-  }, [notify]);
+  }, [currentUser, notify]);
 
   const loadClassSubjectData = useCallback(async () => {
     if (!selectedSubjectId || !selectedClass) {
@@ -811,6 +936,24 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
     }
   };
 
+  if (!isPrivilegedRole && !hasSubjectPlotting) {
+    return (
+      <div className="p-6">
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-center space-y-2">
+          <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center mx-auto">
+            <Lock className="w-5 h-5" />
+          </div>
+          <h3 className="text-sm font-bold text-amber-950">
+            Mata Pelajaran Belum Di-plot untuk Akun Ini
+          </h3>
+          <p className="text-xs text-amber-800 max-w-md mx-auto">
+            Hubungi Admin di tab <b>Plotting Guru Mapel</b> untuk menetapkan kelas dan mata pelajaran Anda pada periode <b>{period.academic_year} • {period.semester}</b>.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4 p-4">
       <input
@@ -871,7 +1014,7 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
       <div className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 sm:grid-cols-3">
         <div>
           <label className="block text-[11px] font-bold text-slate-600 mb-1">
-            1. Pilih Kelas
+            1. Pilih Kelas {hasClassPlotting ? '(Terplot)' : ''}
           </label>
           <select
             value={selectedClass}
@@ -889,7 +1032,7 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
 
         <div>
           <label className="block text-[11px] font-bold text-slate-600 mb-1">
-            2. Pilih Mata Pelajaran
+            2. Pilih Mata Pelajaran {!isPrivilegedRole ? '(Sesuai Plotting)' : ''}
           </label>
           <select
             value={selectedSubjectId}
@@ -897,7 +1040,7 @@ export default function ReportTeacherModule({ currentUser, users = [], exams = [
             className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800"
           >
             <option value="">-- Pilih Mata Pelajaran --</option>
-            {subjects.map((subj) => (
+            {availableSubjects.map((subj) => (
               <option key={subj.id} value={subj.id}>
                 {subj.report_label || subj.name} (KKTP: {subj.kktp ?? 75})
               </option>

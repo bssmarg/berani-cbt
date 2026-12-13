@@ -695,6 +695,71 @@ export default function ReportAdminModule() {
     }
   };
 
+  const handleDeleteStudent = async (student) => {
+    const label = student?.name || 'siswa ini';
+    if (!window.confirm(`Hapus data siswa "${label}" beserta profil rapornya?`)) return;
+    setSaving(true);
+    try {
+      const { error: pErr } = await supabase
+        .from('report_student_profiles')
+        .delete()
+        .eq('student_id', String(student.id));
+      if (pErr) throw pErr;
+
+      const { error: uErr } = await supabase
+        .from('users')
+        .delete()
+        .eq('id', student.id);
+      if (uErr) throw uErr;
+
+      if (String(studentForm.id) === String(student.id)) {
+        setStudentForm({
+          id: null,
+          name: '',
+          username: '',
+          password: '',
+          class_name: '',
+          nis: '',
+          nisn: '',
+          gender: 'L',
+          birth_place: '',
+          birth_date: '',
+          father_name: '',
+          mother_name: '',
+        });
+      }
+      await loadTabData('students');
+      showNotice(`Data siswa "${label}" berhasil dihapus.`);
+    } catch (err) {
+      showNotice(`Gagal menghapus siswa: ${err.message}`, 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteSubject = async (subj) => {
+    const label = subj?.report_label || subj?.name || 'mapel ini';
+    if (!window.confirm(`Hapus mata pelajaran "${label}"?`)) return;
+    setSaving(true);
+    try {
+      const { error } = await supabase
+        .from('report_subjects')
+        .delete()
+        .eq('id', subj.id);
+      if (error) throw error;
+
+      if (String(subjectForm.id) === String(subj.id)) {
+        resetSubjectForm((subjects.length || 1) - 1);
+      }
+      await loadTabData('subjects');
+      showNotice(`Mapel "${label}" berhasil dihapus.`);
+    } catch (err) {
+      showNotice(`Gagal menghapus mapel: ${err.message}`, 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const teacherById = useMemo(() => {
     const map = new Map();
     (teachers || []).forEach((t) => map.set(String(t.id), t));
@@ -996,7 +1061,9 @@ export default function ReportAdminModule() {
 
       activeSubjects.forEach((subj) => {
         const allowedClasses = getSubjectAllowedClasses(subj);
-        if (allowedClasses.length > 0 && !allowedClasses.includes(cls)) {
+
+        // Jika mapel membatasi kelas tertentu (mis. Mulok khusus) dan tidak ada plotting di kelas ini, lewati
+        if (allowedClasses.length > 0 && !allowedClasses.includes(cls) && guruList.length === 0) {
           return;
         }
 
@@ -1227,7 +1294,7 @@ export default function ReportAdminModule() {
                   Plotting Guru Mata Pelajaran Multi-Kelas
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Pilih guru dan mata pelajaran, lalu klik beberapa kelas sekaligus. Jika mapel membatasi kelas (seperti Mulok khusus), pilihan kelas otomatis disesuaikan.
+                  Pilih guru dan mata pelajaran, lalu klik beberapa kelas sekaligus. Jika mapel membatasi kelas (seperti Mulok khusus), pilihan kelas otomatis difilter sesuai pengaturan mapel.
                 </p>
               </div>
               {selectedAssignClasses.length > 0 && (
@@ -1833,12 +1900,21 @@ export default function ReportAdminModule() {
                             birth_date: s.profile?.birth_date || '',
                             father_name: s.profile?.father_name || '',
                             mother_name: s.profile?.mother_name || '',
-                          })
-                        }
-                        className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-600 hover:text-white font-bold transition"
-                      >
-                        Edit
-                      </button>
+                            })
+                          }
+                          className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-600 hover:text-white font-bold transition"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => handleDeleteStudent(s)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white font-bold transition disabled:opacity-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>Hapus</span>
+                        </button>
                     </td>
                   </tr>
                 ))}
@@ -2314,11 +2390,20 @@ export default function ReportAdminModule() {
                               is_active: subj.is_active !== false,
                             });
                             setCustomSubjectClassInput('');
-                          }}
-                          className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-600 hover:text-white font-bold transition"
-                        >
-                          Edit
-                        </button>
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-600 hover:text-white font-bold transition"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() => handleDeleteSubject(subj)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white font-bold transition disabled:opacity-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            <span>Hapus</span>
+                          </button>
                       </td>
                     </tr>
                   );

@@ -1117,6 +1117,23 @@ export default function ERaporDinasPanel({
           const displayScore = calc.finalScore !== null ? calc.finalScore : '-';
           const effectiveKktp = matchedGradeRec?.kktp ?? kktpNum;
 
+          if (
+            idx === 0 &&
+            String(stu.class_name || '').trim() === '10.1' &&
+            String(displayLabel || '').toLowerCase().includes('fisika')
+          ) {
+            console.log('=== CEK FISIKA 10.1 ===', {
+              siswa: { id: stu.id, username: stu.username, class: stu.class_name },
+              totalGradesDiState: reportGradesList.length,
+              gradeMilikSiswaIni: reportGradesList.filter(
+                (g) => String(g.student_id).trim() === String(stu.id).trim()
+              ),
+              canonKey,
+              matchedGradeRec,
+              calc,
+            });
+          }
+
           return {
             canonKey,
             subject: displayLabel,

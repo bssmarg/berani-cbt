@@ -34,6 +34,40 @@ const TABS = [
   { id: 'settings', label: 'Pengaturan Rapor', icon: Settings },
 ];
 
+const INITIAL_STUDENT_FORM = {
+  id: null,
+  name: '',
+  username: '',
+  password: '',
+  class_name: '',
+  nis: '',
+  nisn: '',
+  exam_number: '',
+  gender: 'L',
+  birth_place: '',
+  birth_date: '',
+  religion: 'Islam',
+  family_status: 'Anak Kandung',
+  child_order: '',
+  address: '',
+  phone: '',
+  previous_school: '',
+  accepted_class: '',
+  accepted_date: '',
+  father_name: '',
+  mother_name: '',
+  father_job: '',
+  mother_job: '',
+  parent_occupation: '',
+  parent_address: '',
+  parent_phone: '',
+  guardian_name: '',
+  guardian_address: '',
+  guardian_phone: '',
+  guardian_job: '',
+  photo_url: '',
+};
+
 function normalizeClassList(raw) {
   if (!raw) return [];
   if (Array.isArray(raw)) {
@@ -59,6 +93,55 @@ function normalizeClassList(raw) {
 
 function getSubjectAllowedClasses(subj) {
   return normalizeClassList(subj?.target_classes);
+}
+
+function pickCell(row, keys = []) {
+  for (const key of keys) {
+    if (row[key] !== undefined && row[key] !== null && String(row[key]).trim() !== '') {
+      return String(row[key]).trim();
+    }
+  }
+  const lowerMap = new Map(
+    Object.entries(row).map(([k, v]) => [String(k).trim().toLowerCase(), v])
+  );
+  for (const key of keys) {
+    const val = lowerMap.get(String(key).trim().toLowerCase());
+    if (val !== undefined && val !== null && String(val).trim() !== '') {
+      return String(val).trim();
+    }
+  }
+  return '';
+}
+
+function normalizeDateCell(raw) {
+  if (!raw && raw !== 0) return null;
+  if (raw instanceof Date && !Number.isNaN(raw.getTime())) {
+    return raw.toISOString().slice(0, 10);
+  }
+  if (typeof raw === 'number' && XLSX.SSF?.parse_date_code) {
+    const parsed = XLSX.SSF.parse_date_code(raw);
+    if (parsed && parsed.y && parsed.m && parsed.d) {
+      const mm = String(parsed.m).padStart(2, '0');
+      const dd = String(parsed.d).padStart(2, '0');
+      return `${parsed.y}-${mm}-${dd}`;
+    }
+  }
+  const str = String(raw).trim();
+  if (!str) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+  const slashMatch = str.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (slashMatch) {
+    const dd = slashMatch[1].padStart(2, '0');
+    const mm = slashMatch[2].padStart(2, '0');
+    return `${slashMatch[3]}-${mm}-${dd}`;
+  }
+  return str;
+}
+
+function parseChildOrderCell(raw) {
+  if (raw === undefined || raw === null || String(raw).trim() === '') return null;
+  const num = Number(String(raw).replace(/[^0-9]/g, ''));
+  return Number.isFinite(num) && num > 0 ? num : String(raw).trim();
 }
 
 export default function ReportAdminModule() {
@@ -93,20 +176,9 @@ export default function ReportAdminModule() {
 
   // 2. Master Siswa (users role siswa + report_student_profiles)
   const [students, setStudents] = useState([]);
-  const [studentForm, setStudentForm] = useState({
-    id: null,
-    name: '',
-    username: '',
-    password: '',
-    class_name: '',
-    nis: '',
-    nisn: '',
-    gender: 'L',
-    birth_place: '',
-    birth_date: '',
-    father_name: '',
-    mother_name: '',
-  });
+  const [studentForm, setStudentForm] = useState(INITIAL_STUDENT_FORM);
+  const [studentSearch, setStudentSearch] = useState('');
+  const [studentFilterClass, setStudentFilterClass] = useState('');
 
   // 3. Wali Kelas (report_homerooms + daftar guru dari users)
   const [teachers, setTeachers] = useState([]);
@@ -148,11 +220,11 @@ export default function ReportAdminModule() {
   const [customAssignClassInput, setCustomAssignClassInput] = useState('');
   const [gradeSummaryRows, setGradeSummaryRows] = useState([]);
   const [filterClass, setFilterClass] = useState('');
-  const [filterStatus, setFilterStatus] = useState('ALL'); // 'ALL' | 'INCOMPLETE' | 'COMPLETE'
+  const [filterStatus, setFilterStatus] = useState('ALL');
 
   const showNotice = (text, type = 'info') => {
     setNotice({ text, type });
-    setTimeout(() => setNotice({ text: '', type: 'info' }), 4000);
+    setTimeout(() => setNotice({ text: '', type: 'info' }), 4500);
   };
 
   const loadTabData = async (tab = activeTab) => {
@@ -182,7 +254,7 @@ export default function ReportAdminModule() {
               .order('name', { ascending: true }),
             supabase
               .from('report_student_profiles')
-              .select('student_id, nis, nisn, gender, birth_place, birth_date, father_name, mother_name'),
+              .select('*'),
           ]);
         if (uErr) throw uErr;
         if (pErr) throw pErr;
@@ -312,7 +384,7 @@ export default function ReportAdminModule() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab]);
 
-  // --- TEMPLATE & IMPORT EXCEL MASTER SISWA ---
+  // --- TEMPLATE & IMPORT EXCEL MASTER SISWA (LENGKAP BIODATA RAPOR) ---
   const handleDownloadStudentTemplate = () => {
     const sampleRows = [
       {
@@ -322,11 +394,30 @@ export default function ReportAdminModule() {
         kelas: 'X-A',
         nis: '252610001',
         nisn: '0091234561',
+        no_peserta: '10-001',
         jenis_kelamin: 'L',
         tempat_lahir: 'Bandung',
         tanggal_lahir: '2010-05-14',
+        agama: 'Islam',
+        status_dalam_keluarga: 'Anak Kandung',
+        anak_ke: 1,
+        alamat: 'Jl. Melati No. 12, Garut',
+        no_hp: '081234567890',
+        sekolah_asal: 'SMPN 1 Garut',
+        diterima_di_kelas: 'X-A',
+        tanggal_diterima: '2026-07-13',
         nama_ayah: 'Hendra Saputra',
         nama_ibu: 'Siti Nurhaliza',
+        pekerjaan_ayah: 'Wiraswasta',
+        pekerjaan_ibu: 'Ibu Rumah Tangga',
+        pekerjaan_orang_tua: 'Wiraswasta / IRT',
+        alamat_orang_tua: 'Jl. Melati No. 12, Garut',
+        no_hp_ortu: '081234567891',
+        nama_wali: '',
+        alamat_wali: '',
+        no_hp_wali: '',
+        pekerjaan_wali: '',
+        photo_url: '',
       },
       {
         nama: 'Aisyah Putri',
@@ -335,17 +426,72 @@ export default function ReportAdminModule() {
         kelas: 'X-A',
         nis: '252610002',
         nisn: '0091234562',
+        no_peserta: '10-002',
         jenis_kelamin: 'P',
         tempat_lahir: 'Garut',
         tanggal_lahir: '2010-08-21',
+        agama: 'Islam',
+        status_dalam_keluarga: 'Anak Kandung',
+        anak_ke: 2,
+        alamat: 'Jl. Kenanga No. 45, Garut',
+        no_hp: '081345678901',
+        sekolah_asal: 'MTsN 1 Garut',
+        diterima_di_kelas: 'X-A',
+        tanggal_diterima: '2026-07-13',
         nama_ayah: 'Dedi Kurniawan',
         nama_ibu: 'Rina Marlina',
+        pekerjaan_ayah: 'ASN / Guru',
+        pekerjaan_ibu: 'Perawat',
+        pekerjaan_orang_tua: 'ASN / Perawat',
+        alamat_orang_tua: 'Jl. Kenanga No. 45, Garut',
+        no_hp_ortu: '081345678902',
+        nama_wali: '',
+        alamat_wali: '',
+        no_hp_wali: '',
+        pekerjaan_wali: '',
+        photo_url: '',
       },
     ];
-    const ws = XLSX.utils.json_to_sheet(sampleRows);
+
+    const guideRows = [
+      { kolom: 'nama', wajib: 'Ya', keterangan: 'Nama lengkap peserta didik sesuai rapor/ijazah' },
+      { kolom: 'username', wajib: 'Ya', keterangan: 'Username login akun siswa (umumnya NISN atau NIS)' },
+      { kolom: 'password', wajib: 'Disarankan', keterangan: 'Password awal akun siswa (default 123 jika kosong)' },
+      { kolom: 'kelas', wajib: 'Disarankan', keterangan: 'Nama rombel aktif siswa, misal X-A atau 10.1' },
+      { kolom: 'nis', wajib: 'Opsional', keterangan: 'Nomor Induk Siswa di sekolah' },
+      { kolom: 'nisn', wajib: 'Opsional', keterangan: 'Nomor Induk Siswa Nasional (10 digit)' },
+      { kolom: 'no_peserta', wajib: 'Opsional', keterangan: 'Nomor peserta ujian/seleksi masuk jika ada' },
+      { kolom: 'jenis_kelamin', wajib: 'Opsional', keterangan: 'Isi L (Laki-laki) atau P (Perempuan)' },
+      { kolom: 'tempat_lahir', wajib: 'Opsional', keterangan: 'Kota/kabupaten tempat lahir' },
+      { kolom: 'tanggal_lahir', wajib: 'Opsional', keterangan: 'Format YYYY-MM-DD (contoh: 2010-05-14)' },
+      { kolom: 'agama', wajib: 'Opsional', keterangan: 'Contoh: Islam, Kristen, Katolik, Hindu, Buddha, Khonghucu' },
+      { kolom: 'status_dalam_keluarga', wajib: 'Opsional', keterangan: 'Contoh: Anak Kandung / Anak Angkat' },
+      { kolom: 'anak_ke', wajib: 'Opsional', keterangan: 'Urutan anak dalam keluarga (angka: 1, 2, 3...)' },
+      { kolom: 'alamat', wajib: 'Opsional', keterangan: 'Alamat tempat tinggal peserta didik' },
+      { kolom: 'no_hp', wajib: 'Opsional', keterangan: 'Nomor HP / telepon rumah siswa' },
+      { kolom: 'sekolah_asal', wajib: 'Opsional', keterangan: 'Nama SMP/MTs asal sebelum masuk sekolah' },
+      { kolom: 'diterima_di_kelas', wajib: 'Opsional', keterangan: 'Kelas awal saat diterima di sekolah ini' },
+      { kolom: 'tanggal_diterima', wajib: 'Opsional', keterangan: 'Tanggal diterima di sekolah (YYYY-MM-DD)' },
+      { kolom: 'nama_ayah / nama_ibu', wajib: 'Opsional', keterangan: 'Nama lengkap ayah dan ibu kandung' },
+      { kolom: 'pekerjaan_ayah / pekerjaan_ibu', wajib: 'Opsional', keterangan: 'Pekerjaan ayah dan ibu' },
+      { kolom: 'pekerjaan_orang_tua', wajib: 'Opsional', keterangan: 'Ringkasan pekerjaan orang tua jika dipakai terpisah' },
+      { kolom: 'alamat_orang_tua / no_hp_ortu', wajib: 'Opsional', keterangan: 'Alamat dan nomor kontak orang tua' },
+      { kolom: 'nama_wali / alamat_wali / no_hp_wali / pekerjaan_wali', wajib: 'Opsional', keterangan: 'Diisi jika peserta didik memiliki wali khusus' },
+      { kolom: 'photo_url', wajib: 'Opsional', keterangan: 'URL foto formal siswa (opsional)' },
+    ];
+
+    const wsData = XLSX.utils.json_to_sheet(sampleRows);
+    wsData['!cols'] = Object.keys(sampleRows[0]).map((key) => ({
+      wch: Math.max(key.length + 4, 18),
+    }));
+
+    const wsGuide = XLSX.utils.json_to_sheet(guideRows);
+    wsGuide['!cols'] = [{ wch: 28 }, { wch: 14 }, { wch: 56 }];
+
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Template_Master_Siswa');
-    XLSX.writeFile(wb, 'Template_Master_Siswa_eRapor.xlsx');
+    XLSX.utils.book_append_sheet(wb, wsData, 'Data_Biodata_Siswa');
+    XLSX.utils.book_append_sheet(wb, wsGuide, 'Panduan_Kolom');
+    XLSX.writeFile(wb, 'Template_Master_Biodata_Siswa_eRapor.xlsx');
   };
 
   const handleImportStudentExcel = (e) => {
@@ -357,25 +503,115 @@ export default function ReportAdminModule() {
     reader.onload = async (evt) => {
       try {
         const wb = XLSX.read(evt.target.result, { type: 'binary' });
-        const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
+        const targetSheetName =
+          wb.SheetNames.find((n) => !n.toLowerCase().includes('panduan')) || wb.SheetNames[0];
+        const rows = XLSX.utils.sheet_to_json(wb.Sheets[targetSheetName], { defval: '' });
 
-        const validRows = rows.filter(
-          (r) => String(r.nama ?? '').trim() && String(r.username ?? '').trim()
-        );
+        const prepared = rows
+          .map((r) => {
+            const name = pickCell(r, ['nama', 'name', 'nama_lengkap', 'full_name']);
+            const username = pickCell(r, ['username', 'nisn', 'nis']);
+            if (!name || !username) return null;
 
-        if (validRows.length === 0) {
+            const password = pickCell(r, ['password', 'sandi']) || '123';
+            const className = pickCell(r, ['kelas', 'class_name', 'rombel']).toUpperCase();
+            const nis = pickCell(r, ['nis', 'student_nis']);
+            const nisn = pickCell(r, ['nisn', 'student_nisn']);
+            const examNumber = pickCell(r, ['no_peserta', 'exam_number']);
+            const rawGender = pickCell(r, ['jenis_kelamin', 'gender', 'jk']).toUpperCase();
+            const gender = rawGender === 'P' || rawGender.startsWith('PEREMPUAN') ? 'P' : 'L';
+            const birthPlace = pickCell(r, ['tempat_lahir', 'birth_place']);
+            const birthDate = normalizeDateCell(
+              pickCell(r, ['tanggal_lahir', 'birth_date', 'tgl_lahir'])
+            );
+            const religion = pickCell(r, ['agama', 'religion']) || 'Islam';
+            const familyStatus =
+              pickCell(r, ['status_dalam_keluarga', 'family_status']) || 'Anak Kandung';
+            const childOrder = parseChildOrderCell(
+              pickCell(r, ['anak_ke', 'child_order'])
+            );
+            const address = pickCell(r, ['alamat', 'address', 'alamat_siswa']);
+            const phone = pickCell(r, ['no_hp', 'phone', 'telepon', 'no_telepon']);
+            const previousSchool = pickCell(r, [
+              'sekolah_asal',
+              'previous_school',
+              'asal_sekolah',
+            ]);
+            const acceptedClass =
+              pickCell(r, ['diterima_di_kelas', 'accepted_class', 'kelas_diterima']).toUpperCase() ||
+              className;
+            const acceptedDate = normalizeDateCell(
+              pickCell(r, ['tanggal_diterima', 'accepted_date', 'tgl_diterima'])
+            );
+            const fatherName = pickCell(r, ['nama_ayah', 'father_name', 'ayah']);
+            const motherName = pickCell(r, ['nama_ibu', 'mother_name', 'ibu']);
+            const fatherJob = pickCell(r, ['pekerjaan_ayah', 'father_job']);
+            const motherJob = pickCell(r, ['pekerjaan_ibu', 'mother_job']);
+            const parentOccupation =
+              pickCell(r, ['pekerjaan_orang_tua', 'parent_occupation', 'pekerjaan_ortu']) ||
+              [fatherJob, motherJob].filter(Boolean).join(' / ');
+            const parentAddress =
+              pickCell(r, ['alamat_orang_tua', 'parent_address', 'alamat_ortu']) || address;
+            const parentPhone = pickCell(r, [
+              'no_hp_ortu',
+              'parent_phone',
+              'telepon_orang_tua',
+              'no_hp_orang_tua',
+            ]);
+            const guardianName = pickCell(r, ['nama_wali', 'guardian_name', 'wali']);
+            const guardianAddress = pickCell(r, ['alamat_wali', 'guardian_address']);
+            const guardianPhone = pickCell(r, ['no_hp_wali', 'guardian_phone', 'telepon_wali']);
+            const guardianJob = pickCell(r, ['pekerjaan_wali', 'guardian_job']);
+            const photoUrl = pickCell(r, ['photo_url', 'foto_url', 'avatar_url']);
+
+            return {
+              userPayload: {
+                name,
+                username,
+                password,
+                role: 'siswa',
+                class_name: className || null,
+                ...(photoUrl ? { photo_url: photoUrl } : {}),
+              },
+              profileFields: {
+                nis: nis || null,
+                nisn: nisn || null,
+                exam_number: examNumber || null,
+                gender,
+                birth_place: birthPlace || null,
+                birth_date: birthDate || null,
+                religion: religion || null,
+                family_status: familyStatus || null,
+                child_order: childOrder,
+                address: address || null,
+                phone: phone || null,
+                previous_school: previousSchool || null,
+                accepted_class: acceptedClass || null,
+                accepted_date: acceptedDate || null,
+                father_name: fatherName || null,
+                mother_name: motherName || null,
+                father_job: fatherJob || null,
+                mother_job: motherJob || null,
+                parent_occupation: parentOccupation || null,
+                parent_address: parentAddress || null,
+                parent_phone: parentPhone || null,
+                guardian_name: guardianName || null,
+                guardian_address: guardianAddress || null,
+                guardian_phone: guardianPhone || null,
+                guardian_job: guardianJob || null,
+                photo_url: photoUrl || null,
+                updated_at: new Date().toISOString(),
+              },
+            };
+          })
+          .filter(Boolean);
+
+        if (prepared.length === 0) {
           showNotice('Baris data kosong atau kolom nama & username belum diisi.', 'error');
           return;
         }
 
-        const userPayloads = validRows.map((r) => ({
-          name: String(r.nama ?? '').trim(),
-          username: String(r.username ?? '').trim(),
-          password: String(r.password ?? '123').trim() || '123',
-          role: 'siswa',
-          class_name: String(r.kelas ?? '').trim().toUpperCase() || null,
-        }));
-
+        const userPayloads = prepared.map((p) => p.userPayload);
         const { data: upsertedUsers, error: uErr } = await supabase
           .from('users')
           .upsert(userPayloads, { onConflict: 'username' })
@@ -387,22 +623,14 @@ export default function ReportAdminModule() {
           (upsertedUsers || []).map((u) => [String(u.username ?? '').trim().toLowerCase(), u.id])
         );
 
-        const profilePayloads = validRows
-          .map((r) => {
-            const uname = String(r.username ?? '').trim().toLowerCase();
+        const profilePayloads = prepared
+          .map((item) => {
+            const uname = String(item.userPayload.username).trim().toLowerCase();
             const uid = idByUsername.get(uname);
             if (!uid) return null;
-            const rawGender = String(r.jenis_kelamin ?? 'L').trim().toUpperCase();
             return {
               student_id: String(uid),
-              nis: String(r.nis ?? '').trim() || null,
-              nisn: String(r.nisn ?? '').trim() || null,
-              gender: rawGender === 'P' ? 'P' : 'L',
-              birth_place: String(r.tempat_lahir ?? '').trim() || null,
-              birth_date: String(r.tanggal_lahir ?? '').trim() || null,
-              father_name: String(r.nama_ayah ?? '').trim() || null,
-              mother_name: String(r.nama_ibu ?? '').trim() || null,
-              updated_at: new Date().toISOString(),
+              ...item.profileFields,
             };
           })
           .filter(Boolean);
@@ -415,7 +643,9 @@ export default function ReportAdminModule() {
         }
 
         await loadTabData('students');
-        showNotice(`Berhasil mengimpor ${validRows.length} data Master Siswa & biodata rapor!`);
+        showNotice(
+          `Berhasil mengimpor ${prepared.length} data Master Siswa & biodata lengkap rapor!`
+        );
       } catch (err) {
         showNotice(`Gagal import Excel siswa: ${err.message}`, 'error');
       } finally {
@@ -466,7 +696,7 @@ export default function ReportAdminModule() {
     }
   };
 
-  // Simpan Siswa Manual (users + report_student_profiles)
+  // Simpan Siswa Manual (users + report_student_profiles lengkap)
   const handleSaveStudent = async (e) => {
     e.preventDefault();
     const cleanName = String(studentForm.name ?? '').trim();
@@ -486,6 +716,7 @@ export default function ReportAdminModule() {
     setSaving(true);
     try {
       let studentUserId = studentForm.id;
+      const cleanPhoto = String(studentForm.photo_url ?? '').trim() || null;
 
       if (!studentUserId) {
         const { data: createdUser, error: uErr } = await supabase
@@ -496,6 +727,7 @@ export default function ReportAdminModule() {
             password: cleanPassword,
             role: 'siswa',
             class_name: cleanClass || null,
+            ...(cleanPhoto ? { photo_url: cleanPhoto } : {}),
           })
           .select('id')
           .single();
@@ -506,6 +738,7 @@ export default function ReportAdminModule() {
           name: cleanName,
           username: cleanUsername,
           class_name: cleanClass || null,
+          ...(cleanPhoto ? { photo_url: cleanPhoto } : {}),
         };
         if (cleanPassword) {
           userUpdate.password = cleanPassword;
@@ -517,6 +750,18 @@ export default function ReportAdminModule() {
         if (uErr) throw uErr;
       }
 
+      const cleanFatherJob = String(studentForm.father_job ?? '').trim() || null;
+      const cleanMotherJob = String(studentForm.mother_job ?? '').trim() || null;
+      const cleanParentOcc =
+        String(studentForm.parent_occupation ?? '').trim() ||
+        [cleanFatherJob, cleanMotherJob].filter(Boolean).join(' / ') ||
+        null;
+      const cleanAddress = String(studentForm.address ?? '').trim() || null;
+      const cleanParentAddr =
+        String(studentForm.parent_address ?? '').trim() || cleanAddress || null;
+      const cleanAcceptedClass =
+        String(studentForm.accepted_class ?? '').trim().toUpperCase() || cleanClass || null;
+
       const { error: pErr } = await supabase
         .from('report_student_profiles')
         .upsert(
@@ -524,38 +769,81 @@ export default function ReportAdminModule() {
             student_id: String(studentUserId),
             nis: String(studentForm.nis ?? '').trim() || null,
             nisn: String(studentForm.nisn ?? '').trim() || null,
-            gender: studentForm.gender || null,
+            exam_number: String(studentForm.exam_number ?? '').trim() || null,
+            gender: studentForm.gender || 'L',
             birth_place: String(studentForm.birth_place ?? '').trim() || null,
             birth_date: studentForm.birth_date || null,
+            religion: String(studentForm.religion ?? '').trim() || null,
+            family_status: String(studentForm.family_status ?? '').trim() || null,
+            child_order: parseChildOrderCell(studentForm.child_order),
+            address: cleanAddress,
+            phone: String(studentForm.phone ?? '').trim() || null,
+            previous_school: String(studentForm.previous_school ?? '').trim() || null,
+            accepted_class: cleanAcceptedClass,
+            accepted_date: studentForm.accepted_date || null,
             father_name: String(studentForm.father_name ?? '').trim() || null,
             mother_name: String(studentForm.mother_name ?? '').trim() || null,
+            father_job: cleanFatherJob,
+            mother_job: cleanMotherJob,
+            parent_occupation: cleanParentOcc,
+            parent_address: cleanParentAddr,
+            parent_phone: String(studentForm.parent_phone ?? '').trim() || null,
+            guardian_name: String(studentForm.guardian_name ?? '').trim() || null,
+            guardian_address: String(studentForm.guardian_address ?? '').trim() || null,
+            guardian_phone: String(studentForm.guardian_phone ?? '').trim() || null,
+            guardian_job: String(studentForm.guardian_job ?? '').trim() || null,
+            photo_url: cleanPhoto,
             updated_at: new Date().toISOString(),
           },
           { onConflict: 'student_id' }
         );
       if (pErr) throw pErr;
 
-      setStudentForm({
-        id: null,
-        name: '',
-        username: '',
-        password: '',
-        class_name: cleanClass,
-        nis: '',
-        nisn: '',
-        gender: 'L',
-        birth_place: '',
-        birth_date: '',
-        father_name: '',
-        mother_name: '',
-      });
+      setStudentForm({ ...INITIAL_STUDENT_FORM, class_name: cleanClass });
       await loadTabData('students');
-      showNotice('Data siswa & profil rapor berhasil disimpan.');
+      showNotice('Data siswa & biodata lengkap rapor berhasil disimpan.');
     } catch (err) {
       showNotice(`Gagal menyimpan siswa: ${err.message}`, 'error');
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleEditStudentRow = (s) => {
+    const p = s.profile || {};
+    setStudentForm({
+      id: s.id,
+      name: s.name || '',
+      username: s.username || '',
+      password: '',
+      class_name: s.class_name || '',
+      nis: p.nis || '',
+      nisn: p.nisn || '',
+      exam_number: p.exam_number || '',
+      gender: p.gender || 'L',
+      birth_place: p.birth_place || '',
+      birth_date: p.birth_date ? String(p.birth_date).slice(0, 10) : '',
+      religion: p.religion || 'Islam',
+      family_status: p.family_status || 'Anak Kandung',
+      child_order: p.child_order ?? '',
+      address: p.address || '',
+      phone: p.phone || '',
+      previous_school: p.previous_school || '',
+      accepted_class: p.accepted_class || s.class_name || '',
+      accepted_date: p.accepted_date ? String(p.accepted_date).slice(0, 10) : '',
+      father_name: p.father_name || '',
+      mother_name: p.mother_name || '',
+      father_job: p.father_job || '',
+      mother_job: p.mother_job || '',
+      parent_occupation: p.parent_occupation || '',
+      parent_address: p.parent_address || '',
+      parent_phone: p.parent_phone || '',
+      guardian_name: p.guardian_name || '',
+      guardian_address: p.guardian_address || '',
+      guardian_phone: p.guardian_phone || '',
+      guardian_job: p.guardian_job || '',
+      photo_url: p.photo_url || s.photo_url || '',
+    });
   };
 
   // Simpan Wali Kelas (report_homerooms + sinkronkan ke report_teacher_assignments)
@@ -644,7 +932,7 @@ export default function ReportAdminModule() {
     setCustomSubjectClassInput('');
   };
 
-  // Simpan Mapel & Mapping Rapor (termasuk target_classes untuk mapel mulok/khusus)
+  // Simpan Mapel & Mapping Rapor
   const handleSaveSubject = async (e) => {
     e.preventDefault();
     const cleanCode = String(subjectForm.code ?? '').trim().toUpperCase();
@@ -713,20 +1001,7 @@ export default function ReportAdminModule() {
       if (uErr) throw uErr;
 
       if (String(studentForm.id) === String(student.id)) {
-        setStudentForm({
-          id: null,
-          name: '',
-          username: '',
-          password: '',
-          class_name: '',
-          nis: '',
-          nisn: '',
-          gender: 'L',
-          birth_place: '',
-          birth_date: '',
-          father_name: '',
-          mother_name: '',
-        });
+        setStudentForm(INITIAL_STUDENT_FORM);
       }
       await loadTabData('students');
       showNotice(`Data siswa "${label}" berhasil dihapus.`);
@@ -791,6 +1066,31 @@ export default function ReportAdminModule() {
     );
   }, [students, homerooms, assignments]);
 
+  const filteredStudents = useMemo(() => {
+    const q = studentSearch.trim().toLowerCase();
+    return (students || []).filter((s) => {
+      const cls = String(s.class_name ?? '').trim().toUpperCase();
+      if (studentFilterClass && cls !== studentFilterClass) return false;
+      if (!q) return true;
+      const p = s.profile || {};
+      const haystack = [
+        s.name,
+        s.username,
+        s.class_name,
+        p.nis,
+        p.nisn,
+        p.father_name,
+        p.mother_name,
+        p.previous_school,
+        p.address,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [students, studentSearch, studentFilterClass]);
+
   const allKnownClassesForSubject = useMemo(() => {
     const setCls = new Set(classOptions);
     normalizeClassList(subjectForm.target_classes).forEach((c) => setCls.add(c));
@@ -851,7 +1151,6 @@ export default function ReportAdminModule() {
     [subjects, assignForm.subject_id]
   );
 
-  // Pilihan kelas di Plotting Guru Mapel otomatis mengikuti target_classes mapel jika mapel membatasi kelas
   const assignableClassOptions = useMemo(() => {
     const allowed = getSubjectAllowedClasses(selectedAssignSubject);
     if (allowed.length === 0) return classOptions;
@@ -919,7 +1218,6 @@ export default function ReportAdminModule() {
     setCustomAssignClassInput('');
   };
 
-  // Tambah Plotting Guru Mapel (Multi-Kelas Sekaligus) & Hapus
   const handleAddAssignment = async (e) => {
     e.preventDefault();
     if (!assignForm.teacher_id || !assignForm.subject_id || selectedAssignClasses.length === 0) {
@@ -1064,7 +1362,6 @@ export default function ReportAdminModule() {
         const key = `${cls}__${String(subj.id)}`;
         const guruList = teachersByClassSubj.get(key) || [];
 
-        // Jika mapel membatasi kelas tertentu (mis. Mulok khusus) dan tidak ada plotting di kelas ini, lewati
         if (allowedClasses.length > 0 && !allowedClasses.includes(cls) && guruList.length === 0) {
           return;
         }
@@ -1136,7 +1433,7 @@ export default function ReportAdminModule() {
               </span>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              Pantau progres input nilai per mapel, plotting guru mapel &amp; wali kelas, serta kelola master data rapor.
+              Pantau progres input nilai per mapel, plotting guru mapel &amp; wali kelas, serta kelola master data rapor &amp; biodata siswa.
             </p>
           </div>
         </div>
@@ -1688,10 +1985,10 @@ export default function ReportAdminModule() {
         </form>
       )}
 
-      {/* TAB 4: MASTER SISWA */}
+      {/* TAB 4: MASTER SISWA & BIODATA RAPOR LENGKAP */}
       {activeTab === 'students' && (
         <div className="space-y-4">
-          <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
                 <FileSpreadsheet className="w-5 h-5" />
@@ -1700,8 +1997,8 @@ export default function ReportAdminModule() {
                 <h3 className="text-sm font-extrabold text-slate-800">
                   Import Massal Master Siswa &amp; Biodata Rapor (.xlsx)
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Kolom template: <b>nama</b>, <b>username</b>, <b>password</b>, <b>kelas</b>, <b>nis</b>, <b>nisn</b>, <b>jenis_kelamin</b> (L/P), <b>tempat_lahir</b>, <b>tanggal_lahir</b>, <b>nama_ayah</b>, <b>nama_ibu</b>.
+                <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                  Input banyak siswa sekaligus lewat Excel. Template mencakup akun login (<b>nama</b>, <b>username</b>, <b>password</b>, <b>kelas</b>) serta biodata lengkap rapor (<b>nis</b>, <b>nisn</b>, <b>no_peserta</b>, <b>jenis_kelamin</b>, <b>tempat_lahir</b>, <b>tanggal_lahir</b>, <b>agama</b>, <b>status_dalam_keluarga</b>, <b>anak_ke</b>, <b>alamat</b>, <b>no_hp</b>, <b>sekolah_asal</b>, <b>diterima_di_kelas</b>, <b>tanggal_diterima</b>, data orang tua &amp; wali).
                 </p>
               </div>
             </div>
@@ -1713,7 +2010,7 @@ export default function ReportAdminModule() {
                 className="px-3.5 py-2 rounded-xl border border-emerald-600 text-emerald-700 hover:bg-emerald-50 text-xs font-bold inline-flex items-center gap-1.5 transition"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>Download Template</span>
+                <span>Download Template Excel</span>
               </button>
               <label
                 className={`px-4 py-2 rounded-xl text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition ${
@@ -1727,7 +2024,7 @@ export default function ReportAdminModule() {
                 ) : (
                   <Upload className="w-3.5 h-3.5" />
                 )}
-                <span>{importingExcel ? 'Mengimpor...' : 'Upload Excel Siswa'}</span>
+                <span>{importingExcel ? 'Mengimpor...' : 'Upload File Excel'}</span>
                 <input
                   type="file"
                   accept=".xlsx, .xls"
@@ -1741,31 +2038,21 @@ export default function ReportAdminModule() {
 
           <form
             onSubmit={handleSaveStudent}
-            className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs space-y-4"
+            className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-xs space-y-5"
           >
-            <div className="flex items-center justify-between">
-              <h3 className="text-xs sm:text-sm font-extrabold text-slate-800">
-                {studentForm.id ? 'Edit Biodata Siswa Terpilih' : 'Input Satuan Master Siswa'}
-              </h3>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-xs sm:text-sm font-extrabold text-slate-800">
+                  {studentForm.id ? 'Edit Biodata Siswa Terpilih' : 'Input / Edit Biodata Satuan Siswa'}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Digunakan untuk menambah atau melengkapi biodata Keterangan Tentang Diri Peserta Didik pada cetak rapor.
+                </p>
+              </div>
               {studentForm.id && (
                 <button
                   type="button"
-                  onClick={() =>
-                    setStudentForm({
-                      id: null,
-                      name: '',
-                      username: '',
-                      password: '',
-                      class_name: '',
-                      nis: '',
-                      nisn: '',
-                      gender: 'L',
-                      birth_place: '',
-                      birth_date: '',
-                      father_name: '',
-                      mother_name: '',
-                    })
-                  }
+                  onClick={() => setStudentForm(INITIAL_STUDENT_FORM)}
                   className="text-xs font-bold text-rose-600 hover:underline"
                 >
                   Batal Edit
@@ -1773,88 +2060,355 @@ export default function ReportAdminModule() {
               )}
             </div>
 
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
-              <input
-                className={inputClass}
-                placeholder="Nama Lengkap Siswa *"
-                value={studentForm.name}
-                onChange={(e) => setStudentForm({ ...studentForm, name: e.target.value })}
-              />
-              <input
-                className={inputClass}
-                placeholder="Username Login *"
-                value={studentForm.username}
-                onChange={(e) => setStudentForm({ ...studentForm, username: e.target.value })}
-              />
-              <input
-                type="password"
-                className={inputClass}
-                placeholder={studentForm.id ? 'Password baru (opsional)' : 'Password Awal *'}
-                value={studentForm.password}
-                onChange={(e) => setStudentForm({ ...studentForm, password: e.target.value })}
-              />
-              <input
-                className={inputClass}
-                placeholder="Kelas (misal: X-A)"
-                value={studentForm.class_name}
-                onChange={(e) => setStudentForm({ ...studentForm, class_name: e.target.value })}
-              />
-              <input
-                className={inputClass}
-                placeholder="NIS Sekolah"
-                value={studentForm.nis}
-                onChange={(e) => setStudentForm({ ...studentForm, nis: e.target.value })}
-              />
-              <input
-                className={inputClass}
-                placeholder="NISN Nasional"
-                value={studentForm.nisn}
-                onChange={(e) => setStudentForm({ ...studentForm, nisn: e.target.value })}
-              />
-              <select
-                className={inputClass}
-                value={studentForm.gender}
-                onChange={(e) => setStudentForm({ ...studentForm, gender: e.target.value })}
-              >
-                <option value="L">Laki-laki (L)</option>
-                <option value="P">Perempuan (P)</option>
-              </select>
-              <input
-                className={inputClass}
-                placeholder="Nama Ayah"
-                value={studentForm.father_name}
-                onChange={(e) => setStudentForm({ ...studentForm, father_name: e.target.value })}
-              />
-              <input
-                className={inputClass}
-                placeholder="Nama Ibu"
-                value={studentForm.mother_name}
-                onChange={(e) => setStudentForm({ ...studentForm, mother_name: e.target.value })}
-              />
-              <input
-                className={inputClass}
-                placeholder="Tempat Lahir"
-                value={studentForm.birth_place}
-                onChange={(e) => setStudentForm({ ...studentForm, birth_place: e.target.value })}
-              />
-              <input
-                type="date"
-                className={inputClass}
-                value={studentForm.birth_date}
-                onChange={(e) => setStudentForm({ ...studentForm, birth_date: e.target.value })}
-              />
-              <div className="flex items-center">
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-700 shadow-xs transition"
-                >
-                  <Plus className="h-4 w-4" />
-                  <span>{studentForm.id ? 'Simpan Perubahan' : 'Tambah Siswa'}</span>
-                </button>
+            {/* BLOK A: AKUN & IDENTITAS DASAR */}
+            <div className="space-y-2.5">
+              <div className="text-[11px] font-extrabold uppercase tracking-wider text-indigo-700">
+                A. Akun Login &amp; Identitas Dasar
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Nama Lengkap *</label>
+                  <input
+                    className={inputClass}
+                    placeholder="Nama Lengkap Siswa *"
+                    value={studentForm.name}
+                    onChange={(e) => setStudentForm({ ...studentForm, name: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Username Login *</label>
+                  <input
+                    className={inputClass}
+                    placeholder="Username Login *"
+                    value={studentForm.username}
+                    onChange={(e) => setStudentForm({ ...studentForm, username: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    {studentForm.id ? 'Password Baru (Opsional)' : 'Password Awal *'}
+                  </label>
+                  <input
+                    type="password"
+                    className={inputClass}
+                    placeholder={studentForm.id ? 'Kosongkan jika tidak diubah' : 'Password Awal *'}
+                    value={studentForm.password}
+                    onChange={(e) => setStudentForm({ ...studentForm, password: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Kelas / Rombel</label>
+                  <input
+                    className={inputClass}
+                    placeholder="Contoh: X-A"
+                    value={studentForm.class_name}
+                    onChange={(e) => setStudentForm({ ...studentForm, class_name: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">NIS Sekolah</label>
+                  <input
+                    className={inputClass}
+                    placeholder="NIS Sekolah"
+                    value={studentForm.nis}
+                    onChange={(e) => setStudentForm({ ...studentForm, nis: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">NISN Nasional</label>
+                  <input
+                    className={inputClass}
+                    placeholder="NISN Nasional"
+                    value={studentForm.nisn}
+                    onChange={(e) => setStudentForm({ ...studentForm, nisn: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">No. Peserta</label>
+                  <input
+                    className={inputClass}
+                    placeholder="Nomor peserta (opsional)"
+                    value={studentForm.exam_number}
+                    onChange={(e) => setStudentForm({ ...studentForm, exam_number: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Jenis Kelamin</label>
+                  <select
+                    className={inputClass}
+                    value={studentForm.gender}
+                    onChange={(e) => setStudentForm({ ...studentForm, gender: e.target.value })}
+                  >
+                    <option value="L">Laki-laki (L)</option>
+                    <option value="P">Perempuan (P)</option>
+                  </select>
+                </div>
               </div>
             </div>
+
+            {/* BLOK B: KELAHIRAN, ALAMAT & PENERIMAAN */}
+            <div className="space-y-2.5 pt-2 border-t border-slate-100">
+              <div className="text-[11px] font-extrabold uppercase tracking-wider text-indigo-700">
+                B. Kelahiran, Alamat &amp; Riwayat Penerimaan
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Tempat Lahir</label>
+                  <input
+                    className={inputClass}
+                    placeholder="Kota/Kabupaten lahir"
+                    value={studentForm.birth_place}
+                    onChange={(e) => setStudentForm({ ...studentForm, birth_place: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Tanggal Lahir</label>
+                  <input
+                    type="date"
+                    className={inputClass}
+                    value={studentForm.birth_date}
+                    onChange={(e) => setStudentForm({ ...studentForm, birth_date: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Agama</label>
+                  <input
+                    className={inputClass}
+                    placeholder="Islam"
+                    value={studentForm.religion}
+                    onChange={(e) => setStudentForm({ ...studentForm, religion: e.target.value })}
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">Status Keluarga</label>
+                    <input
+                      className={inputClass}
+                      placeholder="Anak Kandung"
+                      value={studentForm.family_status}
+                      onChange={(e) => setStudentForm({ ...studentForm, family_status: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">Anak Ke-</label>
+                    <input
+                      type="number"
+                      min="1"
+                      className={inputClass}
+                      placeholder="1"
+                      value={studentForm.child_order}
+                      onChange={(e) => setStudentForm({ ...studentForm, child_order: e.target.value })}
+                    />
+                  </div>
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Alamat Peserta Didik</label>
+                  <input
+                    className={inputClass}
+                    placeholder="Alamat lengkap tempat tinggal siswa"
+                    value={studentForm.address}
+                    onChange={(e) => setStudentForm({ ...studentForm, address: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">No. HP / Telepon Siswa</label>
+                  <input
+                    className={inputClass}
+                    placeholder="08xxxxxxxxxx"
+                    value={studentForm.phone}
+                    onChange={(e) => setStudentForm({ ...studentForm, phone: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Sekolah Asal (SMP/MTs)</label>
+                  <input
+                    className={inputClass}
+                    placeholder="Nama sekolah asal"
+                    value={studentForm.previous_school}
+                    onChange={(e) => setStudentForm({ ...studentForm, previous_school: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Diterima di Kelas</label>
+                  <input
+                    className={inputClass}
+                    placeholder="Contoh: X-A"
+                    value={studentForm.accepted_class}
+                    onChange={(e) => setStudentForm({ ...studentForm, accepted_class: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Tanggal Diterima</label>
+                  <input
+                    type="date"
+                    className={inputClass}
+                    value={studentForm.accepted_date}
+                    onChange={(e) => setStudentForm({ ...studentForm, accepted_date: e.target.value })}
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">URL Foto Siswa (Opsional)</label>
+                  <input
+                    className={inputClass}
+                    placeholder="https://..."
+                    value={studentForm.photo_url}
+                    onChange={(e) => setStudentForm({ ...studentForm, photo_url: e.target.value })}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* BLOK C: DATA ORANG TUA & WALI */}
+            <div className="space-y-2.5 pt-2 border-t border-slate-100">
+              <div className="text-[11px] font-extrabold uppercase tracking-wider text-indigo-700">
+                C. Data Orang Tua &amp; Wali
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Nama Ayah</label>
+                  <input
+                    className={inputClass}
+                    placeholder="Nama lengkap ayah"
+                    value={studentForm.father_name}
+                    onChange={(e) => setStudentForm({ ...studentForm, father_name: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Nama Ibu</label>
+                  <input
+                    className={inputClass}
+                    placeholder="Nama lengkap ibu"
+                    value={studentForm.mother_name}
+                    onChange={(e) => setStudentForm({ ...studentForm, mother_name: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Pekerjaan Ayah</label>
+                  <input
+                    className={inputClass}
+                    placeholder="Pekerjaan ayah"
+                    value={studentForm.father_job}
+                    onChange={(e) => setStudentForm({ ...studentForm, father_job: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Pekerjaan Ibu</label>
+                  <input
+                    className={inputClass}
+                    placeholder="Pekerjaan ibu"
+                    value={studentForm.mother_job}
+                    onChange={(e) => setStudentForm({ ...studentForm, mother_job: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Pekerjaan Orang Tua (Gabungan)</label>
+                  <input
+                    className={inputClass}
+                    placeholder="Otomatis terisi jika kosong"
+                    value={studentForm.parent_occupation}
+                    onChange={(e) =>
+                      setStudentForm({ ...studentForm, parent_occupation: e.target.value })
+                    }
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">No. HP Orang Tua</label>
+                  <input
+                    className={inputClass}
+                    placeholder="08xxxxxxxxxx"
+                    value={studentForm.parent_phone}
+                    onChange={(e) => setStudentForm({ ...studentForm, parent_phone: e.target.value })}
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Alamat Orang Tua</label>
+                  <input
+                    className={inputClass}
+                    placeholder="Kosongkan jika sama dengan alamat siswa"
+                    value={studentForm.parent_address}
+                    onChange={(e) => setStudentForm({ ...studentForm, parent_address: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Nama Wali</label>
+                  <input
+                    className={inputClass}
+                    placeholder="Nama wali (jika ada)"
+                    value={studentForm.guardian_name}
+                    onChange={(e) => setStudentForm({ ...studentForm, guardian_name: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Pekerjaan Wali</label>
+                  <input
+                    className={inputClass}
+                    placeholder="Pekerjaan wali"
+                    value={studentForm.guardian_job}
+                    onChange={(e) => setStudentForm({ ...studentForm, guardian_job: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">No. HP Wali</label>
+                  <input
+                    className={inputClass}
+                    placeholder="No. HP wali"
+                    value={studentForm.guardian_phone}
+                    onChange={(e) => setStudentForm({ ...studentForm, guardian_phone: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Alamat Wali</label>
+                  <input
+                    className={inputClass}
+                    placeholder="Alamat wali"
+                    value={studentForm.guardian_address}
+                    onChange={(e) => setStudentForm({ ...studentForm, guardian_address: e.target.value })}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-end pt-2 border-t border-slate-100">
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-5 py-2.5 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-50 shadow-xs transition"
+              >
+                <Plus className="h-4 w-4" />
+                <span>{saving ? 'Menyimpan...' : studentForm.id ? 'Simpan Perubahan Siswa' : 'Tambah Siswa'}</span>
+              </button>
+            </div>
           </form>
+
+          {/* FILTER & PENCARIAN MASTER SISWA */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
+              <select
+                value={studentFilterClass}
+                onChange={(e) => setStudentFilterClass(e.target.value)}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700"
+              >
+                <option value="">Semua Kelas</option>
+                {classOptions.map((cls) => (
+                  <option key={cls} value={cls}>
+                    Kelas {cls}
+                  </option>
+                ))}
+              </select>
+
+              <input
+                type="text"
+                value={studentSearch}
+                onChange={(e) => setStudentSearch(e.target.value)}
+                placeholder="Cari nama, NIS, NISN, username, orang tua, atau sekolah asal..."
+                className={`${inputClass} max-w-md`}
+              />
+            </div>
+
+            <div className="text-xs text-slate-500">
+              Menampilkan <b>{filteredStudents.length}</b> dari <b>{students.length}</b> siswa
+            </div>
+          </div>
 
           <div className="bg-white overflow-x-auto rounded-2xl border border-slate-200/80 shadow-xs">
             <table className="w-full text-left text-xs">
@@ -1864,43 +2418,42 @@ export default function ReportAdminModule() {
                   <th className="px-4 py-3">Username</th>
                   <th className="px-4 py-3">Kelas</th>
                   <th className="px-4 py-3">NIS / NISN</th>
-                  <th className="px-4 py-3">L/P</th>
+                  <th className="px-4 py-3">L/P &amp; TTL</th>
+                  <th className="px-4 py-3">Orang Tua / Asal</th>
                   <th className="px-4 py-3 text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {students.map((s) => (
-                  <tr key={s.id} className="hover:bg-slate-50/80">
-                    <td className="px-4 py-3 font-bold text-slate-800">{s.name}</td>
-                    <td className="px-4 py-3 font-mono text-slate-600">{s.username}</td>
-                    <td className="px-4 py-3">
-                      <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 font-bold">
-                        {s.class_name || '-'}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-slate-600">
-                      {s.profile?.nis || '-'} / {s.profile?.nisn || '-'}
-                    </td>
-                    <td className="px-4 py-3 font-semibold">{s.profile?.gender || '-'}</td>
-                    <td className="px-4 py-3 text-right">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setStudentForm({
-                            id: s.id,
-                            name: s.name || '',
-                            username: s.username || '',
-                            password: '',
-                            class_name: s.class_name || '',
-                            nis: s.profile?.nis || '',
-                            nisn: s.profile?.nisn || '',
-                            gender: s.profile?.gender || 'L',
-                            birth_place: s.profile?.birth_place || '',
-                            birth_date: s.profile?.birth_date || '',
-                            father_name: s.profile?.father_name || '',
-                            mother_name: s.profile?.mother_name || '',
-                            })
-                          }
+                {filteredStudents.map((s) => {
+                  const p = s.profile || {};
+                  const ttlText = [p.birth_place, p.birth_date].filter(Boolean).join(', ');
+                  const ortuText = [p.father_name, p.mother_name].filter(Boolean).join(' / ');
+                  return (
+                    <tr key={s.id} className="hover:bg-slate-50/80">
+                      <td className="px-4 py-3 font-bold text-slate-800">{s.name}</td>
+                      <td className="px-4 py-3 font-mono text-slate-600">{s.username}</td>
+                      <td className="px-4 py-3">
+                        <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 font-bold">
+                          {s.class_name || '-'}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-slate-600">
+                        {p.nis || '-'} / {p.nisn || '-'}
+                      </td>
+                      <td className="px-4 py-3 text-slate-600">
+                        <span className="font-semibold">{p.gender || '-'}</span>
+                        {ttlText ? ` • ${ttlText}` : ''}
+                      </td>
+                      <td className="px-4 py-3 text-slate-600">
+                        <div>{ortuText || '-'}</div>
+                        {p.previous_school && (
+                          <div className="text-[11px] text-slate-400">Asal: {p.previous_school}</div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-right space-x-1.5 whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => handleEditStudentRow(s)}
                           className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-600 hover:text-white font-bold transition"
                         >
                           Edit
@@ -1914,13 +2467,14 @@ export default function ReportAdminModule() {
                           <Trash2 className="h-3.5 w-3.5" />
                           <span>Hapus</span>
                         </button>
-                    </td>
-                  </tr>
-                ))}
-                {!students.length && (
+                      </td>
+                    </tr>
+                  );
+                })}
+                {!filteredStudents.length && (
                   <tr>
-                    <td colSpan={6} className="p-8 text-center text-slate-400">
-                      Belum ada data master siswa. Silakan upload template Excel atau tambahkan secara manual di atas.
+                    <td colSpan={7} className="p-8 text-center text-slate-400">
+                      Belum ada data master siswa yang cocok. Silakan download template Excel lalu upload banyak siswa sekaligus atau tambahkan di atas.
                     </td>
                   </tr>
                 )}

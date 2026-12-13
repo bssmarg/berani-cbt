@@ -1391,32 +1391,46 @@ export default function AdminDashboard({
     (async () => {
       setAdminReportSummary((prev) => ({ ...prev, loading: true }));
       try {
-        const [{ data: setRow }, { data: tpRows }, { data: gradeRows }] =
-          await Promise.all([
-            supabase
-              .from('report_settings')
-              .select('academic_year, semester')
-              .order('id', { ascending: true })
-              .limit(1)
-              .maybeSingle(),
-            supabase.from('report_learning_objectives').select('id').limit(500),
-            supabase
-              .from('report_grades')
-              .select('id, final_score, score')
-              .limit(2000),
-          ]);
+        const { data: setRow } = await supabase
+          .from('report_settings')
+          .select('academic_year, semester')
+          .order('id', { ascending: true })
+          .limit(1)
+          .maybeSingle();
 
         if (!active) return;
 
         const ay = setRow?.academic_year || '2026/2027';
-        const sem = setRow?.semester || 'Ganjil';
+        const sem = setRow?.semester ? String(setRow.semester).trim() : '';
+
+        const buildAdminPeriodQuery = (q) => {
+          let res = q.eq('academic_year', ay);
+          if (sem) res = res.eq('semester', sem);
+          return res;
+        };
+
+        const [{ data: tpRows }, { data: gradeRows }, { data: subjRows }] =
+          await Promise.all([
+            buildAdminPeriodQuery(supabase.from('report_tps').select('id')).limit(500),
+            buildAdminPeriodQuery(
+              supabase.from('report_grades').select('id, final_score, sas_score, sts_score, slm_avg')
+            ).limit(2500),
+            supabase
+              .from('report_subjects')
+              .select('id, is_active')
+              .eq('is_active', true)
+              .limit(200),
+          ]);
+
+        if (!active) return;
 
         const filled = (gradeRows || []).filter((g) => {
-          const val = g.final_score ?? g.score;
+          const val = g.final_score ?? g.sas_score ?? g.sts_score ?? g.slm_avg;
           return val !== null && val !== undefined && String(val).trim() !== '';
         }).length;
 
-        const expected = Math.max(studentUsers.length, filled, 1);
+        const activeSubjCount = Math.max((subjRows || []).length, 1);
+        const expected = Math.max(studentUsers.length * activeSubjCount, filled, 1);
         const pct = Math.min(
           100,
           Math.max(0, Math.round((filled / expected) * 100))
@@ -1430,7 +1444,7 @@ export default function AdminDashboard({
         setAdminReportSummary({
           loading: false,
           academicYear: ay,
-          semester: sem,
+          semester: sem || '1',
           totalRombel,
           totalStudents: studentUsers.length,
           tpCount: (tpRows || []).length,
@@ -1531,7 +1545,7 @@ export default function AdminDashboard({
                     {adminReportSummary.filledGrades} Data
                   </p>
                   <p className="text-[11px] text-slate-400">
-                    Target pantauan: {adminReportSummary.expectedGrades} siswa
+                    Target pantauan: {adminReportSummary.expectedGrades} entry
                   </p>
                 </div>
               </div>

@@ -229,8 +229,17 @@ function clampScore(val) {
   return Number(Math.min(100, Math.max(0, val)).toFixed(2));
 }
 
+function parseScoreNumber(val) {
+  if (val === '' || val === null || val === undefined) return NaN;
+  if (typeof val === 'number') return Number.isFinite(val) ? val : NaN;
+  const normalized = String(val).trim().replace(',', '.');
+  if (!normalized) return NaN;
+  const num = Number(normalized);
+  return Number.isFinite(num) ? num : NaN;
+}
+
 function isValidNumber(val) {
-  return val !== '' && val !== null && val !== undefined && Number.isFinite(Number(val));
+  return Number.isFinite(parseScoreNumber(val));
 }
 
 function pickFirstNonEmpty(obj, keys = [], fallback = '') {
@@ -532,11 +541,18 @@ export default function ERaporDinasPanel({
 
       const sMap = new Map();
       (Array.isArray(subjRows) ? subjRows : []).forEach((subj) => {
-        const key = String(subj.id ?? '').trim();
-        if (!key) return;
-        if (!sMap.has(key) || subj.is_active !== false) {
-          sMap.set(key, subj);
-        }
+        const idKey = String(subj.id ?? '').trim();
+        const codeKey = String(subj.code ?? '').trim().toLowerCase();
+        const nameKey = String(subj.name ?? '').trim().toLowerCase();
+        const labelKey = String(subj.report_label ?? '').trim().toLowerCase();
+        [idKey, codeKey, nameKey, labelKey]
+          .map((k) => String(k || '').trim())
+          .filter(Boolean)
+          .forEach((k) => {
+            if (!sMap.has(k) || subj.is_active !== false) {
+              sMap.set(k, subj);
+            }
+          });
       });
       setReportSubjectsMap(sMap);
       setReportGradesList(finalGradesToUse);
@@ -581,7 +597,11 @@ export default function ERaporDinasPanel({
     const byCanonical = new Map();
     const activeClassUpper = String(selectedClass || '').trim().toUpperCase();
     const classStudentIds = new Set(
-      classStudents.map((s) => String(s.id).trim())
+      classStudents.flatMap((s) =>
+        [s.id, s.username, s.nis, s.nisn]
+          .map((v) => String(v || '').trim())
+          .filter(Boolean)
+      )
     );
 
     const registerSubject = (rawLabel, options = {}) => {
@@ -628,7 +648,10 @@ export default function ERaporDinasPanel({
     (Array.isArray(reportGradesList) ? reportGradesList : []).forEach((gr) => {
       const stuId = String(gr.student_id || '').trim();
       if (!classStudentIds.has(stuId)) return;
-      const subj = reportSubjectsMap.get(String(gr.subject_id || '').trim());
+      const rawSubjId = String(gr.subject_id ?? '').trim();
+      const subj =
+        reportSubjectsMap.get(rawSubjId) ||
+        reportSubjectsMap.get(rawSubjId.toLowerCase());
       if (!subj) return;
       const hasScore = isValidNumber(gr.final_score);
       registerSubject(subj?.report_label || subj?.name, {
@@ -711,17 +734,20 @@ export default function ERaporDinasPanel({
 
   const computeEffectiveSubjectScore = (studentId, subjName, baseScore, teacherFinalScore) => {
     const entry = getAdjustmentEntry(studentId, subjName);
-    const hasTeacherFinal = isValidNumber(teacherFinalScore);
-    const hasBaseExam = isValidNumber(baseScore);
+    const teacherNum = parseScoreNumber(teacherFinalScore);
+    const examNum = parseScoreNumber(baseScore);
+    const hasTeacherFinal = Number.isFinite(teacherNum);
+    const hasBaseExam = Number.isFinite(examNum);
 
     const primaryScore = hasTeacherFinal
-      ? Number(teacherFinalScore)
+      ? teacherNum
       : hasBaseExam
-      ? Number(baseScore)
+      ? examNum
       : null;
 
-    const hasNonFinal = isValidNumber(entry.nonFinalScore);
-    const nonFinalNum = hasNonFinal ? Number(entry.nonFinalScore) : null;
+    const nonFinalParsed = parseScoreNumber(entry.nonFinalScore);
+    const hasNonFinal = Number.isFinite(nonFinalParsed);
+    const nonFinalNum = hasNonFinal ? nonFinalParsed : null;
 
     let combinedScore = null;
     if (hasNonFinal && primaryScore !== null) {
@@ -732,8 +758,9 @@ export default function ERaporDinasPanel({
       combinedScore = Number(primaryScore.toFixed(2));
     }
 
-    const hasAdj = isValidNumber(entry.adjustment);
-    const adjNum = hasAdj ? Number(entry.adjustment) : 0;
+    const adjParsed = parseScoreNumber(entry.adjustment);
+    const hasAdj = Number.isFinite(adjParsed);
+    const adjNum = hasAdj ? adjParsed : 0;
 
     const computedFinal =
       combinedScore !== null
@@ -744,15 +771,18 @@ export default function ERaporDinasPanel({
         ? clampScore(adjNum)
         : null;
 
-    const hasOverride = isValidNumber(entry.finalOverride);
+    const overrideParsed = parseScoreNumber(entry.finalOverride);
+    const hasOverride = Number.isFinite(overrideParsed);
     const finalScore = hasOverride
-      ? clampScore(Number(entry.finalOverride))
+      ? clampScore(overrideParsed)
       : computedFinal;
 
     return {
-      examScore: hasBaseExam ? Number(baseScore) : null,
-      teacherFinalScore: hasTeacherFinal ? Number(teacherFinalScore) : null,
+      examScore: hasBaseExam ? examNum : null,
+      teacherFinalScore: hasTeacherFinal ? teacherNum : null,
       nonFinalScore: nonFinalNum,
+      hasNonFinal,
+      hasAdj,
       adjustment: adjNum,
       hasOverride,
       finalScore,
@@ -817,7 +847,7 @@ export default function ERaporDinasPanel({
         const subjName = String(ex?.subject || 'Mata Pelajaran').trim();
         const canonKey = canonicalSubjectKey(subjName);
         if (!canonKey) return;
-        const rawScore = Number(sub.total_score ?? 0);
+        const rawScore = parseScoreNumber(sub.total_score ?? 0);
         const candidateScore = Number.isFinite(rawScore) ? rawScore : 0;
         const prevBest = bestExamByCanonical.get(canonKey);
         if (prevBest === undefined || candidateScore >= prevBest.score) {
@@ -831,7 +861,10 @@ export default function ERaporDinasPanel({
       const gradeRecByCanonical = new Map();
       (Array.isArray(reportGradesList) ? reportGradesList : []).forEach((gr) => {
         if (!stuIdCandidates.has(String(gr.student_id || '').trim())) return;
-        const subj = reportSubjectsMap.get(String(gr.subject_id).trim());
+        const rawGrSubj = String(gr.subject_id ?? '').trim();
+        const subj =
+          reportSubjectsMap.get(rawGrSubj) ||
+          reportSubjectsMap.get(rawGrSubj.toLowerCase());
         const label = String(subj?.report_label || subj?.name || '').trim();
         const canonKey = canonicalSubjectKey(label);
         if (!canonKey) return;
@@ -938,7 +971,7 @@ export default function ERaporDinasPanel({
 
           const scoreOrigin = calc.hasOverride
             ? 'Manual'
-            : isValidNumber(entry.nonFinalScore) || isValidNumber(entry.adjustment)
+            : calc.hasNonFinal || calc.hasAdj
             ? 'Penyesuaian'
             : isValidNumber(matchedGradeRec?.final_score)
             ? 'Guru (report_grades)'

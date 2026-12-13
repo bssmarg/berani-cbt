@@ -1,869 +1,551 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import * as XLSX from 'xlsx';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   FileSpreadsheet,
   Printer,
   RefreshCw,
-  Award,
   CheckCircle2,
-  Search,
+  AlertCircle,
 } from 'lucide-react';
+import * as XLSX from 'xlsx';
 import { supabase } from '../../lib/supabase';
 
-function normalizeClassName(val) {
-  return String(val || '').trim().toUpperCase();
+function normalizeClassToken(val) {
+  return String(val || '')
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, '');
 }
 
-function normalizeKey(val) {
-  return String(val ?? '').trim().toLowerCase();
-}
+function doesSubjectApplyToClass(subj, className) {
+  const cls = normalizeClassToken(className);
+  if (!cls) return true;
 
-function normalizeSemesterKey(val) {
-  const s = String(val ?? '').trim().toLowerCase();
-  if (!s) return '';
-  if (['1', 'ganjil', 'gasal', 'odd', 'smt 1', 'semester 1'].includes(s)) {
-    return '1';
-  }
-  if (['2', 'genap', 'even', 'smt 2', 'semester 2'].includes(s)) {
-    return '2';
-  }
-  return s;
-}
-
-function formatExtracurriculars(raw) {
-  if (!raw) return '-';
-  if (typeof raw === 'string') {
-    const trimmed = raw.trim();
-    if (!trimmed || trimmed === '[]' || trimmed === '{}') return '-';
+  let targetClasses = [];
+  if (Array.isArray(subj?.target_classes)) {
+    targetClasses = subj.target_classes;
+  } else if (typeof subj?.target_classes === 'string' && subj.target_classes.trim()) {
     try {
-      const parsed = JSON.parse(trimmed);
-      return formatExtracurriculars(parsed);
+      const parsed = JSON.parse(subj.target_classes);
+      if (Array.isArray(parsed)) targetClasses = parsed;
     } catch {
-      return trimmed;
+      targetClasses = subj.target_classes
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
     }
   }
-  if (Array.isArray(raw)) {
-    if (raw.length === 0) return '-';
-    const items = raw
-      .map((item) => {
-        if (typeof item === 'string') return item.trim();
-        if (item && typeof item === 'object') {
-          const name =
-            item.name || item.nama || item.extracurricular || item.ekskul || '';
-          const desc =
-            item.predicate ||
-            item.predikat ||
-            item.grade ||
-            item.nilai ||
-            item.description ||
-            item.keterangan ||
-            '';
-          if (name && desc) return `${name} (${desc})`;
-          return name || desc || '';
-        }
-        return '';
-      })
-      .filter(Boolean);
-    return items.length > 0 ? items.join(', ') : '-';
+
+  const normalizedClasses = targetClasses
+    .map((c) => normalizeClassToken(c))
+    .filter(Boolean);
+
+  if (normalizedClasses.length > 0) {
+    return normalizedClasses.includes(cls);
   }
-  if (typeof raw === 'object') {
-    const items = Object.entries(raw)
-      .filter(
-        ([, v]) => v !== null && v !== undefined && String(v).trim() !== ''
-      )
-      .map(([k, v]) =>
-        typeof v === 'boolean' ? (v ? k : '') : `${k}: ${v}`
-      )
-      .filter(Boolean);
-    return items.length > 0 ? items.join(', ') : '-';
-  }
-  return String(raw);
+
+  const rawGrades = String(subj?.target_grades || '').trim().toUpperCase();
+  if (!rawGrades) return true;
+
+  const gradeTokens = rawGrades
+    .split(/[,;/|\s]+/)
+    .map((g) => g.trim())
+    .filter(Boolean);
+
+  if (gradeTokens.length === 0) return true;
+
+  const prefixMatch = cls.match(/^(12|11|10|XII|XI|X)\b/i);
+  const token = prefixMatch ? prefixMatch[1].toUpperCase() : cls.split('.')[0];
+
+  const romanToArabic = { X: '10', XI: '11', XII: '12' };
+  const arabicToRoman = { '10': 'X', '11': 'XI', '12': 'XII' };
+
+  const candidates = new Set([token]);
+  if (romanToArabic[token]) candidates.add(romanToArabic[token]);
+  if (arabicToRoman[token]) candidates.add(arabicToRoman[token]);
+
+  return gradeTokens.some((g) => candidates.has(g));
 }
 
-function formatP5Dimensions(rawDim) {
-  if (!rawDim) return '';
-  let parsed = rawDim;
-  if (typeof rawDim === 'string') {
-    const trimmed = rawDim.trim();
-    if (!trimmed || trimmed === '[]' || trimmed === '{}') return '';
-    try {
-      parsed = JSON.parse(trimmed);
-    } catch {
-      return trimmed;
-    }
+function resolveOfficialScore(gradeRow) {
+  if (!gradeRow) return null;
+  if (
+    gradeRow.final_score !== null &&
+    gradeRow.final_score !== undefined &&
+    gradeRow.final_score !== ''
+  ) {
+    const parsed = Number(gradeRow.final_score);
+    if (Number.isFinite(parsed)) return parsed;
   }
-  if (Array.isArray(parsed)) {
-    if (parsed.length === 0) return '';
-    return parsed
-      .map((d) => {
-        if (typeof d === 'string') return d.trim();
-        if (d && typeof d === 'object') {
-          const dimName =
-            d.dimension || d.dimensi || d.name || d.nama || d.element || '';
-          const pred =
-            d.predicate_code ||
-            d.predicate ||
-            d.predikat ||
-            d.score ||
-            d.capaian ||
-            '';
-          if (dimName && pred) return `${dimName}: ${pred}`;
-          return dimName || pred || '';
-        }
-        return '';
-      })
-      .filter(Boolean)
-      .join('; ');
+
+  const parts = [gradeRow.slm_avg, gradeRow.sts_score, gradeRow.sas_score]
+    .filter((v) => v !== null && v !== undefined && v !== '')
+    .map(Number)
+    .filter((n) => Number.isFinite(n));
+
+  if (parts.length > 0) {
+    const avg = parts.reduce((a, b) => a + b, 0) / parts.length;
+    return Number(avg.toFixed(2));
   }
-  if (typeof parsed === 'object') {
-    return Object.entries(parsed)
-      .filter(
-        ([, v]) => v !== null && v !== undefined && String(v).trim() !== ''
-      )
-      .map(
-        ([k, v]) =>
-          `${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`
-      )
-      .join('; ');
-  }
-  return String(parsed);
-}
 
-function summarizeP5Row(row) {
-  const dimSummary = formatP5Dimensions(row.dimensions);
-  const predicate =
-    row.predicate_code ||
-    row.achievement_level ||
-    row.predicate ||
-    (dimSummary ? 'Terisi' : '-');
-
-  const notesParts = [
-    row.process_note || row.notes || '',
-    dimSummary ? `Dimensi: ${dimSummary}` : '',
-  ].filter(Boolean);
-
-  return {
-    project_title: row.project_title || row.project_theme || '-',
-    project_theme: row.project_theme || '-',
-    record_type: row.record_type || '-',
-    achievement_level: predicate,
-    notes: notesParts.length > 0 ? notesParts.join(' • ') : '-',
-  };
+  return null;
 }
 
 export default function ReportLedgerPrintPanel({
   users = [],
+  assignedClasses = [],
   showToast = () => {},
 }) {
-  const [academicYear, setAcademicYear] = useState('2026/2027');
-  const [semester, setSemester] = useState('Ganjil');
+  const [loading, setLoading] = useState(false);
   const [selectedClass, setSelectedClass] = useState('');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [sortByRank, setSortByRank] = useState(true);
+  const [settings, setSettings] = useState({
+    school_name: 'SMA IT RIJALUL GOD',
+    academic_year: '2026/2027',
+    semester: 'Ganjil',
+    principal_name: 'Kepala Sekolah',
+    principal_nip: '-',
+    report_date: 'Garut, Desember 2026',
+  });
 
-  const [loadingLedger, setLoadingLedger] = useState(false);
-  const [gradeRows, setGradeRows] = useState([]);
-  const [homeroomMap, setHomeroomMap] = useState({});
-  const [p5Map, setP5Map] = useState({});
+  const [subjects, setSubjects] = useState([]);
+  const [assignments, setAssignments] = useState([]);
+  const [grades, setGrades] = useState([]);
+  const [homeroomRecords, setHomeroomRecords] = useState([]);
 
-  const studentList = useMemo(() => {
-    const list = Array.isArray(users) ? users : [];
-    return list
-      .filter((u) => String(u.role || '').toLowerCase() === 'siswa')
-      .map((u) => ({
-        ...u,
-        class_name: normalizeClassName(u.class_name),
-      }));
-  }, [users]);
-
-  const availableClasses = useMemo(() => {
-    const setCls = new Set(
-      studentList.map((s) => s.class_name).filter(Boolean)
-    );
-    return [...setCls].sort();
-  }, [studentList]);
+  const classOptions = useMemo(() => {
+    if (Array.isArray(assignedClasses) && assignedClasses.length > 0) {
+      return [...new Set(assignedClasses.map((c) => String(c).trim().toUpperCase()))].sort();
+    }
+    const list = (users || [])
+      .filter((u) => u.role === 'siswa' && u.class_name)
+      .map((u) => String(u.class_name).trim().toUpperCase());
+    return [...new Set(list)].sort();
+  }, [assignedClasses, users]);
 
   useEffect(() => {
-    if (!selectedClass && availableClasses.length > 0) {
-      setSelectedClass(availableClasses[0]);
+    if (classOptions.length === 1 && !selectedClass) {
+      setSelectedClass(classOptions[0]);
     }
-  }, [availableClasses, selectedClass]);
+  }, [classOptions, selectedClass]);
 
-  const classStudents = useMemo(() => {
+  const studentsInClass = useMemo(() => {
     if (!selectedClass) return [];
-    const clsUpper = normalizeClassName(selectedClass);
-    const q = searchQuery.trim().toLowerCase();
-    return studentList
-      .filter((s) => s.class_name === clsUpper)
-      .filter((s) => {
-        if (!q) return true;
-        return (
-          String(s.name || '').toLowerCase().includes(q) ||
-          String(s.username || '').toLowerCase().includes(q) ||
-          String(s.exam_number || '').toLowerCase().includes(q) ||
-          String(s.nisn || '').toLowerCase().includes(q)
-        );
-      })
+    const targetCls = normalizeClassToken(selectedClass);
+    return (users || [])
+      .filter(
+        (u) =>
+          u.role === 'siswa' &&
+          normalizeClassToken(u.class_name) === targetCls
+      )
       .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
-  }, [studentList, selectedClass, searchQuery]);
+  }, [users, selectedClass]);
 
-  const loadLedgerData = useCallback(async () => {
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const [{ data: setRow }, { data: subjRows }, { data: assignRows }] =
+          await Promise.all([
+            supabase
+              .from('report_settings')
+              .select('*')
+              .order('id', { ascending: true })
+              .limit(1)
+              .maybeSingle(),
+            supabase
+              .from('report_subjects')
+              .select('id, code, name, report_label, target_grades, target_classes, report_sort_order, is_active')
+              .eq('is_active', true)
+              .order('report_sort_order', { ascending: true, nullsFirst: false })
+              .order('name', { ascending: true }),
+            supabase
+              .from('report_teacher_assignments')
+              .select('teacher_id, class_name, subject_id, assignment_role, academic_year, semester'),
+          ]);
+
+        if (!active) return;
+        if (setRow) {
+          setSettings((prev) => ({ ...prev, ...setRow }));
+        }
+        setSubjects(Array.isArray(subjRows) ? subjRows : []);
+        setAssignments(Array.isArray(assignRows) ? assignRows : []);
+      } catch (err) {
+        showToast(`Gagal memuat master leger: ${err.message}`, 'error');
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [showToast]);
+
+  const loadLedgerData = async () => {
     if (!selectedClass) {
-      setGradeRows([]);
-      setHomeroomMap({});
-      setP5Map({});
+      setGrades([]);
+      setHomeroomRecords([]);
       return;
     }
 
-    setLoadingLedger(true);
-    const clsUpper = normalizeClassName(selectedClass);
-    const targetSemesterKey = normalizeSemesterKey(semester);
-
+    setLoading(true);
     try {
-      const targetStudents = studentList.filter(
-        (s) => s.class_name === clsUpper
-      );
+      const studentIds = studentsInClass
+        .map((s) => String(s.id || '').trim())
+        .filter(Boolean);
 
-      const aliasToCanonicalId = new Map();
-      const candidateStudentKeys = new Set();
-
-      targetStudents.forEach((s) => {
-        const canonical = String(s.id);
-        [s.id, s.username, s.nisn].forEach((val) => {
-          if (val !== null && val !== undefined && String(val).trim() !== '') {
-            const rawStr = String(val).trim();
-            candidateStudentKeys.add(rawStr);
-            aliasToCanonicalId.set(normalizeKey(rawStr), canonical);
-          }
-        });
-      });
-
-      const resolveStudentKey = (rawStudentId) => {
-        const key = normalizeKey(rawStudentId);
-        return aliasToCanonicalId.get(key) || String(rawStudentId || '');
-      };
-
-      const studentKeyArray = [...candidateStudentKeys];
-
-      const [homeroomRes, p5Res, reportGradesRes, submissionsRes] =
+      const [{ data: grRows, error: grErr }, { data: hrRows, error: hrErr }] =
         await Promise.all([
-          supabase
-            .from('report_homeroom_records')
-            .select('*')
-            .eq('academic_year', academicYear),
-          supabase
-            .from('report_p5_records')
-            .select('*')
-            .eq('academic_year', academicYear),
-          studentKeyArray.length > 0
+          studentIds.length > 0
             ? supabase
                 .from('report_grades')
-                .select('*')
-                .in('student_id', studentKeyArray)
-            : Promise.resolve({ data: [], error: null }),
-          studentKeyArray.length > 0
-            ? supabase
-                .from('submissions')
                 .select(
-                  'id, exam_id, student_id, total_score, pg_score, essay_score'
+                  'id, student_id, subject_id, class_name, slm_avg, sts_score, sas_score, final_score'
                 )
-                .in('student_id', studentKeyArray)
+                .eq('academic_year', settings.academic_year)
+                .eq('semester', settings.semester)
+                .in('student_id', studentIds)
             : Promise.resolve({ data: [], error: null }),
+          supabase
+            .from('report_homeroom_records')
+            .select('student_id, sick_days, permit_days, alpha_days, promotion_status')
+            .eq('academic_year', settings.academic_year)
+            .eq('semester', settings.semester)
+            .eq('class_name', selectedClass),
         ]);
 
-      const matchesPeriodAndClass = (row) => {
-        const sameClass = normalizeClassName(row.class_name) === clsUpper;
-        const rowSemKey = normalizeSemesterKey(row.semester);
-        const sameSemester =
-          !targetSemesterKey || !rowSemKey || rowSemKey === targetSemesterKey;
-        return sameClass && sameSemester;
-      };
+      if (grErr) throw grErr;
+      if (hrErr) throw hrErr;
 
-      const nextHomeroom = {};
-      if (!homeroomRes.error && Array.isArray(homeroomRes.data)) {
-        homeroomRes.data.filter(matchesPeriodAndClass).forEach((row) => {
-          const canonicalId = resolveStudentKey(row.student_id);
-          nextHomeroom[canonicalId] = {
-            sick_days: Number(row.sick_days ?? 0),
-            permit_days: Number(row.permit_days ?? 0),
-            alpha_days: Number(row.alpha_days ?? row.absent_days ?? 0),
-            extracurricular: formatExtracurriculars(
-              row.extracurriculars ?? row.extracurricular
-            ),
-            homeroom_note: row.homeroom_note || '-',
-            promotion_status: row.promotion_status || 'Naik Kelas / Lulus',
-          };
-        });
-      }
-      setHomeroomMap(nextHomeroom);
-
-      const nextP5 = {};
-      if (!p5Res.error && Array.isArray(p5Res.data)) {
-        const groupedP5 = new Map();
-        p5Res.data.filter(matchesPeriodAndClass).forEach((row) => {
-          const canonicalId = resolveStudentKey(row.student_id);
-          const list = groupedP5.get(canonicalId) || [];
-          list.push(summarizeP5Row(row));
-          groupedP5.set(canonicalId, list);
-        });
-
-        groupedP5.forEach((items, canonicalId) => {
-          const titles = [
-            ...new Set(
-              items.map((i) => i.project_title).filter((t) => t && t !== '-')
-            ),
-          ];
-          const predicates = [
-            ...new Set(
-              items
-                .map((i) => i.achievement_level)
-                .filter((p) => p && p !== '-')
-            ),
-          ];
-          const notes = [
-            ...new Set(
-              items.map((i) => i.notes).filter((n) => n && n !== '-')
-            ),
-          ];
-
-          nextP5[canonicalId] = {
-            project_title: titles.length > 0 ? titles.join(', ') : '-',
-            achievement_level:
-              predicates.length > 0 ? predicates.join(', ') : '-',
-            notes: notes.length > 0 ? notes.join(' | ') : '-',
-          };
-        });
-      }
-      setP5Map(nextP5);
-
-      const normalizedGrades = (rows) =>
-        (Array.isArray(rows) ? rows : []).map((g) => ({
-          ...g,
-          student_id: resolveStudentKey(g.student_id),
-        }));
-
-      if (
-        !reportGradesRes.error &&
-        Array.isArray(reportGradesRes.data) &&
-        reportGradesRes.data.length > 0
-      ) {
-        const filteredGrades = reportGradesRes.data.filter((g) => {
-          const sameYear = !g.academic_year || g.academic_year === academicYear;
-          const gSemKey = normalizeSemesterKey(g.semester);
-          const sameSem =
-            !targetSemesterKey || !gSemKey || gSemKey === targetSemesterKey;
-          return sameYear && sameSem;
-        });
-        setGradeRows(
-          normalizedGrades(
-            filteredGrades.length > 0 ? filteredGrades : reportGradesRes.data
-          )
-        );
-      } else if (!submissionsRes.error && Array.isArray(submissionsRes.data)) {
-        setGradeRows(normalizedGrades(submissionsRes.data));
-      } else {
-        setGradeRows([]);
-      }
+      setGrades(Array.isArray(grRows) ? grRows : []);
+      setHomeroomRecords(Array.isArray(hrRows) ? hrRows : []);
     } catch (err) {
       showToast(`Gagal memuat leger rapor: ${err.message}`, 'error');
     } finally {
-      setLoadingLedger(false);
+      setLoading(false);
     }
-  }, [selectedClass, academicYear, semester, studentList, showToast]);
+  };
 
   useEffect(() => {
     loadLedgerData();
-  }, [loadLedgerData]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedClass, settings.academic_year, settings.semester, studentsInClass]);
 
-  const enrichedLedgerRows = useMemo(() => {
-    const baseRows = classStudents.map((stu, idx) => {
-      const sid = String(stu.id);
-      const hr = homeroomMap[sid] || {
-        sick_days: 0,
-        permit_days: 0,
-        alpha_days: 0,
-        extracurricular: '-',
-        homeroom_note: '-',
-        promotion_status: 'Naik Kelas / Lulus',
-      };
-      const p5 = p5Map[sid] || {
-        project_title: '-',
-        achievement_level: '-',
-        notes: '-',
-      };
+  const classSubjects = useMemo(() => {
+    const targetCls = normalizeClassToken(selectedClass);
+    const plottedIds = new Set(
+      (assignments || [])
+        .filter((a) => {
+          const roleOk = !a.assignment_role || a.assignment_role === 'subject_teacher';
+          const ayOk = !a.academic_year || a.academic_year === settings.academic_year;
+          const semOk = !a.semester || a.semester === settings.semester;
+          const clsOk = !a.class_name || normalizeClassToken(a.class_name) === targetCls;
+          return roleOk && ayOk && semOk && clsOk;
+        })
+        .map((a) => String(a.subject_id || '').trim())
+        .filter(Boolean)
+    );
 
-      const stuGrades = gradeRows.filter((g) => String(g.student_id) === sid);
-      const numericScores = stuGrades
-        .map((g) =>
-          Number(g.final_score ?? g.total_score ?? g.score ?? NaN)
-        )
-        .filter((n) => Number.isFinite(n));
+    const gradedIds = new Set(
+      (grades || []).map((g) => String(g.subject_id || '').trim()).filter(Boolean)
+    );
 
+    return (subjects || []).filter(
+      (subj) =>
+        doesSubjectApplyToClass(subj, selectedClass) ||
+        plottedIds.has(String(subj.id)) ||
+        gradedIds.has(String(subj.id))
+    );
+  }, [subjects, assignments, grades, selectedClass, settings.academic_year, settings.semester]);
+
+  const ledgerRows = useMemo(() => {
+    const gradeLookup = new Map();
+    (grades || []).forEach((g) => {
+      const key = `${String(g.student_id).trim()}__${String(g.subject_id).trim()}`;
+      gradeLookup.set(key, g);
+    });
+
+    const hrLookup = new Map();
+    (homeroomRecords || []).forEach((h) => {
+      hrLookup.set(String(h.student_id).trim(), h);
+    });
+
+    const baseRows = studentsInClass.map((stu, idx) => {
+      const sid = String(stu.id).trim();
+      const scoresBySubj = {};
+      const validScores = [];
+
+      classSubjects.forEach((subj) => {
+        const subId = String(subj.id).trim();
+        const rec = gradeLookup.get(`${sid}__${subId}`);
+        const exactScore = resolveOfficialScore(rec);
+        scoresBySubj[subId] = exactScore;
+        if (exactScore !== null && Number.isFinite(exactScore)) {
+          validScores.push(exactScore);
+        }
+      });
+
+      const totalScore =
+        validScores.length > 0
+          ? Number(validScores.reduce((a, b) => a + b, 0).toFixed(2))
+          : 0;
       const avgScore =
-        numericScores.length > 0
-          ? Number(
-              (
-                numericScores.reduce((acc, v) => acc + v, 0) /
-                numericScores.length
-              ).toFixed(2)
-            )
+        validScores.length > 0
+          ? Number((totalScore / validScores.length).toFixed(2))
           : null;
+
+      const hr = hrLookup.get(sid) || {};
 
       return {
         no: idx + 1,
-        student: stu,
+        studentId: sid,
+        nis: stu.username || '-',
+        name: stu.name || '-',
+        scoresBySubj,
+        totalScore,
         avgScore,
-        gradeCount: numericScores.length,
-        homeroom: hr,
-        p5,
+        sickDays: hr.sick_days ?? 0,
+        permitDays: hr.permit_days ?? 0,
+        alphaDays: hr.alpha_days ?? 0,
+        promotionStatus: hr.promotion_status || '-',
       };
     });
 
-    const rankedByScore = [...baseRows].sort((a, b) => {
-      const aVal = a.avgScore !== null ? a.avgScore : -Infinity;
-      const bVal = b.avgScore !== null ? b.avgScore : -Infinity;
-      if (bVal !== aVal) return bVal - aVal;
-      return String(a.student.name || '').localeCompare(
-        String(b.student.name || '')
-      );
+    // Hitung peringkat berdasarkan rata-rata nilai
+    const sortedForRank = [...baseRows]
+      .filter((r) => r.avgScore !== null)
+      .sort((a, b) => b.avgScore - a.avgScore);
+
+    const rankMap = new Map();
+    sortedForRank.forEach((r, idx) => {
+      rankMap.set(r.studentId, idx + 1);
     });
 
-    const rankByStudentId = new Map();
-    let currentRank = 0;
-    rankedByScore.forEach((item, index) => {
-      if (item.avgScore === null) {
-        rankByStudentId.set(String(item.student.id), null);
-        return;
-      }
-      if (index === 0) {
-        currentRank = 1;
-      } else {
-        const prev = rankedByScore[index - 1];
-        if (prev.avgScore !== item.avgScore) {
-          currentRank = index + 1;
-        }
-      }
-      rankByStudentId.set(String(item.student.id), currentRank);
-    });
-
-    const withRank = baseRows.map((row) => ({
-      ...row,
-      rank: rankByStudentId.get(String(row.student.id)) ?? null,
+    return baseRows.map((r) => ({
+      ...r,
+      rank: rankMap.get(r.studentId) || '-',
     }));
-
-    const ordered = sortByRank
-      ? [...withRank].sort((a, b) => {
-          const aRank = a.rank ?? Number.MAX_SAFE_INTEGER;
-          const bRank = b.rank ?? Number.MAX_SAFE_INTEGER;
-          if (aRank !== bRank) return aRank - bRank;
-          return String(a.student.name || '').localeCompare(
-            String(b.student.name || '')
-          );
-        })
-      : withRank;
-
-    return ordered.map((row, idx) => ({
-      ...row,
-      no: idx + 1,
-    }));
-  }, [classStudents, homeroomMap, p5Map, gradeRows, sortByRank]);
+  }, [studentsInClass, classSubjects, grades, homeroomRecords]);
 
   const handleExportExcel = () => {
-    if (!selectedClass || enrichedLedgerRows.length === 0) {
+    if (!selectedClass || ledgerRows.length === 0) {
       showToast('Tidak ada data leger untuk diunduh.', 'error');
       return;
     }
 
-    const exportData = enrichedLedgerRows.map((row) => ({
-      No: row.no,
-      Ranking: row.rank ?? '-',
-      No_Peserta: row.student.exam_number || '-',
-      NISN_Username: row.student.username || '-',
-      Nama_Siswa: row.student.name || '-',
-      Kelas: normalizeClassName(selectedClass),
-      Tahun_Ajaran: academicYear,
-      Semester: semester,
-      Rata_Rata_Nilai: row.avgScore !== null ? row.avgScore : '-',
-      Sakit: row.homeroom.sick_days,
-      Izin: row.homeroom.permit_days,
-      Alpha: row.homeroom.alpha_days,
-      Ekstrakurikuler: row.homeroom.extracurricular,
-      Catatan_Wali_Kelas: row.homeroom.homeroom_note,
-      Keterangan: row.homeroom.promotion_status,
-      Projek_P5: row.p5.project_title,
-      Capaian_P5: row.p5.achievement_level,
-      Catatan_P5: row.p5.notes,
-    }));
+    const exportData = ledgerRows.map((r) => {
+      const row = {
+        No: r.no,
+        NIS: r.nis,
+        Nama_Peserta_Didik: r.name,
+      };
+      classSubjects.forEach((subj) => {
+        const label = subj.report_label || subj.name;
+        const val = r.scoresBySubj[String(subj.id).trim()];
+        row[label] = val !== null && val !== undefined ? val : '';
+      });
+      row.Jumlah = r.totalScore || '';
+      row.Rata_Rata = r.avgScore !== null ? r.avgScore : '';
+      row.Peringkat = r.rank;
+      row.Sakit = r.sickDays;
+      row.Izin = r.permitDays;
+      row.Alpa = r.alphaDays;
+      return row;
+    });
 
     const ws = XLSX.utils.json_to_sheet(exportData);
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Leger_Rapor');
+    XLSX.utils.book_append_sheet(wb, ws, `Leger_${selectedClass}`);
     XLSX.writeFile(
       wb,
-      `Leger_Rapor_${normalizeClassName(selectedClass)}_${semester}.xlsx`
+      `Leger_Rapor_${selectedClass}_${settings.semester}_${settings.academic_year.replace('/', '-')}.xlsx`
     );
-    showToast('File Excel Leger Rapor berhasil diunduh!');
+    showToast(`Leger Excel kelas ${selectedClass} berhasil diunduh.`);
   };
 
-  const handlePrintLedgerPDF = () => {
-    if (!selectedClass || enrichedLedgerRows.length === 0) {
+  const handlePrintLedger = () => {
+    if (!selectedClass || ledgerRows.length === 0) {
       showToast('Tidak ada data leger untuk dicetak.', 'error');
       return;
     }
-
-    const printWindow = window.open('', '_blank', 'width=1050,height=740');
-    if (!printWindow) {
-      showToast(
-        'Pop-up diblokir browser. Izinkan pop-up untuk mencetak.',
-        'error'
-      );
-      return;
-    }
-
-    const logoUrl = `${window.location.origin}/logo.png`;
-    const clsUpper = normalizeClassName(selectedClass);
-
-    const rowsHtml = enrichedLedgerRows
-      .map(
-        (r) => `
-        <tr>
-          <td style="text-align:center;">${r.no}</td>
-          <td style="text-align:center; font-weight:bold;">${r.rank ? '#' + r.rank : '-'}</td>
-          <td>${r.student.exam_number || r.student.username || '-'}</td>
-          <td><strong>${r.student.name || '-'}</strong></td>
-          <td style="text-align:center; font-weight:bold;">${r.avgScore !== null ? r.avgScore : '-'}</td>
-          <td style="text-align:center;">${r.homeroom.sick_days}</td>
-          <td style="text-align:center;">${r.homeroom.permit_days}</td>
-          <td style="text-align:center;">${r.homeroom.alpha_days}</td>
-          <td>${r.homeroom.extracurricular || '-'}</td>
-          <td>${r.homeroom.homeroom_note || '-'}</td>
-          <td style="text-align:center; font-weight:bold;">${r.p5.achievement_level || '-'}</td>
-          <td>${r.homeroom.promotion_status || '-'}</td>
-        </tr>
-      `
-      )
-      .join('');
-
-    printWindow.document.write(`
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <title>Leger Rapor Kelas ${clsUpper}</title>
-        <style>
-          body { font-family: Arial, Helvetica, sans-serif; padding: 20px; color: #0f172a; }
-          .kop { display: flex; align-items: center; justify-content: center; gap: 14px; border-bottom: 3px double #0f172a; padding-bottom: 10px; margin-bottom: 16px; }
-          .kop img { width: 52px; height: 52px; object-fit: contain; }
-          .kop h1 { margin: 0; font-size: 17px; text-transform: uppercase; }
-          .kop p { margin: 3px 0 0 0; font-size: 12px; color: #475569; }
-          table { width: 100%; border-collapse: collapse; font-size: 10.5px; }
-          th, td { border: 1px solid #94a3b8; padding: 5px 7px; }
-          th { background: #f1f5f9; text-align: center; }
-          @media print { @page { size: landscape; margin: 10mm; } }
-        </style>
-      </head>
-      <body>
-        <div class="kop">
-          <img src="${logoUrl}" alt="Logo" onerror="this.style.display='none'" />
-          <div style="text-align:center;">
-            <h1>SMA IT RIJALUL GOD</h1>
-            <p>Leger Nilai, Kehadiran, Catatan Wali Kelas & Capaian Projek (Kelas ${clsUpper} • ${academicYear} • ${semester})</p>
-          </div>
-        </div>
-        <table>
-          <thead>
-            <tr>
-              <th>No</th>
-              <th>Rank</th>
-              <th>No. Peserta</th>
-              <th>Nama Siswa</th>
-              <th>Rata-Rata</th>
-              <th>S</th>
-              <th>I</th>
-              <th>A</th>
-              <th>Ekstrakurikuler</th>
-              <th>Catatan Wali Kelas</th>
-              <th>P5</th>
-              <th>Keterangan</th>
-            </tr>
-          </thead>
-          <tbody>${rowsHtml}</tbody>
-        </table>
-        <script>
-          window.onload = function() {
-            setTimeout(function() { window.print(); }, 250);
-          };
-        </script>
-      </body>
-      </html>
-    `);
-    printWindow.document.close();
+    window.print();
   };
 
   return (
-    <div className="p-4 sm:p-6 space-y-5">
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-200 pb-4">
-        <div>
-          <h2 className="text-lg sm:text-xl font-extrabold text-slate-800 flex items-center gap-2">
-            <Award className="w-5 h-5 text-indigo-600" />
-            <span>Leger Rapor, Kehadiran & Capaian Projek (P5)</span>
-          </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Rekap gabungan nilai, kehadiran, catatan wali kelas (<code>report_homeroom_records</code>), dan capaian projek (<code>report_p5_records</code>).
-          </p>
-        </div>
+    <div className="space-y-4">
+      <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-4 print:hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-extrabold text-slate-800 text-base">
+              Leger Rapor Peserta Didik (Nilai Resmi Guru Mapel)
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Periode: <strong>{settings.academic_year}</strong> ({settings.semester}) — Menampilkan nilai akhir persis sesuai input guru mata pelajaran.
+            </p>
+          </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={loadingLedger || !selectedClass}
-            onClick={loadLedgerData}
-            className="px-3.5 py-2 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
-          >
-            <RefreshCw
-              className={`w-3.5 h-3.5 ${loadingLedger ? 'animate-spin' : ''}`}
-            />
-            <span>Muat Ulang</span>
-          </button>
-          <button
-            type="button"
-            disabled={!selectedClass || enrichedLedgerRows.length === 0}
-            onClick={handlePrintLedgerPDF}
-            className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 text-white text-xs font-bold inline-flex items-center gap-1.5"
-          >
-            <Printer className="w-3.5 h-3.5" />
-            <span>Cetak PDF Leger</span>
-          </button>
-          <button
-            type="button"
-            disabled={!selectedClass || enrichedLedgerRows.length === 0}
-            onClick={handleExportExcel}
-            className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-400 text-white text-xs font-bold inline-flex items-center gap-1.5"
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5" />
-            <span>Export Excel</span>
-          </button>
-        </div>
-      </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={selectedClass}
+              onChange={(e) => setSelectedClass(e.target.value)}
+              className="px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white text-slate-800 focus:border-indigo-500 outline-none"
+            >
+              <option value="">-- Pilih Kelas --</option>
+              {classOptions.map((cls) => (
+                <option key={cls} value={cls}>
+                  Kelas {cls}
+                </option>
+              ))}
+            </select>
 
-      {/* Filter */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 bg-slate-50 p-4 rounded-2xl border border-slate-200">
-        <div>
-          <label className="block text-[11px] font-bold text-slate-600 mb-1">
-            Tahun Ajaran
-          </label>
-          <select
-            value={academicYear}
-            onChange={(e) => setAcademicYear(e.target.value)}
-            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm font-semibold"
-          >
-            <option value="2025/2026">2025/2026</option>
-            <option value="2026/2027">2026/2027</option>
-            <option value="2027/2028">2027/2028</option>
-          </select>
-        </div>
+            <button
+              type="button"
+              onClick={loadLedgerData}
+              disabled={!selectedClass || loading}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              Refresh
+            </button>
 
-        <div>
-          <label className="block text-[11px] font-bold text-slate-600 mb-1">
-            Semester
-          </label>
-          <select
-            value={semester}
-            onChange={(e) => setSemester(e.target.value)}
-            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm font-semibold"
-          >
-            <option value="Ganjil">Ganjil</option>
-            <option value="Genap">Genap</option>
-          </select>
-        </div>
+            <button
+              type="button"
+              onClick={handleExportExcel}
+              disabled={!selectedClass || ledgerRows.length === 0}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold disabled:opacity-50"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              Export Excel
+            </button>
 
-        <div>
-          <label className="block text-[11px] font-bold text-slate-600 mb-1">
-            Kelas
-          </label>
-          <select
-            value={selectedClass}
-            onChange={(e) => setSelectedClass(e.target.value)}
-            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm font-bold text-indigo-700"
-          >
-            <option value="">-- Pilih Kelas --</option>
-            {availableClasses.map((cls) => (
-              <option key={cls} value={cls}>
-                Kelas {cls}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <label className="block text-[11px] font-bold text-slate-600 mb-1">
-            Cari Siswa
-          </label>
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Nama / NISN / No. Peserta..."
-              className="w-full rounded-xl border border-slate-300 bg-white pl-8 pr-3 py-2 text-xs sm:text-sm"
-            />
+            <button
+              type="button"
+              onClick={handlePrintLedger}
+              disabled={!selectedClass || ledgerRows.length === 0}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold disabled:opacity-50"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              Cetak Leger
+            </button>
           </div>
         </div>
       </div>
 
-      {/* Bar Indikator & Mode Urutan */}
-      <div className="flex flex-wrap items-center justify-between gap-2 bg-white px-4 py-2.5 rounded-xl border border-slate-200 text-xs">
-        <span className="text-slate-600">
-          Mode urutan saat ini:{' '}
-          <b>
-            {sortByRank
-              ? 'Ranking Tertinggi (1 → dst.)'
-              : 'Abjad Nama Siswa (A–Z)'}
-          </b>
-        </span>
-        <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
-          <button
-            type="button"
-            onClick={() => setSortByRank(true)}
-            className={`px-3 py-1 rounded-md font-bold transition ${
-              sortByRank
-                ? 'bg-indigo-600 text-white shadow-2xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Urut Ranking
-          </button>
-          <button
-            type="button"
-            onClick={() => setSortByRank(false)}
-            className={`px-3 py-1 rounded-md font-bold transition ${
-              !sortByRank
-                ? 'bg-indigo-600 text-white shadow-2xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Urut Nama
-          </button>
-        </div>
-      </div>
-
-      {/* Tabel Leger */}
       {!selectedClass ? (
-        <div className="bg-slate-50 border border-dashed border-slate-300 rounded-2xl p-10 text-center text-xs sm:text-sm text-slate-500">
+        <div className="bg-white p-10 rounded-2xl border border-dashed border-slate-200 text-center text-xs text-slate-500">
           Pilih kelas terlebih dahulu untuk menampilkan leger rapor.
         </div>
-      ) : loadingLedger ? (
-        <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-2">
-          <RefreshCw className="w-6 h-6 animate-spin text-indigo-600 mx-auto" />
-          <p className="text-xs font-bold text-slate-600">
-            Menyusun data leger rapor kelas {selectedClass}...
-          </p>
+      ) : loading ? (
+        <div className="bg-white p-10 rounded-2xl border border-slate-200 text-center text-xs text-slate-500">
+          Menyusun data leger rapor kelas {selectedClass}...
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-xs">
-          <table className="w-full text-left text-xs sm:text-sm">
-            <thead className="bg-slate-50 text-slate-600 text-[11px] uppercase border-b border-slate-200">
-              <tr>
-                <th className="px-3 py-3 w-12 text-center">No</th>
-                <th className="px-3 py-3 w-20 text-center">Ranking</th>
-                <th className="px-3 py-3">Siswa</th>
-                <th className="px-3 py-3 text-center">Rata-Rata</th>
-                <th className="px-2 py-3 text-center">S / I / A</th>
-                <th className="px-3 py-3">Ekskul & Catatan Wali Kelas</th>
-                <th className="px-3 py-3 text-center">Capaian P5</th>
-                <th className="px-3 py-3">Keterangan</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {enrichedLedgerRows.map((row) => (
-                <tr
-                  key={row.student.id}
-                  className="hover:bg-slate-50/70 align-top"
-                >
-                  <td className="px-3 py-3 text-center text-xs font-bold text-slate-400">
-                    {row.no}
-                  </td>
-                  <td className="px-3 py-3 text-center">
-                    {row.rank === 1 ? (
-                      <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-300 font-extrabold text-xs">
-                        #1
-                      </span>
-                    ) : row.rank === 2 ? (
-                      <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-slate-200 text-slate-800 border border-slate-300 font-extrabold text-xs">
-                        #2
-                      </span>
-                    ) : row.rank === 3 ? (
-                      <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-orange-100 text-orange-800 border border-orange-300 font-extrabold text-xs">
-                        #3
-                      </span>
-                    ) : row.rank ? (
-                      <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 font-bold text-xs">
-                        #{row.rank}
-                      </span>
-                    ) : (
-                      <span className="text-slate-400 text-xs">-</span>
-                    )}
-                  </td>
-                  <td className="px-3 py-3">
-                    <p className="font-bold text-slate-800">{row.student.name}</p>
-                    <p className="text-[11px] text-slate-500 font-mono">
-                      {row.student.exam_number || row.student.username || '-'}
-                    </p>
-                  </td>
-                  <td className="px-3 py-3 text-center font-extrabold text-indigo-700">
-                    {row.avgScore !== null ? row.avgScore : '-'}
-                  </td>
-                  <td className="px-2 py-3 text-center text-xs font-mono font-bold text-slate-700">
-                    {row.homeroom.sick_days} / {row.homeroom.permit_days} /{' '}
-                    {row.homeroom.alpha_days}
-                  </td>
-                  <td className="px-3 py-3 text-xs space-y-0.5">
-                    <p className="font-semibold text-slate-700">
-                      Ekskul:{' '}
-                      <span className="font-normal">
-                        {row.homeroom.extracurricular || '-'}
-                      </span>
-                    </p>
-                    <p className="text-slate-600">
-                      Catatan: {row.homeroom.homeroom_note || '-'}
-                    </p>
-                  </td>
-                  <td className="px-3 py-3 text-center">
-                    <span className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 font-extrabold text-xs">
-                      {row.p5.achievement_level || '-'}
-                    </span>
-                    {row.p5.project_title && row.p5.project_title !== '-' && (
-                      <p className="text-[10px] text-slate-500 mt-1">
-                        {row.p5.project_title}
-                      </p>
-                    )}
-                  </td>
-                  <td className="px-3 py-3 text-xs font-semibold text-slate-700">
-                    {row.homeroom.promotion_status || 'Naik Kelas / Lulus'}
-                  </td>
-                </tr>
-              ))}
-              {enrichedLedgerRows.length === 0 && (
+        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-4">
+          <div className="hidden print:block text-center border-b border-slate-800 pb-3 mb-3">
+            <div className="font-bold text-base uppercase">{settings.school_name}</div>
+            <div className="font-bold text-sm">
+              LEGER NILAI RAPOR PESERTA DIDIK — KELAS {selectedClass}
+            </div>
+            <div className="text-xs">
+              Tahun Pelajaran {settings.academic_year} • Semester {settings.semester}
+            </div>
+          </div>
+
+          <div className="overflow-x-auto rounded-xl border border-slate-200">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead className="bg-slate-50 text-slate-700 uppercase border-b border-slate-200">
                 <tr>
-                  <td
-                    colSpan="8"
-                    className="text-center py-8 text-slate-400 text-xs"
-                  >
-                    Tidak ada data siswa pada kelas {selectedClass}.
-                  </td>
+                  <th className="px-2.5 py-2.5 text-center border-r border-slate-200 w-10">
+                    No
+                  </th>
+                  <th className="px-3 py-2.5 border-r border-slate-200 min-w-[180px]">
+                    Nama Peserta Didik
+                  </th>
+                  {classSubjects.map((subj) => (
+                    <th
+                      key={subj.id}
+                      className="px-2.5 py-2.5 text-center border-r border-slate-200 min-w-[76px]"
+                      title={subj.name}
+                    >
+                      {subj.report_label || subj.name}
+                    </th>
+                  ))}
+                  <th className="px-2.5 py-2.5 text-center border-r border-slate-200 bg-indigo-50/60">
+                    Jumlah
+                  </th>
+                  <th className="px-2.5 py-2.5 text-center border-r border-slate-200 bg-indigo-50/60">
+                    Rata-Rata
+                  </th>
+                  <th className="px-2.5 py-2.5 text-center border-r border-slate-200">
+                    Rank
+                  </th>
+                  <th className="px-2 py-2.5 text-center border-r border-slate-200">
+                    S
+                  </th>
+                  <th className="px-2 py-2.5 text-center border-r border-slate-200">
+                    I
+                  </th>
+                  <th className="px-2 py-2.5 text-center">A</th>
                 </tr>
-              )}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {ledgerRows.map((row) => (
+                  <tr key={row.studentId} className="hover:bg-slate-50/70">
+                    <td className="px-2.5 py-2 text-center border-r border-slate-100 text-slate-500">
+                      {row.no}
+                    </td>
+                    <td className="px-3 py-2 border-r border-slate-100">
+                      <div className="font-bold text-slate-800">{row.name}</div>
+                      <div className="text-[10px] text-slate-400">{row.nis}</div>
+                    </td>
+                    {classSubjects.map((subj) => {
+                      const val = row.scoresBySubj[String(subj.id).trim()];
+                      return (
+                        <td
+                          key={subj.id}
+                          className="px-2.5 py-2 text-center border-r border-slate-100 font-semibold text-slate-800"
+                        >
+                          {val !== null && val !== undefined ? val : '-'}
+                        </td>
+                      );
+                    })}
+                    <td className="px-2.5 py-2 text-center border-r border-slate-100 font-bold text-slate-800 bg-indigo-50/30">
+                      {row.totalScore || '-'}
+                    </td>
+                    <td className="px-2.5 py-2 text-center border-r border-slate-100 font-extrabold text-indigo-700 bg-indigo-50/30">
+                      {row.avgScore !== null ? row.avgScore : '-'}
+                    </td>
+                    <td className="px-2.5 py-2 text-center border-r border-slate-100 font-bold">
+                      {row.rank}
+                    </td>
+                    <td className="px-2 py-2 text-center border-r border-slate-100">
+                      {row.sickDays}
+                    </td>
+                    <td className="px-2 py-2 text-center border-r border-slate-100">
+                      {row.permitDays}
+                    </td>
+                    <td className="px-2 py-2 text-center">{row.alphaDays}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="flex items-center gap-2 text-[11px] text-slate-500 print:hidden">
+            {grades.length > 0 ? (
+              <>
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                <span>
+                  Tersinkronisasi dengan {grades.length} entri nilai rapor resmi dari guru mata pelajaran.
+                </span>
+              </>
+            ) : (
+              <>
+                <AlertCircle className="w-3.5 h-3.5 text-amber-500" />
+                <span>
+                  Belum ada nilai tersimpan di tabel <code>report_grades</code> untuk periode {settings.academic_year} ({settings.semester}).
+                </span>
+              </>
+            )}
+          </div>
         </div>
       )}
-
-      <div className="flex items-center gap-2 text-[11px] text-slate-400">
-        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-        <span>
-          Leger otomatis menggabungkan rekap kehadiran & catatan wali kelas, capaian P5/kokurikuler, serta nilai rapor/ujian.
-        </span>
-      </div>
     </div>
   );
 }

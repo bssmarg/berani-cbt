@@ -18,11 +18,23 @@ function normalizeKey(val) {
   return String(val ?? '').trim().toLowerCase();
 }
 
+function normalizeSemesterKey(val) {
+  const s = String(val ?? '').trim().toLowerCase();
+  if (!s) return '';
+  if (['1', 'ganjil', 'gasal', 'odd', 'smt 1', 'semester 1'].includes(s)) {
+    return '1';
+  }
+  if (['2', 'genap', 'even', 'smt 2', 'semester 2'].includes(s)) {
+    return '2';
+  }
+  return s;
+}
+
 function formatExtracurriculars(raw) {
   if (!raw) return '-';
   if (typeof raw === 'string') {
     const trimmed = raw.trim();
-    if (!trimmed) return '-';
+    if (!trimmed || trimmed === '[]' || trimmed === '{}') return '-';
     try {
       const parsed = JSON.parse(trimmed);
       return formatExtracurriculars(parsed);
@@ -31,6 +43,7 @@ function formatExtracurriculars(raw) {
     }
   }
   if (Array.isArray(raw)) {
+    if (raw.length === 0) return '-';
     const items = raw
       .map((item) => {
         if (typeof item === 'string') return item.trim();
@@ -55,8 +68,12 @@ function formatExtracurriculars(raw) {
   }
   if (typeof raw === 'object') {
     const items = Object.entries(raw)
-      .filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== '')
-      .map(([k, v]) => (typeof v === 'boolean' ? (v ? k : '') : `${k}: ${v}`))
+      .filter(
+        ([, v]) => v !== null && v !== undefined && String(v).trim() !== ''
+      )
+      .map(([k, v]) =>
+        typeof v === 'boolean' ? (v ? k : '') : `${k}: ${v}`
+      )
       .filter(Boolean);
     return items.length > 0 ? items.join(', ') : '-';
   }
@@ -67,13 +84,16 @@ function formatP5Dimensions(rawDim) {
   if (!rawDim) return '';
   let parsed = rawDim;
   if (typeof rawDim === 'string') {
+    const trimmed = rawDim.trim();
+    if (!trimmed || trimmed === '[]' || trimmed === '{}') return '';
     try {
-      parsed = JSON.parse(rawDim);
+      parsed = JSON.parse(trimmed);
     } catch {
-      return rawDim.trim();
+      return trimmed;
     }
   }
   if (Array.isArray(parsed)) {
+    if (parsed.length === 0) return '';
     return parsed
       .map((d) => {
         if (typeof d === 'string') return d.trim();
@@ -97,8 +117,13 @@ function formatP5Dimensions(rawDim) {
   }
   if (typeof parsed === 'object') {
     return Object.entries(parsed)
-      .filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== '')
-      .map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`)
+      .filter(
+        ([, v]) => v !== null && v !== undefined && String(v).trim() !== ''
+      )
+      .map(
+        ([k, v]) =>
+          `${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`
+      )
       .join('; ');
   }
   return String(parsed);
@@ -192,13 +217,13 @@ export default function ReportLedgerPrintPanel({
 
     setLoadingLedger(true);
     const clsUpper = normalizeClassName(selectedClass);
+    const targetSemesterKey = normalizeSemesterKey(semester);
 
     try {
       const targetStudents = studentList.filter(
         (s) => s.class_name === clsUpper
       );
 
-      // Petakan berbagai kemungkinan identifier siswa (id, username, nisn) ke canonical id siswa
       const aliasToCanonicalId = new Map();
       const candidateStudentKeys = new Set();
 
@@ -225,13 +250,11 @@ export default function ReportLedgerPrintPanel({
           supabase
             .from('report_homeroom_records')
             .select('*')
-            .eq('academic_year', academicYear)
-            .eq('semester', semester),
+            .eq('academic_year', academicYear),
           supabase
             .from('report_p5_records')
             .select('*')
-            .eq('academic_year', academicYear)
-            .eq('semester', semester),
+            .eq('academic_year', academicYear),
           studentKeyArray.length > 0
             ? supabase
                 .from('report_grades')
@@ -241,42 +264,48 @@ export default function ReportLedgerPrintPanel({
           studentKeyArray.length > 0
             ? supabase
                 .from('submissions')
-                .select('id, exam_id, student_id, total_score, pg_score, essay_score')
+                .select(
+                  'id, exam_id, student_id, total_score, pg_score, essay_score'
+                )
                 .in('student_id', studentKeyArray)
             : Promise.resolve({ data: [], error: null }),
         ]);
 
+      const matchesPeriodAndClass = (row) => {
+        const sameClass = normalizeClassName(row.class_name) === clsUpper;
+        const rowSemKey = normalizeSemesterKey(row.semester);
+        const sameSemester =
+          !targetSemesterKey || !rowSemKey || rowSemKey === targetSemesterKey;
+        return sameClass && sameSemester;
+      };
+
       const nextHomeroom = {};
       if (!homeroomRes.error && Array.isArray(homeroomRes.data)) {
-        homeroomRes.data
-          .filter((row) => normalizeClassName(row.class_name) === clsUpper)
-          .forEach((row) => {
-            const canonicalId = resolveStudentKey(row.student_id);
-            nextHomeroom[canonicalId] = {
-              sick_days: Number(row.sick_days ?? 0),
-              permit_days: Number(row.permit_days ?? 0),
-              alpha_days: Number(row.alpha_days ?? row.absent_days ?? 0),
-              extracurricular: formatExtracurriculars(
-                row.extracurriculars ?? row.extracurricular
-              ),
-              homeroom_note: row.homeroom_note || '-',
-              promotion_status: row.promotion_status || 'Naik Kelas / Lulus',
-            };
-          });
+        homeroomRes.data.filter(matchesPeriodAndClass).forEach((row) => {
+          const canonicalId = resolveStudentKey(row.student_id);
+          nextHomeroom[canonicalId] = {
+            sick_days: Number(row.sick_days ?? 0),
+            permit_days: Number(row.permit_days ?? 0),
+            alpha_days: Number(row.alpha_days ?? row.absent_days ?? 0),
+            extracurricular: formatExtracurriculars(
+              row.extracurriculars ?? row.extracurricular
+            ),
+            homeroom_note: row.homeroom_note || '-',
+            promotion_status: row.promotion_status || 'Naik Kelas / Lulus',
+          };
+        });
       }
       setHomeroomMap(nextHomeroom);
 
       const nextP5 = {};
       if (!p5Res.error && Array.isArray(p5Res.data)) {
         const groupedP5 = new Map();
-        p5Res.data
-          .filter((row) => normalizeClassName(row.class_name) === clsUpper)
-          .forEach((row) => {
-            const canonicalId = resolveStudentKey(row.student_id);
-            const list = groupedP5.get(canonicalId) || [];
-            list.push(summarizeP5Row(row));
-            groupedP5.set(canonicalId, list);
-          });
+        p5Res.data.filter(matchesPeriodAndClass).forEach((row) => {
+          const canonicalId = resolveStudentKey(row.student_id);
+          const list = groupedP5.get(canonicalId) || [];
+          list.push(summarizeP5Row(row));
+          groupedP5.set(canonicalId, list);
+        });
 
         groupedP5.forEach((items, canonicalId) => {
           const titles = [
@@ -292,7 +321,9 @@ export default function ReportLedgerPrintPanel({
             ),
           ];
           const notes = [
-            ...new Set(items.map((i) => i.notes).filter((n) => n && n !== '-')),
+            ...new Set(
+              items.map((i) => i.notes).filter((n) => n && n !== '-')
+            ),
           ];
 
           nextP5[canonicalId] = {
@@ -316,7 +347,18 @@ export default function ReportLedgerPrintPanel({
         Array.isArray(reportGradesRes.data) &&
         reportGradesRes.data.length > 0
       ) {
-        setGradeRows(normalizedGrades(reportGradesRes.data));
+        const filteredGrades = reportGradesRes.data.filter((g) => {
+          const sameYear = !g.academic_year || g.academic_year === academicYear;
+          const gSemKey = normalizeSemesterKey(g.semester);
+          const sameSem =
+            !targetSemesterKey || !gSemKey || gSemKey === targetSemesterKey;
+          return sameYear && sameSem;
+        });
+        setGradeRows(
+          normalizedGrades(
+            filteredGrades.length > 0 ? filteredGrades : reportGradesRes.data
+          )
+        );
       } else if (!submissionsRes.error && Array.isArray(submissionsRes.data)) {
         setGradeRows(normalizedGrades(submissionsRes.data));
       } else {

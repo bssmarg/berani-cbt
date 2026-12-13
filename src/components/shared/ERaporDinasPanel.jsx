@@ -546,7 +546,27 @@ export default function ERaporDinasPanel({
 
   const loadTeacherReportData = useCallback(async () => {
     try {
-      const [{ data: setRow }, { data: subjRows, error: sErr }, { data: gradeRows, error: gErr }] =
+      const fetchAllReportGrades = async () => {
+        const pageSize = 1000;
+        let from = 0;
+        const collected = [];
+        while (true) {
+          const { data: batch, error: batchErr } = await supabase
+            .from('report_grades')
+            .select('*')
+            .order('id', { ascending: true })
+            .range(from, from + pageSize - 1);
+          if (batchErr) throw batchErr;
+          const rows = Array.isArray(batch) ? batch : [];
+          collected.push(...rows);
+          if (rows.length < pageSize) break;
+          from += pageSize;
+          if (from > 100000) break;
+        }
+        return collected;
+      };
+
+      const [{ data: setRow }, { data: subjRows, error: sErr }, gradeRows] =
         await Promise.all([
           supabase
             .from('report_settings')
@@ -558,14 +578,10 @@ export default function ERaporDinasPanel({
             .from('report_subjects')
             .select('*')
             .range(0, 1999),
-          supabase
-            .from('report_grades')
-            .select('*')
-            .range(0, 9999),
+          fetchAllReportGrades(),
         ]);
 
       if (sErr) throw sErr;
-      if (gErr) throw gErr;
 
       const normalizePeriodKey = (v) =>
         String(v || '')
@@ -1116,23 +1132,6 @@ export default function ERaporDinasPanel({
             SUBJECT_GROUPS.find((g) => g.id === groupId) || SUBJECT_GROUPS[0];
           const displayScore = calc.finalScore !== null ? calc.finalScore : '-';
           const effectiveKktp = matchedGradeRec?.kktp ?? kktpNum;
-
-          if (
-            idx === 0 &&
-            String(stu.class_name || '').trim() === '10.1' &&
-            String(displayLabel || '').toLowerCase().includes('fisika')
-          ) {
-            console.log('=== CEK FISIKA 10.1 ===', {
-              siswa: { id: stu.id, username: stu.username, class: stu.class_name },
-              totalGradesDiState: reportGradesList.length,
-              gradeMilikSiswaIni: reportGradesList.filter(
-                (g) => String(g.student_id).trim() === String(stu.id).trim()
-              ),
-              canonKey,
-              matchedGradeRec,
-              calc,
-            });
-          }
 
           return {
             canonKey,

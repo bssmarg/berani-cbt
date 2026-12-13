@@ -170,6 +170,13 @@ export default function HomeroomReportPanel({
       try {
         const studentIds = classStudents.map((s) => String(s.id));
 
+        const semCandidates = [...new Set([
+          sem,
+          String(settings.semester || '').trim(),
+          sem === '1' || String(settings.semester).toLowerCase() === 'ganjil' ? 'Ganjil' : 'Genap',
+          sem === '1' || String(settings.semester).toLowerCase() === 'ganjil' ? '1' : '2',
+        ].filter(Boolean))];
+
         const [profRes, gradeRes, hrRecRes, p5Res] = await Promise.all([
           supabase
             .from('report_student_profiles')
@@ -177,10 +184,9 @@ export default function HomeroomReportPanel({
             .in('student_id', studentIds),
           supabase
             .from('report_grades')
-            .select('student_id,subject_id,sts_score,final_score,highest_desc,lowest_desc')
+            .select('student_id,subject_id,class_name,academic_year,semester,sts_score,final_score,highest_desc,lowest_desc')
             .eq('academic_year', ay)
-            .eq('semester', sem)
-            .eq('class_name', selectedClass),
+            .in('semester', semCandidates),
           supabase
             .from('report_homeroom_records')
             .select('student_id,sick_days,permit_days,alpha_days,extracurriculars,homeroom_note,promotion_status')
@@ -202,7 +208,12 @@ export default function HomeroomReportPanel({
           pMap[String(p.student_id)] = p;
         });
 
-        const freshGrades = gradeRes.data || [];
+        const studentIdSet = new Set(studentIds.map(String));
+        const normSelClass = String(selectedClass || '').trim().toUpperCase();
+        const freshGrades = (gradeRes.data || []).filter((g) => {
+          const gClass = String(g.class_name || '').trim().toUpperCase();
+          return gClass === normSelClass || (!gClass && studentIdSet.has(String(g.student_id)));
+        });
 
         const hrMap = {};
         const existingHr = {};
@@ -579,7 +590,7 @@ export default function HomeroomReportPanel({
         const g = gradesList.find(
           (item) => String(item.student_id) === sid && String(item.subject_id) === String(subj.id)
         );
-        const val = g && g.final_score !== null && g.final_score !== undefined ? Math.round(Number(g.final_score)) : null;
+        const val = g && g.final_score !== null && g.final_score !== undefined && String(g.final_score).trim() !== '' ? Math.round(Number(g.final_score)) : null;
         subjectScores[subj.id] = val;
         if (val !== null) {
           sum += val;
@@ -662,9 +673,15 @@ export default function HomeroomReportPanel({
       return;
     }
 
-    const groupUmum = classSubjects.filter((s) => s.subject_group === 'UMUM');
-    const groupPilihan = classSubjects.filter((s) => s.subject_group === 'PILIHAN');
-    const groupMulok = classSubjects.filter((s) => s.subject_group === 'MULOK');
+    const getGroupKey = (s) => {
+      const raw = String(s.report_group || s.subject_group || 'UMUM').trim().toUpperCase();
+      if (raw.includes('PILIHAN')) return 'PILIHAN';
+      if (raw.includes('MULOK') || raw.includes('MUATAN LOKAL')) return 'MULOK';
+      return 'UMUM';
+    };
+    const groupUmum = classSubjects.filter((s) => getGroupKey(s) === 'UMUM');
+    const groupPilihan = classSubjects.filter((s) => getGroupKey(s) === 'PILIHAN');
+    const groupMulok = classSubjects.filter((s) => getGroupKey(s) === 'MULOK');
 
     const renderSubjectRows = (list) =>
       list
@@ -674,10 +691,10 @@ export default function HomeroomReportPanel({
           );
           const scoreVal =
             mode === 'STS'
-              ? g?.sts_score !== null && g?.sts_score !== undefined
+              ? g?.sts_score !== null && g?.sts_score !== undefined && String(g?.sts_score).trim() !== ''
                 ? Math.round(Number(g.sts_score))
                 : '-'
-              : g?.final_score !== null && g?.final_score !== undefined
+              : g?.final_score !== null && g?.final_score !== undefined && String(g?.final_score).trim() !== ''
               ? Math.round(Number(g.final_score))
               : '-';
 

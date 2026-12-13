@@ -1363,6 +1363,93 @@ export default function AdminDashboard({
 
   const isReportTop = topModule === 'report' || ['report_admin', 'erapor', 'report_ledger'].includes(tab);
 
+  const [adminReportSummary, setAdminReportSummary] = useState({
+    loading: false,
+    academicYear: '2026/2027',
+    semester: 'Ganjil',
+    totalRombel: 0,
+    totalStudents: 0,
+    tpCount: 0,
+    filledGrades: 0,
+    expectedGrades: 0,
+    completionPct: 0,
+    lastUpdated: '',
+  });
+
+  useEffect(() => {
+    if (!isReportTop) return;
+
+    const studentUsers = (users || []).filter((u) => u.role === 'siswa');
+    const rombelSet = new Set(
+      studentUsers
+        .map((u) => String(u.class_name || '').trim().toUpperCase())
+        .filter(Boolean)
+    );
+    const totalRombel = rombelSet.size > 0 ? rombelSet.size : availableClasses.length;
+
+    let active = true;
+    (async () => {
+      setAdminReportSummary((prev) => ({ ...prev, loading: true }));
+      try {
+        const [{ data: setRow }, { data: tpRows }, { data: gradeRows }] =
+          await Promise.all([
+            supabase
+              .from('report_settings')
+              .select('academic_year, semester')
+              .order('id', { ascending: true })
+              .limit(1)
+              .maybeSingle(),
+            supabase.from('report_learning_objectives').select('id').limit(500),
+            supabase
+              .from('report_grades')
+              .select('id, final_score, score')
+              .limit(2000),
+          ]);
+
+        if (!active) return;
+
+        const ay = setRow?.academic_year || '2026/2027';
+        const sem = setRow?.semester || 'Ganjil';
+
+        const filled = (gradeRows || []).filter((g) => {
+          const val = g.final_score ?? g.score;
+          return val !== null && val !== undefined && String(val).trim() !== '';
+        }).length;
+
+        const expected = Math.max(studentUsers.length, filled, 1);
+        const pct = Math.min(
+          100,
+          Math.max(0, Math.round((filled / expected) * 100))
+        );
+
+        const nowStr = new Date().toLocaleTimeString('id-ID', {
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+
+        setAdminReportSummary({
+          loading: false,
+          academicYear: ay,
+          semester: sem,
+          totalRombel,
+          totalStudents: studentUsers.length,
+          tpCount: (tpRows || []).length,
+          filledGrades: filled,
+          expectedGrades: expected,
+          completionPct: pct,
+          lastUpdated: `${nowStr} WIB`,
+        });
+      } catch {
+        if (!active) return;
+        setAdminReportSummary((prev) => ({ ...prev, loading: false }));
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [isReportTop, users, availableClasses.length]);
+
   return (
     <div className="space-y-5">
       {/* Switcher Utama: CBT Ujian Online vs Rapor Digital / e-Rapor */}
@@ -1389,12 +1476,110 @@ export default function AdminDashboard({
           }`}
         >
           <Award className="w-4 h-4" />
-          <span>Rapor Digital (RDM)</span>
+          <span>Rapor Digital  </span>
         </button>
       </div>
 
       {/* Kontainer Card Utama di Dalam Switcher */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-6 space-y-5">
+        {isReportTop && (
+          <div className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+              <div className="bg-slate-50/70 p-4 rounded-2xl border border-slate-200/80 flex items-center gap-3.5">
+                <div className="w-11 h-11 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                  <Users className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-[11px] font-bold text-slate-500 uppercase">
+                    Rombel & Siswa Aktif
+                  </p>
+                  <p className="text-xl font-extrabold text-slate-800">
+                    {adminReportSummary.totalRombel} Rombel
+                  </p>
+                  <p className="text-[11px] text-slate-400">
+                    {adminReportSummary.totalStudents} Siswa Terdaftar
+                  </p>
+                </div>
+              </div>
+
+              <div className="bg-slate-50/70 p-4 rounded-2xl border border-slate-200/80 flex items-center gap-3.5">
+                <div className="w-11 h-11 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0">
+                  <BookOpen className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-[11px] font-bold text-slate-500 uppercase">
+                    Tujuan Pembelajaran (TP)
+                  </p>
+                  <p className="text-xl font-extrabold text-slate-800">
+                    {adminReportSummary.tpCount} TP
+                  </p>
+                  <p className="text-[11px] text-slate-400">
+                    Periode {adminReportSummary.academicYear} ({adminReportSummary.semester})
+                  </p>
+                </div>
+              </div>
+
+              <div className="bg-slate-50/70 p-4 rounded-2xl border border-slate-200/80 flex items-center gap-3.5">
+                <div className="w-11 h-11 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                  <Activity className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-[11px] font-bold text-slate-500 uppercase">
+                    Entry Nilai Rapor Masuk
+                  </p>
+                  <p className="text-xl font-extrabold text-amber-700">
+                    {adminReportSummary.filledGrades} Data
+                  </p>
+                  <p className="text-[11px] text-slate-400">
+                    Target pantauan: {adminReportSummary.expectedGrades} siswa
+                  </p>
+                </div>
+              </div>
+
+              <div className="bg-slate-50/70 p-4 rounded-2xl border border-slate-200/80 flex items-center gap-3.5">
+                <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                  <Award className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-[11px] font-bold text-slate-500 uppercase">
+                    Kelengkapan Progres
+                  </p>
+                  <p className="text-xl font-extrabold text-emerald-700">
+                    {adminReportSummary.completionPct}%
+                  </p>
+                  <p className="text-[11px] text-slate-400">
+                    {adminReportSummary.loading
+                      ? 'Menyegarkan...'
+                      : `Update ${adminReportSummary.lastUpdated || 'siap'}`}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-slate-50/70 px-4 py-2.5 rounded-xl border border-slate-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 text-slate-600">
+                <span className="font-bold text-slate-800">
+                  TA {adminReportSummary.academicYear} • {adminReportSummary.semester}
+                </span>
+                <span className="text-slate-300">|</span>
+                <span>
+                  Kelengkapan data nilai: <b>{adminReportSummary.filledGrades}</b> / <b>{adminReportSummary.expectedGrades}</b>
+                </span>
+              </div>
+              <div className="flex items-center gap-2.5 sm:w-64">
+                <div className="flex-1 h-2 bg-slate-200 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-600 rounded-full transition-all duration-300"
+                    style={{ width: `${adminReportSummary.completionPct}%` }}
+                  />
+                </div>
+                <span className="font-extrabold text-emerald-700 shrink-0">
+                  {adminReportSummary.completionPct}%
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
         {!isReportTop && (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
             <div className="bg-slate-50/70 p-4 rounded-2xl border border-slate-200/80 flex items-center gap-3.5">

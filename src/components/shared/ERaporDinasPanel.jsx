@@ -67,6 +67,43 @@ const SUBJECT_ALIAS_GROUPS = [
   ['tik', 'informatika', 'teknologi informasi dan komunikasi', 'tik informatika', 'informatika tik'],
 ];
 
+function normalizeTargetClassesList(raw) {
+  if (!raw) return [];
+  if (Array.isArray(raw)) {
+    return raw
+      .flatMap((item) => String(item ?? '').split(','))
+      .map((s) => s.trim().toUpperCase())
+      .filter(Boolean);
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) {
+          return normalizeTargetClassesList(parsed);
+        }
+      } catch {
+        // fallback ke split koma
+      }
+    }
+    return trimmed
+      .split(',')
+      .map((s) => s.trim().toUpperCase())
+      .filter(Boolean);
+  }
+  return [];
+}
+
+function isSubjectAllowedForClass(subj, className) {
+  const cls = String(className || '').trim().toUpperCase();
+  if (!cls || cls === 'ALL') return true;
+  const targets = normalizeTargetClassesList(subj?.target_classes);
+  if (targets.length === 0) return true;
+  return targets.includes(cls);
+}
+
 function canonicalSubjectKey(name) {
   const cleaned = String(name || '')
     .toLowerCase()
@@ -166,7 +203,6 @@ export default function ERaporDinasPanel({
   const [selectedClass, setSelectedClass] = useState('');
   const [selectedStudentId, setSelectedStudentId] = useState('ALL');
 
-  // Panel yang bisa disembunyikan (default tertutup agar ringkas)
   const [showAdvancedConfig, setShowAdvancedConfig] = useState(false);
   const [showSubjectGrouping, setShowSubjectGrouping] = useState(false);
   const [showGradeAdjustment, setShowGradeAdjustment] = useState(false);
@@ -265,7 +301,7 @@ export default function ERaporDinasPanel({
         await Promise.all([
           supabase
             .from('report_subjects')
-            .select('id, code, name, report_label, kktp, is_active')
+            .select('id, code, name, report_label, target_classes, target_grades, merged_into_subject_id, kktp, is_active')
             .eq('is_active', true),
           supabase
             .from('report_grades')
@@ -300,44 +336,88 @@ export default function ERaporDinasPanel({
     [submissions, targetStudentIds]
   );
 
+  const subjectsByCanonicalKey = useMemo(() => {
+    const map = new Map();
+    [...reportSubjectsMap.values()].forEach((subj) => {
+      const label = String(subj?.report_label || subj?.name || '').trim();
+      const key = canonicalSubjectKey(label);
+      if (key && !map.has(key)) {
+        map.set(key, subj);
+      }
+    });
+    return map;
+  }, [reportSubjectsMap]);
+
   const availableSubjects = useMemo(() => {
     const byCanonical = new Map();
+    const activeClassUpper = String(selectedClass || '').trim().toUpperCase();
+    const classStudentIds = new Set(
+      classStudents.map((s) => String(s.id).trim())
+    );
 
-    const registerSubject = (rawLabel) => {
+    const registerSubject = (rawLabel, options = {}) => {
       const cleanLabel = String(rawLabel || '').trim();
       if (!cleanLabel) return;
       const key = canonicalSubjectKey(cleanLabel);
       if (!key) return;
+
+      const metaSubj = options.subjObj || subjectsByCanonicalKey.get(key);
+      if (
+        !options.bypassClassFilter &&
+        activeClassUpper &&
+        activeClassUpper !== 'ALL' &&
+        metaSubj &&
+        !isSubjectAllowedForClass(metaSubj, activeClassUpper)
+      ) {
+        return;
+      }
+
       if (!byCanonical.has(key)) {
         byCanonical.set(key, cleanLabel);
       }
     };
 
-    (Array.isArray(reportSubjectsMap) ? [...reportSubjectsMap.values()] : []).forEach(
-      (subj) => {
-        registerSubject(subj?.report_label || subj?.name);
-      }
-    );
-
-    (Array.isArray(exams) ? exams : []).forEach((ex) => {
-      if (ex?.subject) registerSubject(ex.subject);
-    });
-
-    relevantSubmissions.forEach((sub) => {
-      const ex = (Array.isArray(exams) ? exams : []).find(
-        (e) => String(e.id) === String(sub.exam_id)
-      );
-      if (ex?.subject) registerSubject(ex.subject);
+    [...reportSubjectsMap.values()].forEach((subj) => {
+      registerSubject(subj?.report_label || subj?.name, { subjObj: subj });
     });
 
     (Array.isArray(reportGradesList) ? reportGradesList : []).forEach((gr) => {
-      if (!targetStudentIds.has(String(gr.student_id).trim())) return;
-      const subj = reportSubjectsMap.get(String(gr.subject_id).trim());
-      registerSubject(subj?.report_label || subj?.name);
+      const stuId = String(gr.student_id || '').trim();
+      if (!classStudentIds.has(stuId)) return;
+      const subj = reportSubjectsMap.get(String(gr.subject_id || '').trim());
+      if (!subj) return;
+      registerSubject(subj?.report_label || subj?.name, {
+        subjObj: subj,
+        bypassClassFilter: isValidNumber(gr.final_score),
+      });
     });
 
+    (Array.isArray(submissions) ? submissions : []).forEach((sub) => {
+      const stuId = String(sub.student_id || '').trim();
+      if (!classStudentIds.has(stuId)) return;
+      const ex = (Array.isArray(exams) ? exams : []).find(
+        (e) => String(e.id) === String(sub.exam_id)
+      );
+      if (!ex?.subject) return;
+      registerSubject(ex.subject);
+    });
+
+    if (!activeClassUpper || activeClassUpper === 'ALL') {
+      (Array.isArray(exams) ? exams : []).forEach((ex) => {
+        if (ex?.subject) registerSubject(ex.subject);
+      });
+    }
+
     return [...byCanonical.values()].sort((a, b) => a.localeCompare(b, 'id'));
-  }, [exams, relevantSubmissions, reportGradesList, targetStudentIds, reportSubjectsMap]);
+  }, [
+    exams,
+    submissions,
+    reportGradesList,
+    classStudents,
+    selectedClass,
+    reportSubjectsMap,
+    subjectsByCanonicalKey,
+  ]);
 
   const getSubjectGroupId = (subjName) => {
     const key = canonicalSubjectKey(subjName);
@@ -519,23 +599,33 @@ export default function ERaporDinasPanel({
         }
       });
 
+      const stuClassUpper = String(stu.class_name || '').trim().toUpperCase();
       const mergedSubjectByCanonical = new Map();
 
       availableSubjects.forEach((subjName) => {
         const key = canonicalSubjectKey(subjName);
-        if (key && !mergedSubjectByCanonical.has(key)) {
+        const metaSubj = subjectsByCanonicalKey.get(key);
+        if (
+          key &&
+          !mergedSubjectByCanonical.has(key) &&
+          (!metaSubj || isSubjectAllowedForClass(metaSubj, stuClassUpper))
+        ) {
           mergedSubjectByCanonical.set(key, subjName);
         }
       });
 
       gradeRecByCanonical.forEach((rec, key) => {
-        if (rec.subjectLabel) {
+        const metaSubj = reportSubjectsMap.get(String(rec.subject_id || '').trim()) || subjectsByCanonicalKey.get(key);
+        const allowedByClass = !metaSubj || isSubjectAllowedForClass(metaSubj, stuClassUpper);
+        if (rec.subjectLabel && (allowedByClass || isValidNumber(rec.final_score))) {
           mergedSubjectByCanonical.set(key, rec.subjectLabel);
         }
       });
 
       bestExamByCanonical.forEach((exObj, key) => {
-        if (!mergedSubjectByCanonical.has(key) && exObj.label) {
+        const metaSubj = subjectsByCanonicalKey.get(key);
+        const allowedByClass = !metaSubj || isSubjectAllowedForClass(metaSubj, stuClassUpper);
+        if (!mergedSubjectByCanonical.has(key) && exObj.label && allowedByClass) {
           mergedSubjectByCanonical.set(key, exObj.label);
         }
       });
@@ -641,6 +731,7 @@ export default function ERaporDinasPanel({
     gradeAdjustmentsMap,
     reportGradesList,
     reportSubjectsMap,
+    subjectsByCanonicalKey,
   ]);
 
   const kokurikulerRows = useMemo(() => {
@@ -728,7 +819,6 @@ export default function ERaporDinasPanel({
     .sheet-page:last-child {
       page-break-after: auto;
     }
-
     .cover-box {
       border: 1px solid #9ca3af;
       padding: 36px 24px;
@@ -775,7 +865,6 @@ export default function ERaporDinasPanel({
       padding-top: 12px;
       margin-top: 24px;
     }
-
     .modern-header-card {
       border-bottom: 1.5px solid #374151;
       padding-bottom: 6px;
@@ -791,7 +880,6 @@ export default function ERaporDinasPanel({
       padding: 1.5px 4px;
       vertical-align: top;
     }
-
     .section-banner {
       text-align: center;
       font-weight: 700;
@@ -803,7 +891,6 @@ export default function ERaporDinasPanel({
       border-bottom: 1px solid #9ca3af;
       text-transform: uppercase;
     }
-
     .grid-table {
       width: 100%;
       border-collapse: collapse;
@@ -832,7 +919,6 @@ export default function ERaporDinasPanel({
       font-weight: 700;
       color: #111827;
     }
-
     .sub-box-table {
       width: 100%;
       border-collapse: collapse;
@@ -858,7 +944,6 @@ export default function ERaporDinasPanel({
     }
     .two-col-left { width: 34%; }
     .two-col-right { width: 66%; }
-
     .ttd-table {
       width: 100%;
       border-collapse: collapse;
@@ -881,7 +966,6 @@ export default function ERaporDinasPanel({
       text-align: center;
       color: #111827;
     }
-
     .projek-intro {
       font-size: 8.2pt;
       margin-bottom: 8px;
@@ -894,7 +978,6 @@ export default function ERaporDinasPanel({
       color: #111827;
       margin: 6px 0 4px 0;
     }
-
     @media print {
       body { padding: 0; }
       .cover-box { min-height: 255mm; }

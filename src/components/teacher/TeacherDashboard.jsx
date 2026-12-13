@@ -996,124 +996,128 @@ export default function TeacherDashboard({
           }`}
         >
           <Award className="w-4 h-4" />
-          <span>Rapor Digital  </span>
+          <span>Rapor Digital (RDM)</span>
         </button>
       </div>
 
-      {!isTeacherReportTop ? (
-        <div className="flex overflow-x-auto gap-2 pb-1">
-          <TabButton
-            active={tab === 'exams'}
-            onClick={() => setTab('exams')}
-            icon={<BookOpen className="w-4 h-4" />}
-            label={
-              isMyExamFilterSelected
-                ? `Bank Soal & Paket Ujian (${filteredMyExams.length})`
-                : 'Bank Soal & Paket Ujian'
-            }
-          />
-          <TabButton
-            active={tab === 'all_schedules'}
-            onClick={() => {
-              setIsEditingExam(false);
-              setTab('all_schedules');
-            }}
-            icon={<Calendar className="w-4 h-4" />}
-            label={
-              filteredAllSchedSessionsCount !== null
-                ? `Jadwal Seluruh Ujian (${filteredAllSchedSessionsCount})`
-                : 'Jadwal Seluruh Ujian'
-            }
-          />
-          <TabButton
-            active={tab === 'proctor_schedules'}
-            onClick={() => {
-              setIsEditingExam(false);
-              setTab('proctor_schedules');
-            }}
-            icon={<ShieldCheck className="w-4 h-4" />}
-            label={
-              filteredProctorSessionsCount !== null
-                ? `Jadwal Mengawas Saya (${filteredProctorSessionsCount})`
-                : 'Jadwal Mengawas Saya'
-            }
-          />
-          <TabButton
-            active={tab === 'live'}
-            onClick={() => {
-              setIsEditingExam(false);
-              setTab('live');
-            }}
-            icon={<Activity className="w-4 h-4" />}
-            label="Live Monitoring"
-          />
-          <TabButton
-            active={tab === 'grades'}
-            onClick={() => {
-              setIsEditingExam(false);
-              setTab('grades');
-            }}
-            icon={<Award className="w-4 h-4" />}
-            label={
-              loadedGradesCount !== null
-                ? `Nilai & Koreksi Esai (${loadedGradesCount})`
-                : 'Nilai & Koreksi Esai'
-            }
-          />
-          <TabButton
-            active={tab === 'berita_acara'}
-            onClick={() => {
-              setIsEditingExam(false);
-              setTab('berita_acara');
-            }}
-            icon={<FileText className="w-4 h-4" />}
-            label="Berita Acara & Absensi"
-          />
-        </div>
-      ) : (
-        <div className="flex overflow-x-auto gap-2 pb-1">
-          <TabButton
-            active={tab === 'report_teacher'}
-            onClick={() => {
-              setIsEditingExam(false);
-              setTab('report_teacher');
-            }}
-            icon={<ClipboardEdit className="w-4 h-4" />}
-            label="Input Rapor & TP"
-          />
-          {isHomeroomTeacher && (
+      {/* Kontainer Card Utama di Dalam Switcher */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-6 space-y-5">
+        {!isTeacherReportTop ? (
+          <div className="flex overflow-x-auto gap-2 pb-3 border-b border-slate-100">
             <TabButton
-              active={tab === 'report_homeroom'}
-              onClick={() => {
-                setIsEditingExam(false);
-                setTab('report_homeroom');
-              }}
+              active={tab === 'exams'}
+              onClick={() => setTab('exams')}
               icon={<BookOpen className="w-4 h-4" />}
-              label="Wali Kelas & P5"
+              label={
+                isMyExamFilterSelected
+                  ? `Bank Soal & Paket Ujian (${filteredMyExams.length})`
+                  : 'Bank Soal & Paket Ujian'
+              }
             />
-          )}
-          <TabButton
-            active={tab === 'erapor'}
-            onClick={() => {
-              setIsEditingExam(false);
-              setTab('erapor');
-            }}
-            icon={<FileSpreadsheet className="w-4 h-4" />}
-            label="e-Rapor Dinas"
-          />
-          {isHomeroomTeacher && (
             <TabButton
-              active={tab === 'report_ledger'}
+              active={tab === 'all_schedules'}
               onClick={() => {
                 setIsEditingExam(false);
-                setTab('report_ledger');
+                setTab('all_schedules');
+              }}
+              icon={<Calendar className="w-4 h-4" />}
+              label={
+                filteredAllSchedSessionsCount !== null
+                  ? `Jadwal Seluruh Ujian (${filteredAllSchedSessionsCount})`
+                  : 'Jadwal Seluruh Ujian'
+              }
+            />
+            <TabButton
+              active={tab === 'proctor_schedules'}
+              onClick={() => {
+                setIsEditingExam(false);
+                setTab('proctor_schedules');
+              }}
+              icon={<ShieldCheck className="w-4 h-4" />}
+              label={
+                filteredProctorSessionsCount !== null
+                  ? `Jadwal Mengawas Saya (${filteredProctorSessionsCount})`
+                  : 'Jadwal Mengawas Saya'
+              }
+            />
+            <TabButton
+              active={tab === 'live'}
+              onClick={() => {
+                setIsEditingExam(false);
+                setTab('live');
+              }}
+              icon={<Activity className="w-4 h-4" />}
+              label="Live Monitoring"
+            />
+            <TabButton
+              active={tab === 'grades'}
+              onClick={() => {
+                setIsEditingExam(false);
+                setTab('grades');
+              }}
+              icon={<Award className="w-4 h-4" />}
+              label={
+                loadedGradesCount !== null
+                  ? `Nilai & Koreksi Esai (${loadedGradesCount})`
+                  : 'Nilai & Koreksi Esai'
+              }
+            />
+            <TabButton
+              active={tab === 'berita_acara'}
+              onClick={() => {
+                setIsEditingExam(false);
+                setTab('berita_acara');
+              }}
+              icon={<FileText className="w-4 h-4" />}
+              label="Berita Acara & Absensi"
+            />
+          </div>
+        ) : (
+          <div className="flex overflow-x-auto gap-2 pb-3 border-b border-slate-100">
+            <TabButton
+              active={tab === 'report_teacher'}
+              onClick={() => {
+                setIsEditingExam(false);
+                setTab('report_teacher');
+              }}
+              icon={<ClipboardEdit className="w-4 h-4" />}
+              label="Input Rapor & TP"
+            />
+            {isHomeroomTeacher && (
+              <TabButton
+                active={tab === 'report_homeroom'}
+                onClick={() => {
+                  setIsEditingExam(false);
+                  setTab('report_homeroom');
+                }}
+                icon={<BookOpen className="w-4 h-4" />}
+                label="Wali Kelas & P5"
+              />
+            )}
+            <TabButton
+              active={tab === 'erapor'}
+              onClick={() => {
+                setIsEditingExam(false);
+                setTab('erapor');
               }}
               icon={<FileSpreadsheet className="w-4 h-4" />}
-              label="Leger Rapor"
+              label="e-Rapor Dinas"
             />
-          )}
-        </div>
-      )}
+            {isHomeroomTeacher && (
+              <TabButton
+                active={tab === 'report_ledger'}
+                onClick={() => {
+                  setIsEditingExam(false);
+                  setTab('report_ledger');
+                }}
+                icon={<FileSpreadsheet className="w-4 h-4" />}
+                label="Leger Rapor"
+              />
+            )}
+          </div>
+        )}
+
+        <div className="space-y-4">
 
       {tab === 'exams' && (
         <>
@@ -1795,7 +1799,7 @@ export default function TeacherDashboard({
       )}
 
       {tab === 'report_teacher' && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="rounded-xl border border-slate-200/80 overflow-hidden">
           <ReportTeacherModule
             currentUser={currentUser}
             users={users}
@@ -1808,7 +1812,7 @@ export default function TeacherDashboard({
       )}
 
       {tab === 'report_homeroom' && isHomeroomTeacher && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="rounded-xl border border-slate-200/80 overflow-hidden">
           <ReportHomeroomModule
             currentUser={currentUser}
             users={users}
@@ -1829,7 +1833,7 @@ export default function TeacherDashboard({
       )}
 
       {tab === 'report_ledger' && isHomeroomTeacher && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="rounded-xl border border-slate-200/80 overflow-hidden">
           <ReportLedgerPrintPanel
             users={users}
             assignedClasses={homeroomClasses}
@@ -1837,6 +1841,9 @@ export default function TeacherDashboard({
           />
         </div>
       )}
+
+        </div>
+      </div>
 
       {gradingSubmission && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">

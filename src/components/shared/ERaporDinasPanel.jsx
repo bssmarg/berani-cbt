@@ -471,7 +471,7 @@ export default function ERaporDinasPanel({
 
   const loadTeacherReportData = useCallback(async () => {
     try {
-      const [{ data: setRow }, { data: subjRows, error: sErr }] =
+      const [{ data: setRow }, { data: subjRows, error: sErr }, { data: gradeRows, error: gErr }] =
         await Promise.all([
           supabase
             .from('report_settings')
@@ -481,53 +481,66 @@ export default function ERaporDinasPanel({
             .maybeSingle(),
           supabase
             .from('report_subjects')
-            .select('id, code, name, report_label, target_classes, target_grades, merged_into_subject_id, kktp, is_active')
-            .eq('is_active', true),
+            .select('id, code, name, report_label, target_classes, target_grades, merged_into_subject_id, kktp, is_active'),
+          supabase
+            .from('report_grades')
+            .select(
+              'student_id, class_name, subject_id, final_score, competency_desc, highest_desc, lowest_desc, academic_year, semester'
+            ),
         ]);
 
       if (sErr) throw sErr;
-
-      const activeAy = String(setRow?.academic_year || schoolYear || '2026/2027').trim();
-      const activeSemRaw = String(setRow?.semester || '').trim();
-      const semCandidates = new Set(
-        [
-          activeSemRaw,
-          semesterLabel,
-          activeSemRaw.includes('Ganjil') ? 'Ganjil' : '',
-          activeSemRaw.includes('Ganjil') ? '1 (Ganjil)' : '',
-          activeSemRaw.includes('Genap') ? 'Genap' : '',
-          activeSemRaw.includes('Genap') ? '2 (Genap)' : '',
-        ]
-          .map((s) => String(s || '').trim())
-          .filter(Boolean)
-      );
-
-      let gradesQuery = supabase
-        .from('report_grades')
-        .select(
-          'student_id, class_name, subject_id, final_score, competency_desc, highest_desc, lowest_desc, academic_year, semester'
-        );
-
-      if (activeAy) {
-        gradesQuery = gradesQuery.eq('academic_year', activeAy);
-      }
-
-      const { data: gradeRows, error: gErr } = await gradesQuery;
       if (gErr) throw gErr;
 
-      const filteredGrades = (Array.isArray(gradeRows) ? gradeRows : []).filter((gr) => {
-        if (!semCandidates.size) return true;
-        const rowSem = String(gr.semester || '').trim();
-        if (!rowSem) return true;
-        return semCandidates.has(rowSem);
+      const normalizePeriodKey = (v) =>
+        String(v || '')
+          .toLowerCase()
+          .replace(/[^a-z0-9]/g, '');
+
+      const activeAyNorm = normalizePeriodKey(setRow?.academic_year || schoolYear);
+      const activeSemRaw = String(setRow?.semester || semesterLabel || '').trim();
+      const activeSemNorm = normalizePeriodKey(activeSemRaw);
+
+      const allGrades = Array.isArray(gradeRows) ? gradeRows : [];
+      const periodMatchedGrades = allGrades.filter((gr) => {
+        const rowAyNorm = normalizePeriodKey(gr.academic_year);
+        const rowSemNorm = normalizePeriodKey(gr.semester);
+
+        const ayOk =
+          !activeAyNorm ||
+          !rowAyNorm ||
+          rowAyNorm === activeAyNorm ||
+          rowAyNorm.includes(activeAyNorm) ||
+          activeAyNorm.includes(rowAyNorm);
+
+        const isGanjilActive = activeSemRaw.toLowerCase().includes('ganjil') || activeSemRaw.startsWith('1');
+        const isGenapActive = activeSemRaw.toLowerCase().includes('genap') || activeSemRaw.startsWith('2');
+        const rowIsGanjil = rowSemNorm.includes('ganjil') || rowSemNorm === '1';
+        const rowIsGenap = rowSemNorm.includes('genap') || rowSemNorm === '2';
+
+        let semOk = true;
+        if (rowSemNorm && activeSemNorm) {
+          if (isGanjilActive) semOk = rowIsGanjil || rowSemNorm === activeSemNorm;
+          else if (isGenapActive) semOk = rowIsGenap || rowSemNorm === activeSemNorm;
+          else semOk = rowSemNorm === activeSemNorm;
+        }
+
+        return ayOk && semOk;
       });
+
+      const finalGradesToUse = periodMatchedGrades.length > 0 ? periodMatchedGrades : allGrades;
 
       const sMap = new Map();
       (Array.isArray(subjRows) ? subjRows : []).forEach((subj) => {
-        sMap.set(String(subj.id).trim(), subj);
+        const key = String(subj.id).trim();
+        if (key && subj.is_active !== false) {
+          sMap.set(key, subj);
+        } else if (key && !sMap.has(key)) {
+          sMap.set(key, subj);
+        }
       });
       setReportSubjectsMap(sMap);
-      setReportGradesList(filteredGrades);
+      setReportGradesList(finalGradesToUse);
     } catch {
       // Biarkan fallback berjalan bila tabel belum tersedia
     }

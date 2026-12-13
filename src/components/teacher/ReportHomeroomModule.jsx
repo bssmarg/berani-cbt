@@ -1,5 +1,57 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+import * as XLSX from 'xlsx';
+import { supabase } from '../../lib/supabase';
+
+function doesSubjectApplyToClass(subj, className) {
+  const cls = String(className || '').trim().toUpperCase();
+  if (!cls) return true;
+
+  let targetClasses = [];
+  if (Array.isArray(subj?.target_classes)) {
+    targetClasses = subj.target_classes;
+  } else if (typeof subj?.target_classes === 'string' && subj.target_classes.trim()) {
+    try {
+      const parsed = JSON.parse(subj.target_classes);
+      if (Array.isArray(parsed)) targetClasses = parsed;
+    } catch {
+      targetClasses = subj.target_classes.split(',').map((s) => s.trim()).filter(Boolean);
+    }
+  }
+
+  const normalizedClasses = targetClasses
+    .map((c) => String(c || '').trim().toUpperCase())
+    .filter(Boolean);
+
+  if (normalizedClasses.length > 0) {
+    return normalizedClasses.includes(cls);
+  }
+
+  const rawGrades = String(subj?.target_grades || '').trim().toUpperCase();
+  if (!rawGrades) return true;
+
+  const gradeTokens = rawGrades
+    .split(/[,;/|\s]+/)
+    .map((g) => g.trim())
+    .filter(Boolean);
+
+  if (gradeTokens.length === 0) return true;
+
+  // Ekstrak tingkat/jenjang dari nama kelas, mis. "10.2" -> "10" & "X", "11.1" -> "11" & "XI", "12.1" -> "12" & "XII"
+  const prefixMatch = cls.match(/^(12|11|10|XII|XI|X)\b/i);
+  const token = prefixMatch ? prefixMatch[1].toUpperCase() : cls.split('.')[0];
+
+  const romanToArabic = { X: '10', XI: '11', XII: '12' };
+  const arabicToRoman = { '10': 'X', '11': 'XI', '12': 'XII' };
+
+  const candidates = new Set([token]);
+  if (romanToArabic[token]) candidates.add(romanToArabic[token]);
+  if (arabicToRoman[token]) candidates.add(arabicToRoman[token]);
+
+  return gradeTokens.some((g) => candidates.has(g));
+}
+
+
   ClipboardCheck,
   Award,
   Sparkles,
@@ -13,8 +65,6 @@ import {
   AlertCircle,
   Lock,
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
-import { supabase } from '../../lib/supabase';
 
 const PREDICATE_OPTIONS = [
   { code: 'SB', label: 'Sangat Baik (SB)' },
@@ -124,7 +174,7 @@ export default function ReportHomeroomModule({
             .maybeSingle(),
           supabase
             .from('report_subjects')
-            .select('id, code, name, report_label, report_sort_order, is_active')
+            .select('id, code, name, report_label, target_grades, target_classes, report_sort_order, is_active')
             .order('report_sort_order', { ascending: true, nullsFirst: false })
             .order('name', { ascending: true }),
         ]);
@@ -241,6 +291,60 @@ export default function ReportHomeroomModule({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedClass, period.academic_year, period.semester, studentsInClass.length]);
 
+  const filteredSubjectsForClass = useMemo(() => {
+    return (activeSubjects || []).filter((subj) =>
+      doesSubjectApplyToClass(subj, selectedClass)
+    );
+  }, [activeSubjects, selectedClass]);
+
+function doesSubjectApplyToClass(subj, className) {
+  const cls = String(className || '').trim().toUpperCase();
+  if (!cls) return true;
+
+  let targetClasses = [];
+  if (Array.isArray(subj?.target_classes)) {
+    targetClasses = subj.target_classes;
+  } else if (typeof subj?.target_classes === 'string' && subj.target_classes.trim()) {
+    try {
+      const parsed = JSON.parse(subj.target_classes);
+      if (Array.isArray(parsed)) targetClasses = parsed;
+    } catch {
+      targetClasses = subj.target_classes.split(',').map((s) => s.trim()).filter(Boolean);
+    }
+  }
+
+  const normalizedClasses = targetClasses
+    .map((c) => String(c || '').trim().toUpperCase())
+    .filter(Boolean);
+
+  if (normalizedClasses.length > 0) {
+    return normalizedClasses.includes(cls);
+  }
+
+  const rawGrades = String(subj?.target_grades || '').trim().toUpperCase();
+  if (!rawGrades) return true;
+
+  const gradeTokens = rawGrades
+    .split(/[,;/|\s]+/)
+    .map((g) => g.trim())
+    .filter(Boolean);
+
+  if (gradeTokens.length === 0) return true;
+
+  // Ekstrak tingkat/jenjang dari nama kelas, mis. "10.2" -> "10" & "X", "11.1" -> "11" & "XI", "12.1" -> "12" & "XII"
+  const prefixMatch = cls.match(/^(12|11|10|XII|XI|X)\b/i);
+  const token = prefixMatch ? prefixMatch[1].toUpperCase() : cls.split('.')[0];
+
+  const romanToArabic = { X: '10', XI: '11', XII: '12' };
+  const arabicToRoman = { '10': 'X', '11': 'XI', '12': 'XII' };
+
+  const candidates = new Set([token]);
+  if (romanToArabic[token]) candidates.add(romanToArabic[token]);
+  if (arabicToRoman[token]) candidates.add(arabicToRoman[token]);
+
+  return gradeTokens.some((g) => candidates.has(g));
+}
+
   const gradeChecklist = useMemo(() => {
     const totalStudents = studentsInClass.length;
     const filledBySubj = new Map();
@@ -254,7 +358,7 @@ export default function ReportHomeroomModule({
       filledBySubj.get(key).add(String(g.student_id));
     });
 
-    return activeSubjects.map((subj) => {
+    return filteredSubjectsForClass.map((subj) => {
       const filled = filledBySubj.get(String(subj.id))?.size || 0;
       const complete = totalStudents > 0 && filled >= totalStudents;
       return {
@@ -265,7 +369,7 @@ export default function ReportHomeroomModule({
         complete,
       };
     });
-  }, [studentsInClass.length, classGrades, activeSubjects]);
+  }, [studentsInClass.length, classGrades, filteredSubjectsForClass]);
 
   const incompleteSubjects = useMemo(
     () => gradeChecklist.filter((item) => !item.complete),

@@ -37,8 +37,15 @@ function parseDayCount(val, fallback = 0) {
   return Number.isFinite(n) && n >= 0 ? Math.round(n) : fallback;
 }
 
+function normalizeClassToken(val) {
+  return String(val || '')
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, '');
+}
+
 function doesSubjectApplyToClass(subj, className) {
-  const cls = String(className || '').trim().toUpperCase();
+  const cls = normalizeClassToken(className);
   if (!cls) return true;
 
   let targetClasses = [];
@@ -49,12 +56,15 @@ function doesSubjectApplyToClass(subj, className) {
       const parsed = JSON.parse(subj.target_classes);
       if (Array.isArray(parsed)) targetClasses = parsed;
     } catch {
-      targetClasses = subj.target_classes.split(',').map((s) => s.trim()).filter(Boolean);
+      targetClasses = subj.target_classes
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
     }
   }
 
   const normalizedClasses = targetClasses
-    .map((c) => String(c || '').trim().toUpperCase())
+    .map((c) => normalizeClassToken(c))
     .filter(Boolean);
 
   if (normalizedClasses.length > 0) {
@@ -71,7 +81,6 @@ function doesSubjectApplyToClass(subj, className) {
 
   if (gradeTokens.length === 0) return true;
 
-  // Ekstrak tingkat/jenjang dari nama kelas, mis. "10.2" -> "10" & "X", "11.1" -> "11" & "XI", "12.1" -> "12" & "XII"
   const prefixMatch = cls.match(/^(12|11|10|XII|XI|X)\b/i);
   const token = prefixMatch ? prefixMatch[1].toUpperCase() : cls.split('.')[0];
 
@@ -110,6 +119,7 @@ export default function ReportHomeroomModule({
   const [cocurricularRows, setCocurricularRows] = useState([]);
   const [activeSubjects, setActiveSubjects] = useState([]);
   const [classGrades, setClassGrades] = useState([]);
+  const [classAssignments, setClassAssignments] = useState([]);
 
   const [cucoForm, setCucoForm] = useState({
     studentId: '',
@@ -150,11 +160,12 @@ export default function ReportHomeroomModule({
 
   const studentsInClass = useMemo(() => {
     if (!selectedClass) return [];
+    const targetCls = normalizeClassToken(selectedClass);
     return (users || [])
       .filter(
         (u) =>
           u.role === 'siswa' &&
-          String(u.class_name || '').trim().toUpperCase() === selectedClass.toUpperCase()
+          normalizeClassToken(u.class_name) === targetCls
       )
       .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
   }, [users, selectedClass]);
@@ -206,15 +217,21 @@ export default function ReportHomeroomModule({
       setHomeroomRows([]);
       setCocurricularRows([]);
       setClassGrades([]);
+      setClassAssignments([]);
       return;
     }
 
     setLoading(true);
     try {
+      const studentIds = studentsInClass
+        .map((s) => String(s.id || '').trim())
+        .filter(Boolean);
+
       const [
         { data: hrRecs, error: hrErr },
         { data: cuRecs, error: cuErr },
         { data: grRecs, error: grErr },
+        { data: assignRecs, error: assignErr },
       ] = await Promise.all([
         supabase
           .from('report_homeroom_records')
@@ -232,17 +249,23 @@ export default function ReportHomeroomModule({
           .eq('academic_year', period.academic_year)
           .eq('semester', period.semester)
           .eq('class_name', selectedClass),
+        studentIds.length > 0
+          ? supabase
+              .from('report_grades')
+              .select('id, student_id, subject_id, class_name, slm_avg, sts_score, sas_score, final_score')
+              .eq('academic_year', period.academic_year)
+              .eq('semester', period.semester)
+              .in('student_id', studentIds)
+          : Promise.resolve({ data: [], error: null }),
         supabase
-          .from('report_grades')
-          .select('student_id, subject_id, final_score')
-          .eq('academic_year', period.academic_year)
-          .eq('semester', period.semester)
-          .eq('class_name', selectedClass),
+          .from('report_teacher_assignments')
+          .select('teacher_id, class_name, subject_id, assignment_role, academic_year, semester'),
       ]);
 
       if (hrErr) throw hrErr;
       if (cuErr) throw cuErr;
       if (grErr) throw grErr;
+      if (assignErr) throw assignErr;
 
       const hrMap = new Map(
         (hrRecs || []).map((r) => [String(r.student_id), r])
@@ -268,9 +291,21 @@ export default function ReportHomeroomModule({
         };
       });
 
+      const targetCls = normalizeClassToken(selectedClass);
+      const matchedAssigns = (assignRecs || []).filter((a) => {
+        const roleOk = !a.assignment_role || a.assignment_role === 'subject_teacher';
+        const ayOk = !a.academic_year || a.academic_year === period.academic_year;
+        const semOk = !a.semester || a.semester === period.semester;
+        const clsOk =
+          !a.class_name || normalizeClassToken(a.class_name) === targetCls;
+        return roleOk && ayOk && semOk && clsOk;
+      });
+
       setHomeroomRows(mergedHr);
       setCocurricularRows(cuRecs || []);
       setClassGrades(grRecs || []);
+      setClassAssignments(matchedAssigns);
+
       if (studentsInClass[0]) {
         setCucoForm((prev) => ({
           ...prev,
@@ -287,35 +322,60 @@ export default function ReportHomeroomModule({
   useEffect(() => {
     loadClassHomeroomData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedClass, period.academic_year, period.semester, studentsInClass.length]);
+  }, [selectedClass, period.academic_year, period.semester, studentsInClass]);
 
   const filteredSubjectsForClass = useMemo(() => {
-    return (activeSubjects || []).filter((subj) =>
-      doesSubjectApplyToClass(subj, selectedClass)
+    const plottedSubjIds = new Set(
+      (classAssignments || []).map((a) => String(a.subject_id || '').trim()).filter(Boolean)
     );
-  }, [activeSubjects, selectedClass]);
+    const gradedSubjIds = new Set(
+      (classGrades || []).map((g) => String(g.subject_id || '').trim()).filter(Boolean)
+    );
+
+    return (activeSubjects || []).filter(
+      (subj) =>
+        doesSubjectApplyToClass(subj, selectedClass) ||
+        plottedSubjIds.has(String(subj.id)) ||
+        gradedSubjIds.has(String(subj.id))
+    );
+  }, [activeSubjects, selectedClass, classAssignments, classGrades]);
 
   const gradeChecklist = useMemo(() => {
     const totalStudents = studentsInClass.length;
     const filledBySubj = new Map();
+    const sumBySubj = new Map();
 
     (classGrades || []).forEach((g) => {
       const hasScore =
         g.final_score !== null && g.final_score !== undefined && g.final_score !== '';
       if (!hasScore) return;
-      const key = String(g.subject_id || '');
-      if (!filledBySubj.has(key)) filledBySubj.set(key, new Set());
-      filledBySubj.get(key).add(String(g.student_id));
+      const num = Number(g.final_score);
+      if (!Number.isFinite(num)) return;
+
+      const key = String(g.subject_id || '').trim();
+      if (!filledBySubj.has(key)) filledBySubj.set(key, new Map());
+      filledBySubj.get(key).set(String(g.student_id).trim(), num);
+    });
+
+    filledBySubj.forEach((stuMap, subjKey) => {
+      let total = 0;
+      stuMap.forEach((val) => {
+        total += val;
+      });
+      sumBySubj.set(subjKey, stuMap.size > 0 ? (total / stuMap.size).toFixed(2) : '-');
     });
 
     return filteredSubjectsForClass.map((subj) => {
-      const filled = filledBySubj.get(String(subj.id))?.size || 0;
+      const key = String(subj.id).trim();
+      const filled = filledBySubj.get(key)?.size || 0;
+      const avgScore = sumBySubj.get(key) || '-';
       const complete = totalStudents > 0 && filled >= totalStudents;
       return {
         id: subj.id,
         name: subj.report_label || subj.name,
         filled,
         total: totalStudents,
+        avgScore,
         complete,
       };
     });
@@ -418,143 +478,155 @@ export default function ReportHomeroomModule({
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Template_Wali_Kelas');
     XLSX.writeFile(wb, `Template_Absensi_WaliKelas_${selectedClass}.xlsx`);
-    notify('Template Excel Absensi & Catatan Wali Kelas berhasil diunduh.');
+    notify(`Template Excel wali kelas ${selectedClass} berhasil diunduh.`);
   };
 
-  const handleImportHomeroomExcel = async (e) => {
+  const handleImportHomeroomExcel = (e) => {
     const file = e.target.files?.[0];
-    e.target.value = '';
     if (!file) return;
 
-    try {
-      const buffer = await file.arrayBuffer();
-      const wb = XLSX.read(buffer, { type: 'array' });
-      const firstSheet = wb.Sheets[wb.SheetNames[0]];
-      const rawRows = XLSX.utils.sheet_to_json(firstSheet, { defval: '' });
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      try {
+        const wb = XLSX.read(evt.target.result, { type: 'binary' });
+        const ws = wb.Sheets[wb.SheetNames[0]];
+        const rows = XLSX.utils.sheet_to_json(ws, { defval: '' });
 
-      if (!rawRows.length) {
-        notify('File Excel kosong.', 'error');
-        return;
-      }
-
-      const byUsername = new Map();
-      const byName = new Map();
-      homeroomRows.forEach((r) => {
-        if (r.username) byUsername.set(String(r.username).trim().toLowerCase(), r.studentId);
-        if (r.studentName) byName.set(String(r.studentName).trim().toLowerCase(), r.studentId);
-      });
-
-      const patchMap = new Map();
-      rawRows.forEach((item) => {
-        const nisnVal = String(
-          item.NIS_NISN ?? item.nis_nisn ?? item.NISN ?? item.Username ?? ''
-        )
-          .trim()
-          .toLowerCase();
-        const nameVal = String(item.Nama_Siswa ?? item.nama_siswa ?? item.Nama ?? '')
-          .trim()
-          .toLowerCase();
-
-        const matchedId = (nisnVal && byUsername.get(nisnVal)) || (nameVal && byName.get(nameVal));
-        if (!matchedId) return;
-
-        const rawEx = String(item.Ekstrakurikuler ?? item.ekstrakurikuler ?? '').trim();
-        let parsedEx = null;
-        if (rawEx) {
-          parsedEx = rawEx
-            .split(';')
-            .map((part) => part.trim())
-            .filter(Boolean)
-            .map((part) => {
-              const [exName, exPred] = part.split(':').map((s) => (s || '').trim());
-              return {
-                name: exName || '',
-                predicate: exPred || 'Baik',
-                note: '',
-              };
-            })
-            .filter((x) => x.name);
+        if (!rows.length) {
+          notify('File Excel kosong.', 'error');
+          return;
         }
 
-        patchMap.set(matchedId, {
-          sickDays: parseDayCount(item.Sakit ?? item.sakit, null),
-          permitDays: parseDayCount(item.Izin ?? item.izin, null),
-          alphaDays: parseDayCount(item.Alpa ?? item.alfa ?? item.Alpha, null),
-          extracurriculars: parsedEx,
-          homeroomNote: String(
-            item.Catatan_Wali_Kelas ?? item.catatan_wali_kelas ?? item.Catatan ?? ''
-          ).trim(),
-          promotionStatus: String(
-            item.Status_Kenaikan ?? item.status_kenaikan ?? item.Kenaikan ?? ''
-          ).trim(),
+        const byNis = new Map();
+        const byName = new Map();
+        rows.forEach((row) => {
+          const nis = String(row.NIS_NISN ?? row.NIS ?? row.Username ?? '')
+            .trim()
+            .toLowerCase();
+          const name = String(row.Nama_Siswa ?? row.Nama ?? '')
+            .trim()
+            .toLowerCase();
+          if (nis) byNis.set(nis, row);
+          if (name) byName.set(name, row);
         });
-      });
 
-      if (patchMap.size === 0) {
-        notify('Tidak ada baris Excel yang cocok dengan siswa kelas ini.', 'error');
-        return;
+        let matchedCount = 0;
+        setHomeroomRows((prev) =>
+          prev.map((r) => {
+            const match =
+              byNis.get(String(r.username || '').trim().toLowerCase()) ||
+              byName.get(String(r.studentName || '').trim().toLowerCase());
+            if (!match) return r;
+            matchedCount += 1;
+
+            const rawEkskul = String(match.Ekstrakurikuler ?? '').trim();
+            let parsedEkskul = r.extracurriculars || [];
+            if (rawEkskul) {
+              parsedEkskul = rawEkskul
+                .split(';')
+                .map((part) => part.trim())
+                .filter(Boolean)
+                .map((part) => {
+                  const [exName, exPred] = part.split(':').map((s) => s.trim());
+                  return {
+                    name: exName || '',
+                    predicate: exPred || 'Baik',
+                    note: '',
+                  };
+                });
+            }
+
+            const importedPromo = String(
+              match.Status_Kenaikan ?? r.promotionStatus ?? 'Belum Ditetapkan'
+            ).trim();
+
+            return {
+              ...r,
+              sickDays: parseDayCount(match.Sakit, r.sickDays),
+              permitDays: parseDayCount(match.Izin, r.permitDays),
+              alphaDays: parseDayCount(match.Alpa, r.alphaDays),
+              extracurriculars: parsedEkskul,
+              homeroomNote:
+                String(match.Catatan_Wali_Kelas ?? '').trim() || r.homeroomNote,
+              promotionStatus: importedPromo || r.promotionStatus,
+            };
+          })
+        );
+
+        notify(
+          `Berhasil mengimpor data wali kelas untuk ${matchedCount} siswa. Klik "Simpan Semua" untuk menyimpan.`
+        );
+      } catch (err) {
+        notify(`Gagal membaca file Excel: ${err.message}`, 'error');
+      } finally {
+        e.target.value = '';
       }
-
-      setHomeroomRows((prev) =>
-        prev.map((row) => {
-          const p = patchMap.get(row.studentId);
-          if (!p) return row;
-          return {
-            ...row,
-            sickDays: p.sickDays !== null ? p.sickDays : row.sickDays,
-            permitDays: p.permitDays !== null ? p.permitDays : row.permitDays,
-            alphaDays: p.alphaDays !== null ? p.alphaDays : row.alphaDays,
-            extracurriculars:
-              p.extracurriculars !== null ? p.extracurriculars : row.extracurriculars,
-            homeroomNote: p.homeroomNote || row.homeroomNote,
-            promotionStatus: p.promotionStatus || row.promotionStatus,
-          };
-        })
-      );
-
-      notify(
-        `Berhasil mengimpor data ${patchMap.size} siswa. Klik "Simpan Data Wali Kelas" untuk menyimpan ke database.`
-      );
-    } catch (err) {
-      notify(`Gagal mengimpor Excel wali kelas: ${err.message}`, 'error');
-    }
+    };
+    reader.readAsBinaryString(file);
   };
 
   const handleSaveHomeroomBatch = async () => {
     if (!period.allow_homeroom_input) {
-      notify('Input wali kelas sedang ditutup oleh Admin.', 'error');
+      notify('Input wali kelas saat ini dikunci oleh Admin.', 'error');
       return;
     }
-    if (!selectedClass || homeroomRows.length === 0) return;
+    if (!selectedClass) {
+      notify('Pilih kelas terlebih dahulu.', 'error');
+      return;
+    }
 
     setSaving(true);
     try {
-      const payload = homeroomRows.map((r) => {
-        const cleanEx = (r.extracurriculars || []).filter((e) => e.name && e.name.trim());
+      const toUpdate = [];
+      const toInsert = [];
+
+      homeroomRows.forEach((r) => {
+        const cleanEkskul = (r.extracurriculars || [])
+          .filter((e) => String(e.name || '').trim() !== '')
+          .map((e) => ({
+            name: String(e.name || '').trim(),
+            predicate: String(e.predicate || 'Baik').trim(),
+            note: String(e.note || '').trim(),
+          }));
+
         const item = {
           academic_year: period.academic_year,
           semester: period.semester,
           class_name: selectedClass,
           student_id: r.studentId,
-          sick_days: Number(r.sickDays) || 0,
-          permit_days: Number(r.permitDays) || 0,
-          alpha_days: Number(r.alphaDays) || 0,
-          extracurriculars: cleanEx,
-          homeroom_note: r.homeroomNote || null,
-          promotion_status: r.promotionStatus || null,
+          homeroom_teacher_id: currentUser?.id ? String(currentUser.id) : null,
+          sick_days: Number(r.sickDays || 0),
+          permit_days: Number(r.permitDays || 0),
+          alpha_days: Number(r.alphaDays || 0),
+          extracurriculars: cleanEkskul,
+          homeroom_note: String(r.homeroomNote || '').trim() || null,
+          promotion_status: r.promotionStatus || 'Belum Ditetapkan',
           updated_at: new Date().toISOString(),
         };
-        if (r.recordId) item.id = r.recordId;
-        return item;
+
+        if (r.recordId) {
+          toUpdate.push({ ...item, id: r.recordId });
+        } else {
+          toInsert.push(item);
+        }
       });
 
-      const { error } = await supabase
-        .from('report_homeroom_records')
-        .upsert(payload, { onConflict: 'id' });
-      if (error) throw error;
+      if (toUpdate.length > 0) {
+        const { error: updErr } = await supabase
+          .from('report_homeroom_records')
+          .upsert(toUpdate, { onConflict: 'id' });
+        if (updErr) throw updErr;
+      }
 
+      if (toInsert.length > 0) {
+        const { error: insErr } = await supabase
+          .from('report_homeroom_records')
+          .insert(toInsert);
+        if (insErr) throw insErr;
+      }
+
+      notify('Data absensi, ekstrakurikuler, dan catatan wali kelas berhasil disimpan.');
       await loadClassHomeroomData();
-      notify(`Data wali kelas untuk ${payload.length} siswa berhasil disimpan.`);
     } catch (err) {
       notify(`Gagal menyimpan data wali kelas: ${err.message}`, 'error');
     } finally {
@@ -562,182 +634,164 @@ export default function ReportHomeroomModule({
     }
   };
 
-  const handleDownloadCocoTemplate = () => {
+  const handleDownloadCocurricularTemplate = () => {
     if (!selectedClass || studentsInClass.length === 0) {
-      notify('Pilih kelas binaan terlebih dahulu.', 'error');
+      notify('Pilih kelas dengan data siswa terlebih dahulu.', 'error');
       return;
     }
 
-    const defaultType = period.cocurricular_mode === 'p5' ? 'p5' : 'kokurikuler';
-    const rows = studentsInClass.map((s, idx) => {
-      const existing = cocurricularRows.find((c) => String(c.student_id) === String(s.id));
-      return {
-        No: idx + 1,
-        NIS_NISN: s.username || '',
-        Nama_Siswa: s.name || '',
-        Jenis: existing?.record_type || defaultType,
-        Tema: existing?.project_theme || '',
-        Judul_Projek: existing?.project_title || '',
-        Predikat: existing?.predicate_code || 'SB',
-        Catatan: existing?.process_note || '',
-      };
-    });
+    const rows = studentsInClass.map((stu, idx) => ({
+      No: idx + 1,
+      NIS_NISN: stu.username || '',
+      Nama_Siswa: stu.name || '',
+      Jenis: period.cocurricular_mode === 'p5' ? 'p5' : 'kokurikuler',
+      Tema_Dimensi: cucoForm.projectTheme || 'Gaya Hidup Berkelanjutan / Bernalar Kritis',
+      Judul_Kegiatan: cucoForm.projectTitle || 'Projek Penguatan Karakter & Literasi',
+      Predikat: 'SB',
+      Catatan_Proses:
+        'Peserta didik aktif berkolaborasi, menunjukkan kepedulian, serta mampu merefleksikan proses kegiatan dengan sangat baik.',
+    }));
 
     const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Template_Kokurikuler_P5');
-    XLSX.writeFile(wb, `Template_Kokurikuler_P5_${selectedClass}.xlsx`);
-    notify('Template Excel Kokurikuler / P5 berhasil diunduh.');
+    XLSX.utils.book_append_sheet(wb, ws, 'Template_Kokurikuler');
+    XLSX.writeFile(wb, `Template_Kokurikuler_${selectedClass}.xlsx`);
+    notify(`Template Excel kokurikuler ${selectedClass} berhasil diunduh.`);
   };
 
-  const handleImportCocoExcel = async (e) => {
+  const handleImportCocurricularExcel = async (e) => {
     const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file || !selectedClass) return;
+    if (!file) return;
 
-    setSaving(true);
-    try {
-      const buffer = await file.arrayBuffer();
-      const wb = XLSX.read(buffer, { type: 'array' });
-      const firstSheet = wb.Sheets[wb.SheetNames[0]];
-      const rawRows = XLSX.utils.sheet_to_json(firstSheet, { defval: '' });
-
-      const byUsername = new Map();
-      const byName = new Map();
-      studentsInClass.forEach((s) => {
-        if (s.username) byUsername.set(String(s.username).trim().toLowerCase(), String(s.id));
-        if (s.name) byName.set(String(s.name).trim().toLowerCase(), String(s.id));
-      });
-
-      const defaultType = period.cocurricular_mode === 'p5' ? 'p5' : 'kokurikuler';
-      const recordsToUpsert = [];
-
-      rawRows.forEach((item) => {
-        const nisnVal = String(item.NIS_NISN ?? item.nis_nisn ?? item.NISN ?? '')
-          .trim()
-          .toLowerCase();
-        const nameVal = String(item.Nama_Siswa ?? item.nama_siswa ?? item.Nama ?? '')
-          .trim()
-          .toLowerCase();
-
-        const studentId = (nisnVal && byUsername.get(nisnVal)) || (nameVal && byName.get(nameVal));
-        const title = String(
-          item.Judul_Projek ?? item.judul_projek ?? item.Judul ?? item.Kegiatan ?? ''
-        ).trim();
-        if (!studentId || !title) return;
-
-        const rawType = String(item.Jenis ?? item.jenis ?? defaultType)
-          .trim()
-          .toLowerCase();
-        const recordType = rawType === 'p5' ? 'p5' : 'kokurikuler';
-
-        const existing = cocurricularRows.find(
-          (c) => String(c.student_id) === studentId && (c.record_type || 'p5') === recordType
-        );
-
-        const rawPred = String(item.Predikat ?? item.predikat ?? 'SB')
-          .trim()
-          .toUpperCase();
-        const validPred = ['SB', 'BSH', 'B', 'MB'].includes(rawPred) ? rawPred : 'SB';
-
-        const rec = {
-          academic_year: period.academic_year,
-          semester: period.semester,
-          class_name: selectedClass,
-          student_id: studentId,
-          record_type: recordType,
-          project_theme:
-            String(item.Tema ?? item.tema ?? item.Dimensi ?? '').trim() || null,
-          project_title: title,
-          predicate_code: validPred,
-          process_note:
-            String(item.Catatan ?? item.catatan ?? item.Catatan_Proses ?? '').trim() || null,
-        };
-        if (existing?.id) rec.id = existing.id;
-        recordsToUpsert.push(rec);
-      });
-
-      if (recordsToUpsert.length === 0) {
-        notify(
-          'Tidak ada baris valid untuk diimpor (pastikan Nama_Siswa/NIS_NISN dan Judul_Projek terisi).',
-          'error'
-        );
-        return;
-      }
-
-      const { error } = await supabase
-        .from('report_p5_records')
-        .upsert(recordsToUpsert, { onConflict: 'id' });
-      if (error) throw error;
-
-      await loadClassHomeroomData();
-      notify(`Berhasil mengimpor ${recordsToUpsert.length} catatan Kokurikuler / P5.`);
-    } catch (err) {
-      notify(`Gagal mengimpor Excel Kokurikuler / P5: ${err.message}`, 'error');
-    } finally {
-      setSaving(false);
+    if (!period.allow_homeroom_input) {
+      notify('Input wali kelas saat ini dikunci oleh Admin.', 'error');
+      e.target.value = '';
+      return;
     }
+
+    const reader = new FileReader();
+    reader.onload = async (evt) => {
+      setSaving(true);
+      try {
+        const wb = XLSX.read(evt.target.result, { type: 'binary' });
+        const ws = wb.Sheets[wb.SheetNames[0]];
+        const rows = XLSX.utils.sheet_to_json(ws, { defval: '' });
+
+        const stuByNis = new Map();
+        const stuByName = new Map();
+        studentsInClass.forEach((s) => {
+          if (s.username) stuByNis.set(String(s.username).trim().toLowerCase(), s);
+          if (s.name) stuByName.set(String(s.name).trim().toLowerCase(), s);
+        });
+
+        const payload = [];
+        rows.forEach((row) => {
+          const nis = String(row.NIS_NISN ?? row.NIS ?? '').trim().toLowerCase();
+          const name = String(row.Nama_Siswa ?? row.Nama ?? '').trim().toLowerCase();
+          const stu = stuByNis.get(nis) || stuByName.get(name);
+          const title = String(row.Judul_Kegiatan ?? row.Judul ?? '').trim();
+          const note = String(row.Catatan_Proses ?? row.Catatan ?? '').trim();
+          if (!stu || !title || !note) return;
+
+          const rawType = String(row.Jenis ?? '').trim().toLowerCase();
+          const recordType =
+            rawType === 'p5'
+              ? 'p5'
+              : period.cocurricular_mode === 'p5'
+              ? 'p5'
+              : 'kokurikuler';
+
+          const rawPred = String(row.Predikat ?? 'SB').trim().toUpperCase();
+          const validPred = ['SB', 'BSH', 'B', 'MB'].includes(rawPred) ? rawPred : 'SB';
+
+          payload.push({
+            academic_year: period.academic_year,
+            semester: period.semester,
+            class_name: selectedClass,
+            student_id: String(stu.id),
+            record_type: recordType,
+            project_theme: String(row.Tema_Dimensi ?? row.Tema ?? '').trim() || null,
+            project_title: title,
+            predicate_code: validPred,
+            process_note: note,
+            updated_at: new Date().toISOString(),
+          });
+        });
+
+        if (payload.length === 0) {
+          notify(
+            'Tidak ada baris valid yang terbaca (pastikan NIS/Nama, Judul_Kegiatan, dan Catatan_Proses terisi).',
+            'error'
+          );
+          return;
+        }
+
+        const { error } = await supabase.from('report_p5_records').insert(payload);
+        if (error) throw error;
+
+        notify(`Berhasil mengimpor ${payload.length} catatan kokurikuler/P5.`);
+        await loadClassHomeroomData();
+      } catch (err) {
+        notify(`Gagal mengimpor kokurikuler: ${err.message}`, 'error');
+      } finally {
+        setSaving(false);
+        e.target.value = '';
+      }
+    };
+    reader.readAsBinaryString(file);
   };
 
-  const handleSaveCocurricular = async (e) => {
+  const handleAddCocurricular = async (e) => {
     e.preventDefault();
-    if (!selectedClass || !cucoForm.studentId) {
-      notify('Pilih siswa terlebih dahulu.', 'error');
+    if (!period.allow_homeroom_input) {
+      notify('Input wali kelas saat ini dikunci oleh Admin.', 'error');
       return;
     }
-    if (!cucoForm.projectTitle.trim()) {
-      notify('Judul kegiatan / projek wajib diisi.', 'error');
+    if (
+      !cucoForm.studentId ||
+      !cucoForm.projectTitle.trim() ||
+      !cucoForm.processNote.trim()
+    ) {
+      notify('Pilih siswa, isi judul kegiatan, dan catatan proses capaian.', 'error');
       return;
     }
 
     setSaving(true);
     try {
-      const existing = cocurricularRows.find(
-        (c) =>
-          String(c.student_id) === String(cucoForm.studentId) &&
-          (c.record_type || 'p5') === cucoForm.recordType
-      );
-
-      const payload = {
+      const { error } = await supabase.from('report_p5_records').insert({
         academic_year: period.academic_year,
         semester: period.semester,
         class_name: selectedClass,
-        student_id: String(cucoForm.studentId),
+        student_id: cucoForm.studentId,
         record_type: cucoForm.recordType,
         project_theme: cucoForm.projectTheme.trim() || null,
         project_title: cucoForm.projectTitle.trim(),
-        predicate_code: cucoForm.predicateCode || 'SB',
-        process_note: cucoForm.processNote.trim() || null,
-      };
-      if (existing?.id) payload.id = existing.id;
-
-      const { error } = await supabase
-        .from('report_p5_records')
-        .upsert(payload, { onConflict: 'id' });
+        predicate_code: cucoForm.predicateCode,
+        process_note: cucoForm.processNote.trim(),
+      });
       if (error) throw error;
-
+      notify('Catatan kokurikuler / P5 berhasil ditambahkan.');
       setCucoForm((prev) => ({
         ...prev,
         projectTitle: '',
         processNote: '',
       }));
       await loadClassHomeroomData();
-      notify('Catatan kokurikuler / P5 berhasil disimpan.');
     } catch (err) {
-      notify(`Gagal menyimpan kokurikuler / P5: ${err.message}`, 'error');
+      notify(`Gagal menyimpan catatan kokurikuler: ${err.message}`, 'error');
     } finally {
       setSaving(false);
     }
   };
 
   const handleDeleteCocurricular = async (id) => {
-    if (!window.confirm('Hapus catatan kokurikuler / P5 ini?')) return;
+    if (!id) return;
     setSaving(true);
     try {
       const { error } = await supabase.from('report_p5_records').delete().eq('id', id);
       if (error) throw error;
+      notify('Catatan kokurikuler berhasil dihapus.');
       await loadClassHomeroomData();
-      notify('Catatan berhasil dihapus.');
     } catch (err) {
       notify(`Gagal menghapus catatan: ${err.message}`, 'error');
     } finally {
@@ -745,342 +799,308 @@ export default function ReportHomeroomModule({
     }
   };
 
-  const studentNameMap = useMemo(() => {
+  const studentNameById = useMemo(() => {
     const map = new Map();
     studentsInClass.forEach((s) => map.set(String(s.id), s.name));
     return map;
   }, [studentsInClass]);
 
-  if (classOptions.length === 0) {
-    return (
-      <div className="p-6">
-        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-center space-y-2">
-          <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center mx-auto">
-            <Lock className="w-5 h-5" />
-          </div>
-          <h3 className="text-sm font-bold text-amber-950">
-            Akun Belum Terdaftar Sebagai Wali Kelas
-          </h3>
-          <p className="text-xs text-amber-800 max-w-md mx-auto">
-            Hubungi Admin untuk menetapkan rombel perwalian Anda pada periode aktif (<b>{period.academic_year} • {period.semester}</b>).
-          </p>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="space-y-4 p-4">
+    <div className="space-y-4">
       <input
         ref={homeroomFileInputRef}
         type="file"
         accept=".xlsx,.xls,.csv"
-        className="hidden"
         onChange={handleImportHomeroomExcel}
+        className="hidden"
       />
       <input
         ref={cocoFileInputRef}
         type="file"
         accept=".xlsx,.xls,.csv"
+        onChange={handleImportCocurricularExcel}
         className="hidden"
-        onChange={handleImportCocoExcel}
       />
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="text-base font-bold text-slate-800">
-            e-Rapor Wali Kelas, Ekskul &amp; Kokurikuler / P5
-          </h2>
-          <p className="text-xs text-slate-500">
-            Periode aktif: <b>{period.academic_year}</b> ({period.semester}) • Mode:{' '}
-            <b>
-              {period.cocurricular_mode === 'p5'
-                ? 'Projek P5'
-                : 'Kokurikuler (TA 2025/2026+)'}
-            </b>
-          </p>
+      {/* Header & Selector Kelas Binaan */}
+      <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-extrabold text-slate-800 text-base">
+              Modul Wali Kelas — Absensi, Ekskul, Catatan & Kokurikuler
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Periode aktif: <strong>{period.academic_year}</strong> ({period.semester})
+            </p>
+          </div>
+          {!period.allow_homeroom_input && (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold">
+              <Lock className="w-3.5 h-3.5" />
+              Input Wali Kelas Dikunci Admin
+            </span>
+          )}
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div>
+            <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
+              Kelas Binaan
+            </label>
+            <select
+              value={selectedClass}
+              onChange={(e) => setSelectedClass(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-800 bg-white focus:border-indigo-500 outline-none"
+            >
+              <option value="">-- Pilih Kelas --</option>
+              {classOptions.map((cls) => (
+                <option key={cls} value={cls}>
+                  Kelas {cls}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex items-end gap-2">
+            <button
+              type="button"
+              onClick={loadClassHomeroomData}
+              disabled={!selectedClass || loading}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              Muat Ulang Data
+            </button>
+          </div>
+        </div>
+
+        {/* Sub-Navigasi */}
+        <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
           <button
             type="button"
             onClick={() => setSubTab('homeroom')}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold ${
+            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition ${
               subTab === 'homeroom'
-                ? 'bg-indigo-600 text-white'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                ? 'bg-indigo-600 text-white shadow-xs'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
             }`}
           >
-            <ClipboardCheck className="h-3.5 w-3.5" />
-            Absensi, Ekskul &amp; Catatan
+            <ClipboardCheck className="w-3.5 h-3.5" />
+            Absensi, Ekskul & Catatan Wali
           </button>
           <button
             type="button"
             onClick={() => setSubTab('cocurricular')}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold ${
+            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition ${
               subTab === 'cocurricular'
-                ? 'bg-indigo-600 text-white'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                ? 'bg-indigo-600 text-white shadow-xs'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
             }`}
           >
-            <Award className="h-3.5 w-3.5" />
+            <Award className="w-3.5 h-3.5" />
             Kokurikuler / P5 ({cocurricularRows.length})
           </button>
           <button
             type="button"
             onClick={() => setSubTab('checklist')}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold ${
+            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition ${
               subTab === 'checklist'
-                ? 'bg-indigo-600 text-white'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                ? 'bg-indigo-600 text-white shadow-xs'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
             }`}
           >
-            <CheckCircle2 className="h-3.5 w-3.5" />
-            Cek Nilai Mapel ({incompleteSubjects.length} belum)
+            {incompleteSubjects.length === 0 ? (
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+            ) : (
+              <AlertCircle className="w-3.5 h-3.5 text-amber-500" />
+            )}
+            Kelengkapan Nilai ({gradeChecklist.length - incompleteSubjects.length}/
+            {gradeChecklist.length} Mapel)
           </button>
         </div>
       </div>
 
-      {/* Filter Kelas Binaan */}
-      <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5">
-        <div className="w-full sm:w-64">
-          <label className="block text-[11px] font-bold text-slate-600 mb-1">
-            Kelas Binaan Anda
-          </label>
-          <select
-            value={selectedClass}
-            onChange={(e) => setSelectedClass(e.target.value)}
-            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800"
-          >
-            {classOptions.length > 1 && <option value="">-- Pilih Kelas --</option>}
-            {classOptions.map((cls) => (
-              <option key={cls} value={cls}>
-                Kelas {cls}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <button
-          type="button"
-          onClick={loadClassHomeroomData}
-          disabled={loading || !selectedClass}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-          Muat Ulang
-        </button>
-      </div>
-
       {!selectedClass ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 p-8 text-center text-xs text-slate-500">
-          Pilih <b>Kelas Binaan</b> terlebih dahulu.
-        </div>
-      ) : subTab === 'checklist' ? (
-        <div className="space-y-3">
-          {incompleteSubjects.length > 0 ? (
-            <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-950">
-              <div className="font-extrabold mb-1">
-                Masih ada {incompleteSubjects.length} mata pelajaran yang nilainya belum lengkap di Kelas {selectedClass}:
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {incompleteSubjects.map((item) => (
-                  <span
-                    key={item.id}
-                    className="px-2.5 py-0.5 rounded-lg bg-white border border-amber-300 font-bold text-amber-900"
-                  >
-                    {item.name} ({item.filled}/{item.total})
-                  </span>
-                ))}
-              </div>
-            </div>
-          ) : (
-            <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-xs font-bold text-emerald-900">
-              Seluruh mata pelajaran di Kelas {selectedClass} sudah terisi lengkap untuk semua siswa.
-            </div>
-          )}
-
-          <div className="overflow-x-auto rounded-2xl border border-slate-200">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-600 uppercase">
-                <tr>
-                  <th className="p-3">Mata Pelajaran</th>
-                  <th className="p-3 text-center">Siswa Terisi</th>
-                  <th className="p-3 text-center">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {gradeChecklist.map((row) => (
-                  <tr key={row.id} className="hover:bg-slate-50/70">
-                    <td className="p-3 font-bold text-slate-800">{row.name}</td>
-                    <td className="p-3 text-center font-mono font-bold">
-                      {row.filled}/{row.total}
-                    </td>
-                    <td className="p-3 text-center">
-                      {row.complete ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
-                          <CheckCircle2 className="h-3 w-3" />
-                          Lengkap
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2.5 py-0.5 text-[11px] font-bold text-rose-700">
-                          <AlertCircle className="h-3 w-3" />
-                          Belum Lengkap
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+        <div className="bg-white p-10 rounded-2xl border border-dashed border-slate-200 text-center text-xs text-slate-500">
+          Pilih kelas binaan terlebih dahulu untuk mengelola data rapor wali kelas.
         </div>
       ) : subTab === 'homeroom' ? (
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-slate-50/60 p-3">
-            <div className="text-xs text-slate-600">
-              Siswa Kelas <b>{selectedClass}</b>: <b>{homeroomRows.length}</b>
+        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-bold text-slate-800 text-sm">
+                Rekap Ketidakhadiran, Ekstrakurikuler & Status Kenaikan — Kelas {selectedClass}
+              </h3>
+              <p className="text-xs text-slate-500">
+                Isi langsung di tabel atau gunakan Download Template & Import Excel untuk pengisian cepat.
+              </p>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={handleDownloadHomeroomTemplate}
-                disabled={homeroomRows.length === 0}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold"
               >
-                <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
-                Template Absensi
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                Download Template
               </button>
               <button
                 type="button"
                 onClick={() => homeroomFileInputRef.current?.click()}
-                disabled={homeroomRows.length === 0}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+                disabled={!period.allow_homeroom_input}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-700 text-xs font-bold disabled:opacity-50"
               >
-                <Upload className="h-3.5 w-3.5" />
-                Import Excel Absensi
+                <Upload className="w-3.5 h-3.5" />
+                Import Excel
               </button>
               <button
                 type="button"
                 onClick={generateHomeroomNotes}
-                disabled={homeroomRows.length === 0}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-amber-600 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold"
               >
-                <Sparkles className="h-3.5 w-3.5" />
-                Susun Catatan Otomatis
+                <Sparkles className="w-3.5 h-3.5" />
+                Generate Catatan Otomatis
               </button>
               <button
                 type="button"
                 onClick={handleSaveHomeroomBatch}
-                disabled={saving || homeroomRows.length === 0 || !period.allow_homeroom_input}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                disabled={saving || !period.allow_homeroom_input}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs disabled:opacity-50"
               >
-                <Save className="h-3.5 w-3.5" />
-                {saving ? 'Menyimpan...' : 'Simpan Data Wali Kelas'}
+                <Save className="w-3.5 h-3.5" />
+                {saving ? 'Menyimpan...' : 'Simpan Semua'}
               </button>
             </div>
           </div>
 
-          <div className="overflow-x-auto rounded-2xl border border-slate-200">
+          <div className="overflow-x-auto rounded-xl border border-slate-200">
             <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-600 uppercase">
+              <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
                 <tr>
-                  <th className="p-2.5 min-w-[150px]">Siswa</th>
-                  <th className="p-2 w-16 text-center">Sakit</th>
-                  <th className="p-2 w-16 text-center">Izin</th>
-                  <th className="p-2 w-16 text-center">Alpa</th>
-                  <th className="p-2.5 min-w-[230px]">Ekstrakurikuler</th>
-                  <th className="p-2.5 min-w-[220px]">Catatan Wali Kelas</th>
-                  <th className="p-2.5 min-w-[150px]">Kenaikan / Status</th>
+                  <th className="px-3 py-2.5 text-center w-10">No</th>
+                  <th className="px-3 py-2.5 min-w-[170px]">Nama Peserta Didik</th>
+                  <th className="px-2 py-2.5 text-center w-16">Sakit</th>
+                  <th className="px-2 py-2.5 text-center w-16">Izin</th>
+                  <th className="px-2 py-2.5 text-center w-16">Alpa</th>
+                  <th className="px-3 py-2.5 min-w-[240px]">Ekstrakurikuler & Predikat</th>
+                  <th className="px-3 py-2.5 min-w-[230px]">Catatan Wali Kelas</th>
+                  <th className="px-3 py-2.5 min-w-[160px]">Status Kenaikan</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {homeroomRows.map((row) => (
-                  <tr key={row.studentId} className="align-top hover:bg-slate-50/60">
-                    <td className="p-2.5 font-bold text-slate-800">
-                      <div>{row.studentName}</div>
-                      <div className="text-[10px] font-mono text-slate-400">{row.username}</div>
+                {homeroomRows.map((row, idx) => (
+                  <tr key={row.studentId} className="align-top hover:bg-slate-50/70">
+                    <td className="px-3 py-2.5 text-center text-slate-500">{idx + 1}</td>
+                    <td className="px-3 py-2.5">
+                      <div className="font-bold text-slate-800">{row.studentName}</div>
+                      <div className="text-[11px] text-slate-400">{row.username}</div>
                     </td>
-                    <td className="p-1.5 text-center">
+                    <td className="px-2 py-2 text-center">
                       <input
                         type="number"
                         min="0"
-                        className="w-12 rounded border border-slate-300 px-1 py-1 text-center text-xs"
                         value={row.sickDays}
-                        onChange={(e) => updateRowField(row.studentId, 'sickDays', e.target.value)}
+                        onChange={(e) =>
+                          updateRowField(row.studentId, 'sickDays', e.target.value)
+                        }
+                        className="w-14 px-2 py-1 text-center rounded-lg border border-slate-300 font-semibold"
                       />
                     </td>
-                    <td className="p-1.5 text-center">
+                    <td className="px-2 py-2 text-center">
                       <input
                         type="number"
                         min="0"
-                        className="w-12 rounded border border-slate-300 px-1 py-1 text-center text-xs"
                         value={row.permitDays}
-                        onChange={(e) => updateRowField(row.studentId, 'permitDays', e.target.value)}
+                        onChange={(e) =>
+                          updateRowField(row.studentId, 'permitDays', e.target.value)
+                        }
+                        className="w-14 px-2 py-1 text-center rounded-lg border border-slate-300 font-semibold"
                       />
                     </td>
-                    <td className="p-1.5 text-center">
+                    <td className="px-2 py-2 text-center">
                       <input
                         type="number"
                         min="0"
-                        className="w-12 rounded border border-slate-300 px-1 py-1 text-center text-xs"
                         value={row.alphaDays}
-                        onChange={(e) => updateRowField(row.studentId, 'alphaDays', e.target.value)}
+                        onChange={(e) =>
+                          updateRowField(row.studentId, 'alphaDays', e.target.value)
+                        }
+                        className="w-14 px-2 py-1 text-center rounded-lg border border-slate-300 font-semibold"
                       />
                     </td>
-                    <td className="p-2 space-y-1.5">
-                      {(row.extracurriculars || []).map((ex, idx) => (
-                        <div key={idx} className="flex items-center gap-1">
+                    <td className="px-3 py-2 space-y-1.5">
+                      {(row.extracurriculars || []).map((ex, eIdx) => (
+                        <div key={eIdx} className="flex items-center gap-1.5">
                           <input
-                            className="w-28 rounded border border-slate-300 px-1.5 py-1 text-[11px]"
-                            placeholder="Nama ekskul"
-                            value={ex.name || ''}
+                            type="text"
+                            value={ex.name}
                             onChange={(e) =>
-                              updateExtracurricular(row.studentId, idx, 'name', e.target.value)
+                              updateExtracurricular(
+                                row.studentId,
+                                eIdx,
+                                'name',
+                                e.target.value
+                              )
                             }
+                            placeholder="Nama ekskul (mis. Pramuka)"
+                            className="flex-1 px-2 py-1 rounded-lg border border-slate-300 text-xs"
                           />
-                          <input
-                            className="w-20 rounded border border-slate-300 px-1.5 py-1 text-[11px]"
-                            placeholder="Predikat"
-                            value={ex.predicate || ''}
+                          <select
+                            value={ex.predicate || 'Baik'}
                             onChange={(e) =>
-                              updateExtracurricular(row.studentId, idx, 'predicate', e.target.value)
+                              updateExtracurricular(
+                                row.studentId,
+                                eIdx,
+                                'predicate',
+                                e.target.value
+                              )
                             }
-                          />
+                            className="px-2 py-1 rounded-lg border border-slate-300 text-xs font-semibold bg-white"
+                          >
+                            <option value="Sangat Baik">Sangat Baik</option>
+                            <option value="Baik">Baik</option>
+                            <option value="Cukup">Cukup</option>
+                          </select>
                           <button
                             type="button"
-                            onClick={() => removeExtracurricular(row.studentId, idx)}
-                            className="text-rose-600 hover:underline text-[11px]"
+                            onClick={() => removeExtracurricular(row.studentId, eIdx)}
+                            className="p-1 text-rose-500 hover:bg-rose-50 rounded-md"
+                            title="Hapus ekskul"
                           >
-                            ×
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       ))}
                       <button
                         type="button"
                         onClick={() => addExtracurricular(row.studentId)}
-                        className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600 hover:underline"
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600 hover:text-indigo-700"
                       >
-                        <Plus className="h-3 w-3" />
+                        <Plus className="w-3 h-3" />
                         Tambah Ekskul
                       </button>
                     </td>
-                    <td className="p-1.5">
+                    <td className="px-3 py-2">
                       <textarea
                         rows={2}
-                        className="w-full rounded border border-slate-300 px-2 py-1 text-[11px]"
-                        placeholder="Catatan wali kelas..."
                         value={row.homeroomNote}
-                        onChange={(e) => updateRowField(row.studentId, 'homeroomNote', e.target.value)}
+                        onChange={(e) =>
+                          updateRowField(row.studentId, 'homeroomNote', e.target.value)
+                        }
+                        placeholder="Catatan perkembangan siswa..."
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
                       />
                     </td>
-                    <td className="p-1.5">
+                    <td className="px-3 py-2">
                       <select
-                        className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold"
                         value={row.promotionStatus}
                         onChange={(e) =>
-                          updateRowField(row.studentId, 'promotionStatus', e.target.value)
+                          updateRowField(
+                            row.studentId,
+                            'promotionStatus',
+                            e.target.value
+                          )
                         }
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold bg-white"
                       >
                         {PROMOTION_OPTIONS.map((opt) => (
                           <option key={opt} value={opt}>
@@ -1095,148 +1115,257 @@ export default function ReportHomeroomModule({
             </table>
           </div>
         </div>
-      ) : (
+      ) : subTab === 'cocurricular' ? (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-slate-50/60 px-4 py-2.5">
-            <span className="text-xs text-slate-600">
-              Input catatan Kokurikuler / P5 satu per satu atau impor massal lewat Excel.
-            </span>
-            <div className="flex flex-wrap gap-2">
+          <form
+            onSubmit={handleAddCocurricular}
+            className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-bold text-slate-800 text-sm">
+                Tambah Catatan Kokurikuler / Projek Penguatan Profil (P5)
+              </h3>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleDownloadCocurricularTemplate}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  Template Excel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => cocoFileInputRef.current?.click()}
+                  disabled={!period.allow_homeroom_input}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-700 text-xs font-bold disabled:opacity-50"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  Import Excel
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
+                  Peserta Didik
+                </label>
+                <select
+                  value={cucoForm.studentId}
+                  onChange={(e) =>
+                    setCucoForm((prev) => ({ ...prev, studentId: e.target.value }))
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white"
+                >
+                  {studentsInClass.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
+                  Jenis Pelaporan
+                </label>
+                <select
+                  value={cucoForm.recordType}
+                  onChange={(e) =>
+                    setCucoForm((prev) => ({ ...prev, recordType: e.target.value }))
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white"
+                >
+                  <option value="kokurikuler">Kokurikuler (Permendikdasmen 2025)</option>
+                  <option value="p5">Projek P5</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
+                  Tema / Dimensi
+                </label>
+                <input
+                  type="text"
+                  value={cucoForm.projectTheme}
+                  onChange={(e) =>
+                    setCucoForm((prev) => ({ ...prev, projectTheme: e.target.value }))
+                  }
+                  placeholder="Mis. Gaya Hidup Berkelanjutan"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
+                  Predikat Capaian
+                </label>
+                <select
+                  value={cucoForm.predicateCode}
+                  onChange={(e) =>
+                    setCucoForm((prev) => ({ ...prev, predicateCode: e.target.value }))
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white"
+                >
+                  {PREDICATE_OPTIONS.map((p) => (
+                    <option key={p.code} value={p.code}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
+                  Judul Kegiatan / Projek
+                </label>
+                <input
+                  type="text"
+                  value={cucoForm.projectTitle}
+                  onChange={(e) =>
+                    setCucoForm((prev) => ({ ...prev, projectTitle: e.target.value }))
+                  }
+                  placeholder="Mis. Pengolahan Sampah Organik Sekolah"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
+                />
+              </div>
+
+              <div className="md:col-span-2">
+                <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
+                  Deskripsi Proses & Capaian Karakter
+                </label>
+                <textarea
+                  rows={2}
+                  value={cucoForm.processNote}
+                  onChange={(e) =>
+                    setCucoForm((prev) => ({ ...prev, processNote: e.target.value }))
+                  }
+                  placeholder="Tuliskan deskripsi capaian peserta didik dalam kegiatan kokurikuler..."
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end">
               <button
-                type="button"
-                onClick={handleDownloadCocoTemplate}
-                disabled={studentsInClass.length === 0}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                type="submit"
+                disabled={saving || !period.allow_homeroom_input}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold disabled:opacity-50"
               >
-                <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
-                Template Kokurikuler / P5
-              </button>
-              <button
-                type="button"
-                onClick={() => cocoFileInputRef.current?.click()}
-                disabled={saving || studentsInClass.length === 0}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
-              >
-                <Upload className="h-3.5 w-3.5" />
-                Import Excel Kokurikuler / P5
+                <Plus className="w-3.5 h-3.5" />
+                Simpan Catatan Kokurikuler
               </button>
             </div>
-          </div>
-
-          <form
-            onSubmit={handleSaveCocurricular}
-            className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 p-4 md:grid-cols-6"
-          >
-            <select
-              className="rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-bold"
-              value={cucoForm.studentId}
-              onChange={(e) => setCucoForm({ ...cucoForm, studentId: e.target.value })}
-            >
-              {studentsInClass.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-
-            <select
-              className="rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-bold"
-              value={cucoForm.recordType}
-              onChange={(e) => setCucoForm({ ...cucoForm, recordType: e.target.value })}
-            >
-              <option value="kokurikuler">Kokurikuler (TA 2025/2026+)</option>
-              <option value="p5">Projek P5</option>
-            </select>
-
-            <input
-              className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs"
-              placeholder="Tema / Dimensi"
-              value={cucoForm.projectTheme}
-              onChange={(e) => setCucoForm({ ...cucoForm, projectTheme: e.target.value })}
-            />
-
-            <input
-              className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs"
-              placeholder="Judul Kegiatan / Projek *"
-              value={cucoForm.projectTitle}
-              onChange={(e) => setCucoForm({ ...cucoForm, projectTitle: e.target.value })}
-            />
-
-            <select
-              className="rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-bold"
-              value={cucoForm.predicateCode}
-              onChange={(e) => setCucoForm({ ...cucoForm, predicateCode: e.target.value })}
-            >
-              {PREDICATE_OPTIONS.map((p) => (
-                <option key={p.code} value={p.code}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
-
-            <button
-              type="submit"
-              disabled={saving}
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
-            >
-              <Save className="h-3.5 w-3.5" />
-              Simpan
-            </button>
-
-            <input
-              className="md:col-span-6 rounded-xl border border-slate-300 px-3 py-2 text-xs"
-              placeholder="Catatan capaian / proses kegiatan siswa..."
-              value={cucoForm.processNote}
-              onChange={(e) => setCucoForm({ ...cucoForm, processNote: e.target.value })}
-            />
           </form>
 
-          <div className="overflow-x-auto rounded-2xl border border-slate-200">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-600 uppercase">
-                <tr>
-                  <th className="p-2.5">Siswa</th>
-                  <th className="p-2.5">Jenis</th>
-                  <th className="p-2.5">Tema &amp; Judul Kegiatan</th>
-                  <th className="p-2.5">Predikat</th>
-                  <th className="p-2.5">Catatan</th>
-                  <th className="p-2.5 text-right">Aksi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {cocurricularRows.map((c) => (
-                  <tr key={c.id}>
-                    <td className="p-2.5 font-bold">
-                      {studentNameMap.get(String(c.student_id)) || c.student_id}
-                    </td>
-                    <td className="p-2.5 uppercase font-semibold">{c.record_type || 'p5'}</td>
-                    <td className="p-2.5">
-                      <div className="font-bold text-slate-800">{c.project_title}</div>
-                      <div className="text-[11px] text-slate-500">{c.project_theme || '-'}</div>
-                    </td>
-                    <td className="p-2.5 font-bold text-indigo-700">{c.predicate_code || '-'}</td>
-                    <td className="p-2.5 text-slate-600">{c.process_note || '-'}</td>
-                    <td className="p-2.5 text-right">
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteCocurricular(c.id)}
-                        className="text-rose-600 font-bold hover:underline inline-flex items-center gap-0.5"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                        Hapus
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-                {cocurricularRows.length === 0 && (
-                  <tr>
-                    <td colSpan={6} className="p-6 text-center text-slate-400">
-                      Belum ada catatan kokurikuler / P5 untuk kelas {selectedClass}.
-                    </td>
-                  </tr>
+          <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
+            <h4 className="font-bold text-slate-800 text-sm mb-3">
+              Daftar Catatan Kokurikuler Tersimpan ({cocurricularRows.length})
+            </h4>
+            {cocurricularRows.length === 0 ? (
+              <p className="text-xs text-slate-400">
+                Belum ada catatan kokurikuler untuk kelas {selectedClass}.
+              </p>
+            ) : (
+              <div className="overflow-x-auto rounded-xl border border-slate-200">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
+                    <tr>
+                      <th className="px-3 py-2.5">Siswa</th>
+                      <th className="px-3 py-2.5">Jenis</th>
+                      <th className="px-3 py-2.5">Judul & Tema</th>
+                      <th className="px-3 py-2.5 text-center">Predikat</th>
+                      <th className="px-3 py-2.5">Catatan Proses</th>
+                      <th className="px-3 py-2.5 text-center w-16">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {cocurricularRows.map((item) => (
+                      <tr key={item.id}>
+                        <td className="px-3 py-2.5 font-bold text-slate-800">
+                          {studentNameById.get(String(item.student_id)) || '-'}
+                        </td>
+                        <td className="px-3 py-2.5 uppercase font-semibold text-indigo-700">
+                          {item.record_type}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <div className="font-bold text-slate-800">
+                            {item.project_title}
+                          </div>
+                          {item.project_theme && (
+                            <div className="text-[11px] text-slate-500">
+                              {item.project_theme}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-3 py-2.5 text-center font-bold">
+                          {item.predicate_code}
+                        </td>
+                        <td className="px-3 py-2.5 text-slate-600">
+                          {item.process_note}
+                        </td>
+                        <td className="px-3 py-2.5 text-center">
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteCocurricular(item.id)}
+                            className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg"
+                            title="Hapus"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-3">
+          <div>
+            <h3 className="font-bold text-slate-800 text-sm">
+              Checklist Kelengkapan Nilai Mata Pelajaran — Kelas {selectedClass}
+            </h3>
+            <p className="text-xs text-slate-500">
+              Menampilkan mata pelajaran aktif untuk kelas {selectedClass} beserta jumlah siswa yang sudah dinilai guru mapel.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {gradeChecklist.map((item) => (
+              <div
+                key={item.id}
+                className={`p-3.5 rounded-xl border flex items-center justify-between ${
+                  item.complete
+                    ? 'bg-emerald-50/60 border-emerald-200'
+                    : 'bg-amber-50/60 border-amber-200'
+                }`}
+              >
+                <div>
+                  <div className="font-bold text-xs text-slate-800">{item.name}</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Terisi: <strong>{item.filled}</strong> / {item.total} siswa
+                    {item.avgScore !== '-' ? ` • Rata-rata: ${item.avgScore}` : ''}
+                  </div>
+                </div>
+                {item.complete ? (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    Lengkap
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 text-[11px] font-bold">
+                    <AlertCircle className="w-3.5 h-3.5" />
+                    Belum Lengkap
+                  </span>
                 )}
-              </tbody>
-            </table>
+              </div>
+            ))}
           </div>
         </div>
       )}

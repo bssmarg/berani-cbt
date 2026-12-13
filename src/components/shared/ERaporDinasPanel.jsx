@@ -410,9 +410,6 @@ export default function ERaporDinasPanel({
   const [gradeAdjustmentsMap, setGradeAdjustmentsMap] = useState({});
   const [activeEditorStudentId, setActiveEditorStudentId] = useState('');
 
-  // Sumber kebenaran rapor:
-  // reportSubjectsById -> lookup akurat berdasarkan primary key subject_id
-  // reportSubjectsAliasMap -> lookup sekunder berdasarkan code/name/report_label
   const [reportSubjectsById, setReportSubjectsById] = useState(new Map());
   const [reportSubjectsAliasMap, setReportSubjectsAliasMap] = useState(new Map());
   const [reportGradesList, setReportGradesList] = useState([]);
@@ -444,11 +441,13 @@ export default function ERaporDinasPanel({
   const [kokurikulerNotesMap, setKokurikulerNotesMap] = useState({});
 
   const students = useMemo(
-    () => (Array.isArray(users) ? users.filter((u) => u.role === 'siswa') : []),
+    () =>
+      Array.isArray(users)
+        ? users.filter((u) => String(u?.role || '').trim().toLowerCase() === 'siswa')
+        : [],
     [users]
   );
 
-  // Indeks identitas siswa -> canonical student.id agar pencocokan lintas tabel konsisten
   const studentCanonicalIdLookup = useMemo(() => {
     const map = new Map();
     students.forEach((stu) => {
@@ -494,7 +493,7 @@ export default function ERaporDinasPanel({
         : students.filter(
             (s) =>
               String(s.class_name || '').trim().toUpperCase() ===
-              selectedClass.toUpperCase()
+              String(selectedClass).trim().toUpperCase()
           );
     return [...list].sort((a, b) =>
       String(a.name || '').localeCompare(String(b.name || ''))
@@ -503,7 +502,7 @@ export default function ERaporDinasPanel({
 
   const targetStudents = useMemo(() => {
     if (!selectedStudentId || selectedStudentId === 'ALL') return classStudents;
-    return classStudents.filter((s) => String(s.id) === String(selectedStudentId));
+    return classStudents.filter((s) => String(s.id).trim() === String(selectedStudentId).trim());
   }, [classStudents, selectedStudentId]);
 
   useEffect(() => {
@@ -557,10 +556,12 @@ export default function ERaporDinasPanel({
             .maybeSingle(),
           supabase
             .from('report_subjects')
-            .select('*'),
+            .select('*')
+            .range(0, 1999),
           supabase
             .from('report_grades')
-            .select('*'),
+            .select('*')
+            .range(0, 9999),
         ]);
 
       if (sErr) throw sErr;
@@ -715,7 +716,6 @@ export default function ERaporDinasPanel({
     loadTeacherReportData();
   }, [loadTeacherReportData]);
 
-  // Data ujian hanya dipakai sebagai referensi pembanding, BUKAN nilai rapor otomatis
   const relevantSubmissions = useMemo(
     () =>
       (Array.isArray(submissions) ? submissions : []).filter((sub) => {
@@ -726,7 +726,6 @@ export default function ERaporDinasPanel({
     [submissions, targetStudentIdSet, resolveCanonicalStudentId]
   );
 
-  // Katalog resmi mata pelajaran e-Rapor (bersumber eksklusif dari report_subjects aktif)
   const officialSubjectsByCanonicalKey = useMemo(() => {
     const map = new Map();
     const uniqueSubjects = new Map();
@@ -758,7 +757,6 @@ export default function ERaporDinasPanel({
     return map;
   }, [reportSubjectsById]);
 
-  // Daftar mapel untuk Leger, Pengelompokan, dan Struktur Rapor hanya dari mapping resmi rapor
   const availableSubjects = useMemo(() => {
     const byCanonical = new Map();
     const activeClassUpper = String(selectedClass || '').trim().toUpperCase();
@@ -806,7 +804,6 @@ export default function ERaporDinasPanel({
       registerOfficialSubject(subj);
     });
 
-    // Pastikan mapel yang sudah punya nilai akhir dari guru tetap tampil
     (Array.isArray(reportGradesList) ? reportGradesList : []).forEach((gr) => {
       const rawStuId = String(gr.student_id || '').trim();
       const canonStuId = resolveCanonicalStudentId(rawStuId);
@@ -886,12 +883,6 @@ export default function ERaporDinasPanel({
     });
   };
 
-  /**
-   * Menghitung nilai rapor efektif:
-   * - Hanya bersumber dari nilai akhir input guru (`teacherFinalScore` dari `report_grades`)
-   *   atau input manual/penyesuaian di panel Penyesuaian Nilai.
-   * - Nilai mentah ujian (`examScore` dari `submissions`) TIDAK PERNAH otomatis menjadi nilai rapor.
-   */
   const computeEffectiveSubjectScore = (studentId, subjName, baseExamScore, teacherFinalScore) => {
     const entry = getAdjustmentEntry(studentId, subjName);
     const teacherNum = parseScoreNumber(teacherFinalScore);
@@ -987,7 +978,6 @@ export default function ERaporDinasPanel({
       const stuPrimaryId = String(stu.id ?? '').trim();
       const stuIdCandidates = new Set([stuPrimaryId, ...getStudentIdentityKeys(stu)]);
 
-      // 1. Kumpulkan skor ujian hanya sebagai referensi pembanding di editor penyesuaian
       const stuSubs = relevantSubmissions.filter((s) => {
         const rawSubStu = String(s.student_id || '').trim();
         return (
@@ -1015,7 +1005,6 @@ export default function ERaporDinasPanel({
         }
       });
 
-      // 2. Kumpulkan nilai akhir dari guru (report_grades) yang dipetakan ke master report_subjects
       const gradeRecByCanonical = new Map();
       (Array.isArray(reportGradesList) ? reportGradesList : []).forEach((gr) => {
         const rawGrStu = String(gr.student_id || '').trim();
@@ -1075,7 +1064,6 @@ export default function ERaporDinasPanel({
         }
       });
 
-      // 3. Susun daftar mapel rapor HANYA dari mapping resmi report_subjects (tidak menambah mapel liar dari paket soal ujian)
       const stuClassUpper = String(stu.class_name || '').trim().toUpperCase();
       const mergedSubjectByCanonical = new Map();
 
@@ -1129,17 +1117,8 @@ export default function ERaporDinasPanel({
           const displayScore = calc.finalScore !== null ? calc.finalScore : '-';
           const effectiveKktp = matchedGradeRec?.kktp ?? kktpNum;
 
-          const scoreOrigin = calc.hasOverride
-            ? 'Manual'
-            : calc.hasNonFinal || calc.hasAdj
-            ? 'Penyesuaian'
-            : isValidNumber(matchedGradeRec?.final_score)
-            ? 'Guru (report_grades)'
-            : 'Kosong';
-
           return {
             canonKey,
-            scoreOrigin,
             subject: displayLabel,
             groupId,
             groupLabel: groupMeta.label,
@@ -1225,7 +1204,6 @@ export default function ERaporDinasPanel({
     resolveSubjectMeta,
   ]);
 
-  // Capaian kokurikuler mengikuti nilai rapor akhir guru (bukan skor mentah ujian)
   const kokurikulerRows = useMemo(() => {
     return nilaiRaporStudentBlocks.map((blk) => {
       const stu = blk.student;
@@ -1353,7 +1331,6 @@ export default function ERaporDinasPanel({
       margin-top: 24px;
     }
 
-    /* Gaya KETERANGAN TENTANG DIRI PESERTA DIDIK (e-Rapor Dinas) */
     .dinas-bio-sheet {
       padding: 4px 2px;
       color: #0f172a;

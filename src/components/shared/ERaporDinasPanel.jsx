@@ -62,7 +62,15 @@ const SUBJECT_ALIAS_GROUPS = [
   ['bind', 'b. indo', 'b indo', 'bahasa indonesia'],
   ['bing', 'b. inggris', 'b inggris', 'bahasa inggris', 'bahasa inggrs'],
   ['mtk', 'matematika'],
-  ['penjas', 'pjok', 'pendidikan jasmani', 'olahraga'],
+  [
+    'penjas',
+    'pjok',
+    'pendidikan jasmani',
+    'pendidikan jasmani dan olahraga',
+    'pendidikan jasmani olahraga dan kesehatan',
+    'pendidikan jasmani dan kesehatan',
+    'olahraga',
+  ],
   ['sbk', 'seni budaya', 'seni dan budaya'],
   ['tik', 'informatika', 'teknologi informasi dan komunikasi', 'tik informatika', 'informatika tik'],
 ];
@@ -118,6 +126,17 @@ function canonicalSubjectKey(name) {
       return `alias_${i}`;
     }
   }
+
+  if (
+    cleaned === 'pjok' ||
+    cleaned === 'penjas' ||
+    cleaned.startsWith('pendidikan jasmani') ||
+    cleaned.includes('jasmani olahraga') ||
+    cleaned.includes('jasmani dan kesehatan')
+  ) {
+    return 'alias_5';
+  }
+
   return cleaned;
 }
 
@@ -203,6 +222,7 @@ export default function ERaporDinasPanel({
   const [selectedClass, setSelectedClass] = useState('');
   const [selectedStudentId, setSelectedStudentId] = useState('ALL');
 
+  // Panel yang bisa disembunyikan (default tertutup agar ringkas)
   const [showAdvancedConfig, setShowAdvancedConfig] = useState(false);
   const [showSubjectGrouping, setShowSubjectGrouping] = useState(false);
   const [showGradeAdjustment, setShowGradeAdjustment] = useState(false);
@@ -585,11 +605,17 @@ export default function ERaporDinasPanel({
         const candidateHasDesc = Boolean(
           String(gr.competency_desc || gr.highest_desc || gr.lowest_desc || '').trim()
         );
+        const candidateIsFormal = !/^pjok$/i.test(label.trim()) && !/^penjas$/i.test(label.trim());
+        const existingIsFormal =
+          existing &&
+          !/^pjok$/i.test(String(existing.subjectLabel || '').trim()) &&
+          !/^penjas$/i.test(String(existing.subjectLabel || '').trim());
 
         if (
           !existing ||
           (!isValidNumber(existing.final_score) && candidateHasScore) ||
-          (candidateHasScore && candidateHasDesc)
+          (candidateHasScore && candidateHasDesc && !existingIsFormal) ||
+          (candidateHasScore && candidateIsFormal && !existingIsFormal)
         ) {
           gradeRecByCanonical.set(canonKey, {
             ...gr,
@@ -618,7 +644,18 @@ export default function ERaporDinasPanel({
         const metaSubj = reportSubjectsMap.get(String(rec.subject_id || '').trim()) || subjectsByCanonicalKey.get(key);
         const allowedByClass = !metaSubj || isSubjectAllowedForClass(metaSubj, stuClassUpper);
         if (rec.subjectLabel && (allowedByClass || isValidNumber(rec.final_score))) {
-          mergedSubjectByCanonical.set(key, rec.subjectLabel);
+          const currentLabel = mergedSubjectByCanonical.get(key);
+          const currentIsFormal =
+            currentLabel &&
+            !/^pjok$/i.test(String(currentLabel).trim()) &&
+            !/^penjas$/i.test(String(currentLabel).trim());
+          const recIsFormal =
+            !/^pjok$/i.test(String(rec.subjectLabel).trim()) &&
+            !/^penjas$/i.test(String(rec.subjectLabel).trim());
+
+          if (!currentLabel || (recIsFormal && !currentIsFormal)) {
+            mergedSubjectByCanonical.set(key, rec.subjectLabel);
+          }
         }
       });
 
@@ -731,7 +768,6 @@ export default function ERaporDinasPanel({
     gradeAdjustmentsMap,
     reportGradesList,
     reportSubjectsMap,
-    subjectsByCanonicalKey,
   ]);
 
   const kokurikulerRows = useMemo(() => {
@@ -819,6 +855,7 @@ export default function ERaporDinasPanel({
     .sheet-page:last-child {
       page-break-after: auto;
     }
+
     .cover-box {
       border: 1px solid #9ca3af;
       padding: 36px 24px;
@@ -865,6 +902,7 @@ export default function ERaporDinasPanel({
       padding-top: 12px;
       margin-top: 24px;
     }
+
     .modern-header-card {
       border-bottom: 1.5px solid #374151;
       padding-bottom: 6px;
@@ -880,6 +918,7 @@ export default function ERaporDinasPanel({
       padding: 1.5px 4px;
       vertical-align: top;
     }
+
     .section-banner {
       text-align: center;
       font-weight: 700;
@@ -891,6 +930,7 @@ export default function ERaporDinasPanel({
       border-bottom: 1px solid #9ca3af;
       text-transform: uppercase;
     }
+
     .grid-table {
       width: 100%;
       border-collapse: collapse;
@@ -919,6 +959,7 @@ export default function ERaporDinasPanel({
       font-weight: 700;
       color: #111827;
     }
+
     .sub-box-table {
       width: 100%;
       border-collapse: collapse;
@@ -944,6 +985,7 @@ export default function ERaporDinasPanel({
     }
     .two-col-left { width: 34%; }
     .two-col-right { width: 66%; }
+
     .ttd-table {
       width: 100%;
       border-collapse: collapse;
@@ -966,6 +1008,7 @@ export default function ERaporDinasPanel({
       text-align: center;
       color: #111827;
     }
+
     .projek-intro {
       font-size: 8.2pt;
       margin-bottom: 8px;
@@ -978,6 +1021,7 @@ export default function ERaporDinasPanel({
       color: #111827;
       margin: 6px 0 4px 0;
     }
+
     @media print {
       body { padding: 0; }
       .cover-box { min-height: 255mm; }

@@ -73,6 +73,7 @@ const SUBJECT_ALIAS_GROUPS = [
   ],
   ['sbk', 'seni budaya', 'seni dan budaya'],
   ['tik', 'informatika', 'teknologi informasi dan komunikasi', 'tik informatika', 'informatika tik'],
+  ['bahasa sunda', 'b sunda', 'b. sunda', 'sunda', 'bahasa daerah'],
 ];
 
 function normalizeTargetClassesList(raw) {
@@ -115,6 +116,8 @@ function isSubjectAllowedForClass(subj, className) {
 function canonicalSubjectKey(name) {
   const cleaned = String(name || '')
     .toLowerCase()
+    .replace(/\((muatan lokal|mulok|wajib|pilihan|peminatan)\)/gi, ' ')
+    .replace(/\b(muatan lokal|mulok|wajib|pilihan|peminatan)\b/gi, ' ')
     .replace(/[^a-z0-9\s]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -138,6 +141,28 @@ function canonicalSubjectKey(name) {
   }
 
   return cleaned;
+}
+
+function isFormalSubjectLabel(label) {
+  const clean = String(label || '').trim();
+  if (!clean) return false;
+  return !/^(pjok|penjas|pkn|pai|bind|bing|mtk|sbk|tik)$/i.test(clean);
+}
+
+function choosePreferredSubjectLabel(existingLabel, candidateLabel, hasCandidateScore = false, hasExistingScore = false) {
+  if (!existingLabel) return candidateLabel;
+  if (!candidateLabel) return existingLabel;
+  if (hasCandidateScore && !hasExistingScore) return candidateLabel;
+  if (hasExistingScore && !hasCandidateScore) return existingLabel;
+
+  const existingFormal = isFormalSubjectLabel(existingLabel);
+  const candidateFormal = isFormalSubjectLabel(candidateLabel);
+  if (candidateFormal && !existingFormal) return candidateLabel;
+  if (existingFormal && !candidateFormal) return existingLabel;
+
+  // Utamakan label yang lebih deskriptif (misal "Bahasa Sunda (Muatan Lokal)") jika keduanya sama-sama punya/tidak punya nilai
+  if (candidateLabel.length > existingLabel.length) return candidateLabel;
+  return existingLabel;
 }
 
 function inferSubjectGroup(subjectName) {
@@ -361,8 +386,16 @@ export default function ERaporDinasPanel({
     [...reportSubjectsMap.values()].forEach((subj) => {
       const label = String(subj?.report_label || subj?.name || '').trim();
       const key = canonicalSubjectKey(label);
-      if (key && !map.has(key)) {
+      if (!key) return;
+      const existing = map.get(key);
+      if (!existing) {
         map.set(key, subj);
+      } else {
+        const existingLabel = String(existing?.report_label || existing?.name || '').trim();
+        const chosen = choosePreferredSubjectLabel(existingLabel, label);
+        if (chosen === label) {
+          map.set(key, subj);
+        }
       }
     });
     return map;
@@ -392,8 +425,23 @@ export default function ERaporDinasPanel({
         return;
       }
 
-      if (!byCanonical.has(key)) {
-        byCanonical.set(key, cleanLabel);
+      const prevEntry = byCanonical.get(key);
+      if (!prevEntry) {
+        byCanonical.set(key, {
+          label: cleanLabel,
+          hasScore: Boolean(options.hasScore),
+        });
+      } else {
+        const nextLabel = choosePreferredSubjectLabel(
+          prevEntry.label,
+          cleanLabel,
+          Boolean(options.hasScore),
+          prevEntry.hasScore
+        );
+        byCanonical.set(key, {
+          label: nextLabel,
+          hasScore: prevEntry.hasScore || Boolean(options.hasScore),
+        });
       }
     };
 
@@ -406,9 +454,11 @@ export default function ERaporDinasPanel({
       if (!classStudentIds.has(stuId)) return;
       const subj = reportSubjectsMap.get(String(gr.subject_id || '').trim());
       if (!subj) return;
+      const hasScore = isValidNumber(gr.final_score);
       registerSubject(subj?.report_label || subj?.name, {
         subjObj: subj,
-        bypassClassFilter: isValidNumber(gr.final_score),
+        bypassClassFilter: hasScore,
+        hasScore,
       });
     });
 
@@ -419,7 +469,7 @@ export default function ERaporDinasPanel({
         (e) => String(e.id) === String(sub.exam_id)
       );
       if (!ex?.subject) return;
-      registerSubject(ex.subject);
+      registerSubject(ex.subject, { hasScore: isValidNumber(sub.total_score) });
     });
 
     if (!activeClassUpper || activeClassUpper === 'ALL') {
@@ -428,7 +478,9 @@ export default function ERaporDinasPanel({
       });
     }
 
-    return [...byCanonical.values()].sort((a, b) => a.localeCompare(b, 'id'));
+    return [...byCanonical.values()]
+      .map((item) => item.label)
+      .sort((a, b) => a.localeCompare(b, 'id'));
   }, [
     exams,
     submissions,
@@ -602,21 +654,36 @@ export default function ERaporDinasPanel({
 
         const existing = gradeRecByCanonical.get(canonKey);
         const candidateHasScore = isValidNumber(gr.final_score);
+        const existingHasScore = existing ? isValidNumber(existing.final_score) : false;
         const candidateHasDesc = Boolean(
           String(gr.competency_desc || gr.highest_desc || gr.lowest_desc || '').trim()
         );
-        const candidateIsFormal = !/^pjok$/i.test(label.trim()) && !/^penjas$/i.test(label.trim());
-        const existingIsFormal =
-          existing &&
-          !/^pjok$/i.test(String(existing.subjectLabel || '').trim()) &&
-          !/^penjas$/i.test(String(existing.subjectLabel || '').trim());
+        const existingHasDesc = existing
+          ? Boolean(
+              String(existing.competency_desc || existing.highest_desc || existing.lowest_desc || '').trim()
+            )
+          : false;
 
-        if (
-          !existing ||
-          (!isValidNumber(existing.final_score) && candidateHasScore) ||
-          (candidateHasScore && candidateHasDesc && !existingIsFormal) ||
-          (candidateHasScore && candidateIsFormal && !existingIsFormal)
-        ) {
+        let shouldReplace = false;
+        if (!existing) {
+          shouldReplace = true;
+        } else if (candidateHasScore && !existingHasScore) {
+          shouldReplace = true;
+        } else if (candidateHasScore === existingHasScore) {
+          if (candidateHasDesc && !existingHasDesc) {
+            shouldReplace = true;
+          } else if (candidateHasDesc === existingHasDesc) {
+            const preferred = choosePreferredSubjectLabel(
+              existing.subjectLabel,
+              label,
+              candidateHasScore,
+              existingHasScore
+            );
+            shouldReplace = preferred === label;
+          }
+        }
+
+        if (shouldReplace) {
           gradeRecByCanonical.set(canonKey, {
             ...gr,
             subjectLabel: label,
@@ -641,21 +708,20 @@ export default function ERaporDinasPanel({
       });
 
       gradeRecByCanonical.forEach((rec, key) => {
-        const metaSubj = reportSubjectsMap.get(String(rec.subject_id || '').trim()) || subjectsByCanonicalKey.get(key);
+        const metaSubj =
+          reportSubjectsMap.get(String(rec.subject_id || '').trim()) ||
+          subjectsByCanonicalKey.get(key);
         const allowedByClass = !metaSubj || isSubjectAllowedForClass(metaSubj, stuClassUpper);
-        if (rec.subjectLabel && (allowedByClass || isValidNumber(rec.final_score))) {
+        const hasScore = isValidNumber(rec.final_score);
+        if (rec.subjectLabel && (allowedByClass || hasScore)) {
           const currentLabel = mergedSubjectByCanonical.get(key);
-          const currentIsFormal =
-            currentLabel &&
-            !/^pjok$/i.test(String(currentLabel).trim()) &&
-            !/^penjas$/i.test(String(currentLabel).trim());
-          const recIsFormal =
-            !/^pjok$/i.test(String(rec.subjectLabel).trim()) &&
-            !/^penjas$/i.test(String(rec.subjectLabel).trim());
-
-          if (!currentLabel || (recIsFormal && !currentIsFormal)) {
-            mergedSubjectByCanonical.set(key, rec.subjectLabel);
-          }
+          const nextLabel = choosePreferredSubjectLabel(
+            currentLabel,
+            rec.subjectLabel,
+            hasScore,
+            false
+          );
+          mergedSubjectByCanonical.set(key, nextLabel);
         }
       });
 
@@ -687,6 +753,7 @@ export default function ERaporDinasPanel({
           const effectiveKktp = matchedGradeRec?.kktp ?? kktpNum;
 
           return {
+            canonKey,
             subject: displayLabel,
             groupId,
             groupLabel: groupMeta.label,
@@ -768,6 +835,7 @@ export default function ERaporDinasPanel({
     gradeAdjustmentsMap,
     reportGradesList,
     reportSubjectsMap,
+    subjectsByCanonicalKey,
   ]);
 
   const kokurikulerRows = useMemo(() => {
@@ -2106,7 +2174,7 @@ export default function ERaporDinasPanel({
                                   sr.subject
                                 );
                                 return (
-                                  <tr key={sr.subject} className="hover:bg-slate-50/80">
+                                  <tr key={sr.canonKey || sr.subject} className="hover:bg-slate-50/80">
                                     <td className="px-3 py-2 font-bold text-slate-800">
                                       {sr.subject}
                                     </td>
@@ -2226,7 +2294,7 @@ export default function ERaporDinasPanel({
                                       </td>
                                     </tr>
                                     {sec.rows.map((sr, i) => (
-                                      <tr key={sr.subject} className="hover:bg-slate-50/80">
+                                      <tr key={sr.canonKey || sr.subject} className="hover:bg-slate-50/80">
                                         <td className="px-4 py-2.5 text-center text-slate-500">
                                           {i + 1}
                                         </td>

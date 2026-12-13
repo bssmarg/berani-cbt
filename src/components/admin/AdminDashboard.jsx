@@ -93,6 +93,18 @@ export default function AdminDashboard({
   showToast,
 }) {
   const [tab, setTab] = useState('users');
+  const [topModule, setTopModule] = useState('cbt'); // 'cbt' | 'report'
+
+  const handleSelectTopModule = (nextModule) => {
+    setTopModule(nextModule);
+    if (nextModule === 'report') {
+      if (!['report_admin', 'erapor', 'report_ledger'].includes(tab)) {
+        setTab('report_admin');
+      }
+    } else if (['report_admin', 'erapor', 'report_ledger'].includes(tab)) {
+      setTab('users');
+    }
+  };
 
   const adminStats = useMemo(() => {
     const sourceSubmissions = submissions || [];
@@ -1349,8 +1361,39 @@ export default function AdminDashboard({
     printWindow.document.close();
   };
 
+  const isReportTop = topModule === 'report' || ['report_admin', 'erapor', 'report_ledger'].includes(tab);
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
+      {/* Switcher Utama: CBT Ujian Online vs Rapor Digital / e-Rapor */}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => handleSelectTopModule('cbt')}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs sm:text-sm font-bold transition shadow-xs ${
+            !isReportTop
+              ? 'bg-[#1e1b4b] text-white'
+              : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
+          }`}
+        >
+          <BookOpen className="w-4 h-4" />
+          <span>CBT Ujian Online</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => handleSelectTopModule('report')}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs sm:text-sm font-bold transition shadow-xs ${
+            isReportTop
+              ? 'bg-[#1e1b4b] text-white'
+              : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
+          }`}
+        >
+          <Award className="w-4 h-4" />
+          <span>Rapor Digital (RDM)</span>
+        </button>
+      </div>
+
+      {!isReportTop && (
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-3.5">
           <div className="w-11 h-11 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
@@ -1396,69 +1439,75 @@ export default function AdminDashboard({
           </div>
         </div>
       </div>
+      )}
 
-     <div className="flex overflow-x-auto gap-2 pb-1">
-        <TabButton
-          active={tab === 'users'}
-          onClick={() => setTab('users')}
-          icon={<Users className="w-4 h-4" />}
-          label={tabCounts.users === null ? 'Kelola Akun' : `Kelola Akun (${tabCounts.users})`}
-        />
-        <TabButton
-          active={tab === 'schedules'}
-          onClick={() => setTab('schedules')}
-          icon={<Calendar className="w-4 h-4" />}
-          label={tabCounts.schedules === null ? 'Jadwal Ujian' : `Jadwal Ujian (${tabCounts.schedules})`}
-        />
-        <TabButton
-          active={tab === 'tokens'}
-          onClick={() => setTab('tokens')}
-          icon={<KeyRound className="w-4 h-4" />}
-          label={tabCounts.tokens === null ? 'Token & Paket Soal' : `Token & Paket Soal (${tabCounts.tokens})`}
-        />
-        <TabButton
-          active={tab === 'live'}
-          onClick={() => setTab('live')}
-          icon={<Activity className="w-4 h-4" />}
-          label={tabCounts.live === null ? 'Live Monitoring & Izin Ulang' : `Live Monitoring & Izin Ulang (${tabCounts.live})`}
-        />
-        <TabButton
-          active={tab === 'grades'}
-          onClick={() => setTab('grades')}
-          icon={<Award className="w-4 h-4" />}
-          label={tabCounts.grades === null ? 'Lihat Nilai' : `Lihat Nilai (${tabCounts.grades})`}
-        />
-        <TabButton
-          active={tab === 'berita_acara'}
-          onClick={() => setTab('berita_acara')}
-          icon={<FileText className="w-4 h-4" />}
-          label={tabCounts.berita_acara === null ? 'Berita Acara & Absensi' : `Berita Acara & Absensi (${tabCounts.berita_acara})`}
-        />
-        <TabButton
-          active={tab === 'login_history'}
-          onClick={() => setTab('login_history')}
-          icon={<History className="w-4 h-4" />}
-          label={tabCounts.login_history === null ? 'Riwayat Login' : `Riwayat Login (${tabCounts.login_history})`}
-        />
-        <TabButton
-          active={tab === 'report_admin'}
-          onClick={() => setTab('report_admin')}
-          icon={<BookOpen className="w-4 h-4" />}
-          label="Kelola Rapor"
-        />
-        <TabButton
-          active={tab === 'erapor'}
-          onClick={() => setTab('erapor')}
-          icon={<FileSpreadsheet className="w-4 h-4" />}
-          label="e-Rapor Dinas"
-        />
-        <TabButton
-          active={tab === 'report_ledger'}
-          onClick={() => setTab('report_ledger')}
-          icon={<FileSpreadsheet className="w-4 h-4" />}
-          label="Leger Rapor"
-        />
-      </div>
+      {!isReportTop ? (
+        <div className="flex overflow-x-auto gap-2 pb-1">
+          <TabButton
+            active={tab === 'users'}
+            onClick={() => setTab('users')}
+            icon={<Users className="w-4 h-4" />}
+            label={tabCounts.users === null ? 'Kelola Akun' : `Kelola Akun (${tabCounts.users})`}
+          />
+          <TabButton
+            active={tab === 'schedules'}
+            onClick={() => setTab('schedules')}
+            icon={<Calendar className="w-4 h-4" />}
+            label={tabCounts.schedules === null ? 'Jadwal Ujian' : `Jadwal Ujian (${tabCounts.schedules})`}
+          />
+          <TabButton
+            active={tab === 'tokens'}
+            onClick={() => setTab('tokens')}
+            icon={<KeyRound className="w-4 h-4" />}
+            label={tabCounts.tokens === null ? 'Token & Paket Soal' : `Token & Paket Soal (${tabCounts.tokens})`}
+          />
+          <TabButton
+            active={tab === 'live'}
+            onClick={() => setTab('live')}
+            icon={<Activity className="w-4 h-4" />}
+            label={tabCounts.live === null ? 'Live Monitoring & Izin Ulang' : `Live Monitoring & Izin Ulang (${tabCounts.live})`}
+          />
+          <TabButton
+            active={tab === 'grades'}
+            onClick={() => setTab('grades')}
+            icon={<Award className="w-4 h-4" />}
+            label={tabCounts.grades === null ? 'Lihat Nilai' : `Lihat Nilai (${tabCounts.grades})`}
+          />
+          <TabButton
+            active={tab === 'berita_acara'}
+            onClick={() => setTab('berita_acara')}
+            icon={<FileText className="w-4 h-4" />}
+            label={tabCounts.berita_acara === null ? 'Berita Acara & Absensi' : `Berita Acara & Absensi (${tabCounts.berita_acara})`}
+          />
+          <TabButton
+            active={tab === 'login_history'}
+            onClick={() => setTab('login_history')}
+            icon={<History className="w-4 h-4" />}
+            label={tabCounts.login_history === null ? 'Riwayat Login' : `Riwayat Login (${tabCounts.login_history})`}
+          />
+        </div>
+      ) : (
+        <div className="flex overflow-x-auto gap-2 pb-1">
+          <TabButton
+            active={tab === 'report_admin'}
+            onClick={() => setTab('report_admin')}
+            icon={<BookOpen className="w-4 h-4" />}
+            label="Kelola Rapor"
+          />
+          <TabButton
+            active={tab === 'erapor'}
+            onClick={() => setTab('erapor')}
+            icon={<FileSpreadsheet className="w-4 h-4" />}
+            label="e-Rapor Dinas"
+          />
+          <TabButton
+            active={tab === 'report_ledger'}
+            onClick={() => setTab('report_ledger')}
+            icon={<FileSpreadsheet className="w-4 h-4" />}
+            label="Leger Rapor"
+          />
+        </div>
+      )}
 
       {tab === 'users' && (
         <div className="space-y-6">

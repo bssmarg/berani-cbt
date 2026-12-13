@@ -109,6 +109,19 @@ export default function TeacherDashboard({
   showToast = () => {},
 }) {
   const [tab, setTab] = useState('exams');
+  const [topModule, setTopModule] = useState('cbt'); // 'cbt' | 'report'
+
+  const handleSelectTeacherTopModule = (nextModule) => {
+    setTopModule(nextModule);
+    setIsEditingExam(false);
+    if (nextModule === 'report') {
+      if (!['report_teacher', 'report_homeroom', 'erapor', 'report_ledger'].includes(tab)) {
+        setTab('report_teacher');
+      }
+    } else if (['report_teacher', 'report_homeroom', 'erapor', 'report_ledger'].includes(tab)) {
+      setTab('exams');
+    }
+  };
 
   // Role & Plotting Rapor Guru
   const [homeroomClasses, setHomeroomClasses] = useState([]);
@@ -953,117 +966,154 @@ export default function TeacherDashboard({
     printWindow.document.close();
   };
 
+  const isTeacherReportTop =
+    topModule === 'report' ||
+    ['report_teacher', 'report_homeroom', 'erapor', 'report_ledger'].includes(tab);
+
   return (
-    <div className="space-y-6">
-      <div className="flex overflow-x-auto gap-2 pb-1">
-        <TabButton
-          active={tab === 'exams'}
-          onClick={() => setTab('exams')}
-          icon={<BookOpen className="w-4 h-4" />}
-          label={
-            isMyExamFilterSelected
-              ? `Bank Soal & Paket Ujian (${filteredMyExams.length})`
-              : 'Bank Soal & Paket Ujian'
-          }
-        />
-        <TabButton
-          active={tab === 'all_schedules'}
-          onClick={() => {
-            setIsEditingExam(false);
-            setTab('all_schedules');
-          }}
-          icon={<Calendar className="w-4 h-4" />}
-          label={
-            filteredAllSchedSessionsCount !== null
-              ? `Jadwal Seluruh Ujian (${filteredAllSchedSessionsCount})`
-              : 'Jadwal Seluruh Ujian'
-          }
-        />
-        <TabButton
-          active={tab === 'proctor_schedules'}
-          onClick={() => {
-            setIsEditingExam(false);
-            setTab('proctor_schedules');
-          }}
-          icon={<ShieldCheck className="w-4 h-4" />}
-          label={
-            filteredProctorSessionsCount !== null
-              ? `Jadwal Mengawas Saya (${filteredProctorSessionsCount})`
-              : 'Jadwal Mengawas Saya'
-          }
-        />
-        <TabButton
-          active={tab === 'live'}
-          onClick={() => {
-            setIsEditingExam(false);
-            setTab('live');
-          }}
-          icon={<Activity className="w-4 h-4" />}
-          label="Live Monitoring"
-        />
-        <TabButton
-          active={tab === 'grades'}
-          onClick={() => {
-            setIsEditingExam(false);
-            setTab('grades');
-          }}
-          icon={<Award className="w-4 h-4" />}
-          label={
-            loadedGradesCount !== null
-              ? `Nilai & Koreksi Esai (${loadedGradesCount})`
-              : 'Nilai & Koreksi Esai'
-          }
-        />
-        <TabButton
-          active={tab === 'berita_acara'}
-          onClick={() => {
-            setIsEditingExam(false);
-            setTab('berita_acara');
-          }}
-          icon={<FileText className="w-4 h-4" />}
-          label="Berita Acara & Absensi"
-        />
-        <TabButton
-          active={tab === 'report_teacher'}
-          onClick={() => {
-            setIsEditingExam(false);
-            setTab('report_teacher');
-          }}
-          icon={<ClipboardEdit className="w-4 h-4" />}
-          label="Input Rapor & TP"
-        />
-        {isHomeroomTeacher && (
+    <div className="space-y-5">
+      {/* Switcher Utama: CBT Ujian Online vs Rapor Digital / e-Rapor */}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => handleSelectTeacherTopModule('cbt')}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs sm:text-sm font-bold transition shadow-xs ${
+            !isTeacherReportTop
+              ? 'bg-[#1e1b4b] text-white'
+              : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
+          }`}
+        >
+          <BookOpen className="w-4 h-4" />
+          <span>CBT Ujian Online</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => handleSelectTeacherTopModule('report')}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs sm:text-sm font-bold transition shadow-xs ${
+            isTeacherReportTop
+              ? 'bg-[#1e1b4b] text-white'
+              : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
+          }`}
+        >
+          <Award className="w-4 h-4" />
+          <span>Rapor Digital (RDM)</span>
+        </button>
+      </div>
+
+      {!isTeacherReportTop ? (
+        <div className="flex overflow-x-auto gap-2 pb-1">
           <TabButton
-            active={tab === 'report_homeroom'}
-            onClick={() => {
-              setIsEditingExam(false);
-              setTab('report_homeroom');
-            }}
+            active={tab === 'exams'}
+            onClick={() => setTab('exams')}
             icon={<BookOpen className="w-4 h-4" />}
-            label="Wali Kelas & P5"
+            label={
+              isMyExamFilterSelected
+                ? `Bank Soal & Paket Ujian (${filteredMyExams.length})`
+                : 'Bank Soal & Paket Ujian'
+            }
           />
-        )}
-        <TabButton
-          active={tab === 'erapor'}
-          onClick={() => {
-            setIsEditingExam(false);
-            setTab('erapor');
-          }}
-          icon={<FileSpreadsheet className="w-4 h-4" />}
-          label="e-Rapor Dinas"
-        />
-        {isHomeroomTeacher && (
           <TabButton
-            active={tab === 'report_ledger'}
+            active={tab === 'all_schedules'}
             onClick={() => {
               setIsEditingExam(false);
-              setTab('report_ledger');
+              setTab('all_schedules');
+            }}
+            icon={<Calendar className="w-4 h-4" />}
+            label={
+              filteredAllSchedSessionsCount !== null
+                ? `Jadwal Seluruh Ujian (${filteredAllSchedSessionsCount})`
+                : 'Jadwal Seluruh Ujian'
+            }
+          />
+          <TabButton
+            active={tab === 'proctor_schedules'}
+            onClick={() => {
+              setIsEditingExam(false);
+              setTab('proctor_schedules');
+            }}
+            icon={<ShieldCheck className="w-4 h-4" />}
+            label={
+              filteredProctorSessionsCount !== null
+                ? `Jadwal Mengawas Saya (${filteredProctorSessionsCount})`
+                : 'Jadwal Mengawas Saya'
+            }
+          />
+          <TabButton
+            active={tab === 'live'}
+            onClick={() => {
+              setIsEditingExam(false);
+              setTab('live');
+            }}
+            icon={<Activity className="w-4 h-4" />}
+            label="Live Monitoring"
+          />
+          <TabButton
+            active={tab === 'grades'}
+            onClick={() => {
+              setIsEditingExam(false);
+              setTab('grades');
+            }}
+            icon={<Award className="w-4 h-4" />}
+            label={
+              loadedGradesCount !== null
+                ? `Nilai & Koreksi Esai (${loadedGradesCount})`
+                : 'Nilai & Koreksi Esai'
+            }
+          />
+          <TabButton
+            active={tab === 'berita_acara'}
+            onClick={() => {
+              setIsEditingExam(false);
+              setTab('berita_acara');
+            }}
+            icon={<FileText className="w-4 h-4" />}
+            label="Berita Acara & Absensi"
+          />
+        </div>
+      ) : (
+        <div className="flex overflow-x-auto gap-2 pb-1">
+          <TabButton
+            active={tab === 'report_teacher'}
+            onClick={() => {
+              setIsEditingExam(false);
+              setTab('report_teacher');
+            }}
+            icon={<ClipboardEdit className="w-4 h-4" />}
+            label="Input Rapor & TP"
+          />
+          {isHomeroomTeacher && (
+            <TabButton
+              active={tab === 'report_homeroom'}
+              onClick={() => {
+                setIsEditingExam(false);
+                setTab('report_homeroom');
+              }}
+              icon={<BookOpen className="w-4 h-4" />}
+              label="Wali Kelas & P5"
+            />
+          )}
+          <TabButton
+            active={tab === 'erapor'}
+            onClick={() => {
+              setIsEditingExam(false);
+              setTab('erapor');
             }}
             icon={<FileSpreadsheet className="w-4 h-4" />}
-            label="Leger Rapor"
+            label="e-Rapor Dinas"
           />
-        )}
-      </div>
+          {isHomeroomTeacher && (
+            <TabButton
+              active={tab === 'report_ledger'}
+              onClick={() => {
+                setIsEditingExam(false);
+                setTab('report_ledger');
+              }}
+              icon={<FileSpreadsheet className="w-4 h-4" />}
+              label="Leger Rapor"
+            />
+          )}
+        </div>
+      )}
 
       {tab === 'exams' && (
         <>

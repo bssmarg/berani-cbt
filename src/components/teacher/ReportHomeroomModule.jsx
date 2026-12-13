@@ -1,7 +1,41 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ClipboardCheck,
+  Award,
+  Sparkles,
+  Save,
+  Plus,
+  Trash2,
+  RefreshCw,
+  FileSpreadsheet,
+  Upload,
+  CheckCircle2,
+  AlertCircle,
+  Lock,
+} from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { supabase } from '../../lib/supabase';
+
+const PREDICATE_OPTIONS = [
+  { code: 'SB', label: 'Sangat Baik (SB)' },
+  { code: 'BSH', label: 'Berkembang Sesuai Harapan (BSH)' },
+  { code: 'B', label: 'Baik (B)' },
+  { code: 'MB', label: 'Mulai Berkembang (MB)' },
+];
+
+const PROMOTION_OPTIONS = [
+  'Naik ke Kelas XI',
+  'Naik ke Kelas XII',
+  'Lulus',
+  'Tinggal di Kelas',
+  'Belum Ditetapkan',
+];
+
+function parseDayCount(val, fallback = 0) {
+  if (val === '' || val === null || val === undefined) return fallback;
+  const n = Number(String(val).trim());
+  return Number.isFinite(n) && n >= 0 ? Math.round(n) : fallback;
+}
 
 function doesSubjectApplyToClass(subj, className) {
   const cls = String(className || '').trim().toUpperCase();
@@ -49,42 +83,6 @@ function doesSubjectApplyToClass(subj, className) {
   if (arabicToRoman[token]) candidates.add(arabicToRoman[token]);
 
   return gradeTokens.some((g) => candidates.has(g));
-}
-
-
-  ClipboardCheck,
-  Award,
-  Sparkles,
-  Save,
-  Plus,
-  Trash2,
-  RefreshCw,
-  FileSpreadsheet,
-  Upload,
-  CheckCircle2,
-  AlertCircle,
-  Lock,
-} from 'lucide-react';
-
-const PREDICATE_OPTIONS = [
-  { code: 'SB', label: 'Sangat Baik (SB)' },
-  { code: 'BSH', label: 'Berkembang Sesuai Harapan (BSH)' },
-  { code: 'B', label: 'Baik (B)' },
-  { code: 'MB', label: 'Mulai Berkembang (MB)' },
-];
-
-const PROMOTION_OPTIONS = [
-  'Naik ke Kelas XI',
-  'Naik ke Kelas XII',
-  'Lulus',
-  'Tinggal di Kelas',
-  'Belum Ditetapkan',
-];
-
-function parseDayCount(val, fallback = 0) {
-  if (val === '' || val === null || val === undefined) return fallback;
-  const n = Number(String(val).trim());
-  return Number.isFinite(n) && n >= 0 ? Math.round(n) : fallback;
 }
 
 export default function ReportHomeroomModule({
@@ -296,54 +294,6 @@ export default function ReportHomeroomModule({
       doesSubjectApplyToClass(subj, selectedClass)
     );
   }, [activeSubjects, selectedClass]);
-
-function doesSubjectApplyToClass(subj, className) {
-  const cls = String(className || '').trim().toUpperCase();
-  if (!cls) return true;
-
-  let targetClasses = [];
-  if (Array.isArray(subj?.target_classes)) {
-    targetClasses = subj.target_classes;
-  } else if (typeof subj?.target_classes === 'string' && subj.target_classes.trim()) {
-    try {
-      const parsed = JSON.parse(subj.target_classes);
-      if (Array.isArray(parsed)) targetClasses = parsed;
-    } catch {
-      targetClasses = subj.target_classes.split(',').map((s) => s.trim()).filter(Boolean);
-    }
-  }
-
-  const normalizedClasses = targetClasses
-    .map((c) => String(c || '').trim().toUpperCase())
-    .filter(Boolean);
-
-  if (normalizedClasses.length > 0) {
-    return normalizedClasses.includes(cls);
-  }
-
-  const rawGrades = String(subj?.target_grades || '').trim().toUpperCase();
-  if (!rawGrades) return true;
-
-  const gradeTokens = rawGrades
-    .split(/[,;/|\s]+/)
-    .map((g) => g.trim())
-    .filter(Boolean);
-
-  if (gradeTokens.length === 0) return true;
-
-  // Ekstrak tingkat/jenjang dari nama kelas, mis. "10.2" -> "10" & "X", "11.1" -> "11" & "XI", "12.1" -> "12" & "XII"
-  const prefixMatch = cls.match(/^(12|11|10|XII|XI|X)\b/i);
-  const token = prefixMatch ? prefixMatch[1].toUpperCase() : cls.split('.')[0];
-
-  const romanToArabic = { X: '10', XI: '11', XII: '12' };
-  const arabicToRoman = { '10': 'X', '11': 'XI', '12': 'XII' };
-
-  const candidates = new Set([token]);
-  if (romanToArabic[token]) candidates.add(romanToArabic[token]);
-  if (arabicToRoman[token]) candidates.add(arabicToRoman[token]);
-
-  return gradeTokens.some((g) => candidates.has(g));
-}
 
   const gradeChecklist = useMemo(() => {
     const totalStudents = studentsInClass.length;

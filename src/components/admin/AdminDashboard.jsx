@@ -1389,7 +1389,7 @@ export default function AdminDashboard({
           }`}
         >
           <Award className="w-4 h-4" />
-          <span>Rapor Digital (RDM)</span>
+          <span>Rapor Digital  </span>
         </button>
       </div>
 

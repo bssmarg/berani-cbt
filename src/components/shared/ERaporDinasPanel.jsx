@@ -510,8 +510,16 @@ export default function ERaporDinasPanel({
       const activeSemRaw = String(setRow?.semester || semesterLabel || '').trim();
       const activeSemNorm = normalizePeriodKey(activeSemRaw);
 
-      const allGrades = Array.isArray(gradeRows) ? gradeRows : [];
-      const periodMatchedGrades = allGrades.filter((gr) => {
+      const allGrades = (Array.isArray(gradeRows) ? gradeRows : []).map((gr) => {
+        const resolvedScore =
+          gr?.final_score ?? gr?.score ?? gr?.nilai_akhir ?? gr?.nilai ?? null;
+        return {
+          ...gr,
+          final_score: resolvedScore,
+        };
+      });
+
+      const isPeriodMatched = (gr) => {
         const rowAyNorm = normalizePeriodKey(gr.academic_year);
         const rowSemNorm = normalizePeriodKey(gr.semester);
 
@@ -535,9 +543,23 @@ export default function ERaporDinasPanel({
         }
 
         return ayOk && semOk;
+      };
+
+      const periodMatchedGrades = allGrades.filter(isPeriodMatched);
+      const periodMatchedKeys = new Set(
+        periodMatchedGrades.map(
+          (gr) => `${String(gr.student_id ?? '').trim()}::${String(gr.subject_id ?? '').trim().toLowerCase()}`
+        )
+      );
+      const fallbackUnmatchedGrades = allGrades.filter((gr) => {
+        const k = `${String(gr.student_id ?? '').trim()}::${String(gr.subject_id ?? '').trim().toLowerCase()}`;
+        return !periodMatchedKeys.has(k) && isValidNumber(gr.final_score);
       });
 
-      const finalGradesToUse = periodMatchedGrades.length > 0 ? periodMatchedGrades : allGrades;
+      const finalGradesToUse =
+        periodMatchedGrades.length > 0
+          ? [...periodMatchedGrades, ...fallbackUnmatchedGrades]
+          : allGrades;
 
       const rawSubjList = Array.isArray(subjRows) ? subjRows : [];
       const byIdSubj = new Map();
@@ -892,7 +914,14 @@ export default function ERaporDinasPanel({
         const subj =
           reportSubjectsMap.get(rawGrSubj) ||
           reportSubjectsMap.get(rawGrSubj.toLowerCase());
-        const label = String(subj?.report_label || subj?.name || '').trim();
+        const label = String(
+          subj?.report_label ||
+            subj?.name ||
+            gr?.subject_name ||
+            gr?.subject ||
+            rawGrSubj ||
+            ''
+        ).trim();
         const canonKey = canonicalSubjectKey(label);
         if (!canonKey) return;
 

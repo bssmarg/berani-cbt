@@ -34,6 +34,33 @@ const TABS = [
   { id: 'settings', label: 'Pengaturan Rapor', icon: Settings },
 ];
 
+function normalizeClassList(raw) {
+  if (!raw) return [];
+  if (Array.isArray(raw)) {
+    return [...new Set(raw.map((c) => String(c ?? '').trim().toUpperCase()).filter(Boolean))];
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) {
+          return [...new Set(parsed.map((c) => String(c ?? '').trim().toUpperCase()).filter(Boolean))];
+        }
+      } catch {
+        // lanjut ke split koma
+      }
+    }
+    return [...new Set(trimmed.split(/[,;\n]+/).map((c) => c.trim().toUpperCase()).filter(Boolean))];
+  }
+  return [];
+}
+
+function getSubjectAllowedClasses(subj) {
+  return normalizeClassList(subj?.target_classes);
+}
+
 export default function ReportAdminModule() {
   const [activeTab, setActiveTab] = useState('monitoring');
   const [loading, setLoading] = useState(false);
@@ -104,10 +131,12 @@ export default function ReportAdminModule() {
     report_group: 'Umum',
     report_sort_order: 1,
     target_grades: 'X,XI,XII',
+    target_classes: [],
     kktp: 75,
     merged_into_subject_id: '',
     is_active: true,
   });
+  const [customSubjectClassInput, setCustomSubjectClassInput] = useState('');
 
   // 5. Plotting Guru Mapel (Multi-Pilih Kelas) & Rekap Progres Nilai
   const [assignments, setAssignments] = useState([]);
@@ -188,15 +217,29 @@ export default function ReportAdminModule() {
       }
 
       if (tab === 'subjects') {
-        const { data, error } = await supabase
-          .from('report_subjects')
-          .select(
-            'id, code, name, report_label, subject_group, report_group, report_sort_order, target_grades, kktp, merged_into_subject_id, is_active'
-          )
-          .order('report_sort_order', { ascending: true, nullsFirst: false })
-          .order('name', { ascending: true });
+        const [{ data, error }, { data: stuUsers, error: stuErr }, { data: hrData, error: hrErr }] =
+          await Promise.all([
+            supabase
+              .from('report_subjects')
+              .select(
+                'id, code, name, report_label, subject_group, report_group, report_sort_order, target_grades, target_classes, kktp, merged_into_subject_id, is_active'
+              )
+              .order('report_sort_order', { ascending: true, nullsFirst: false })
+              .order('name', { ascending: true }),
+            supabase.from('users').select('id, class_name').eq('role', 'siswa'),
+            supabase.from('report_homerooms').select('id, class_name').order('class_name', { ascending: true }),
+          ]);
         if (error) throw error;
-        setSubjects(data || []);
+        if (stuErr) throw stuErr;
+        if (hrErr) throw hrErr;
+        setSubjects(
+          (data || []).map((s) => ({
+            ...s,
+            target_classes: normalizeClassList(s.target_classes),
+          }))
+        );
+        setStudents(stuUsers || []);
+        setHomerooms(hrData || []);
       }
 
       if (tab === 'assignments' || tab === 'monitoring') {
@@ -215,7 +258,7 @@ export default function ReportAdminModule() {
             .order('name', { ascending: true }),
           supabase
             .from('report_subjects')
-            .select('id, code, name, report_label, report_sort_order, is_active')
+            .select('id, code, name, report_label, report_sort_order, target_classes, is_active')
             .order('report_sort_order', { ascending: true, nullsFirst: false })
             .order('name', { ascending: true }),
           supabase
@@ -246,7 +289,12 @@ export default function ReportAdminModule() {
         if (grErr) throw grErr;
 
         setTeachers(guruData || []);
-        setSubjects(subjData || []);
+        setSubjects(
+          (subjData || []).map((s) => ({
+            ...s,
+            target_classes: normalizeClassList(s.target_classes),
+          }))
+        );
         setHomerooms(hrData || []);
         setStudents(stuUsers || []);
         setAssignments(assignData || []);
@@ -578,7 +626,25 @@ export default function ReportAdminModule() {
     }
   };
 
-  // Simpan Mapel & Mapping Rapor
+  const resetSubjectForm = (nextOrder = (subjects.length || 0) + 1) => {
+    setSubjectForm({
+      id: null,
+      code: '',
+      name: '',
+      report_label: '',
+      subject_group: 'Umum',
+      report_group: 'Umum',
+      report_sort_order: nextOrder,
+      target_grades: 'X,XI,XII',
+      target_classes: [],
+      kktp: 75,
+      merged_into_subject_id: '',
+      is_active: true,
+    });
+    setCustomSubjectClassInput('');
+  };
+
+  // Simpan Mapel & Mapping Rapor (termasuk target_classes untuk mapel mulok/khusus)
   const handleSaveSubject = async (e) => {
     e.preventDefault();
     const cleanCode = String(subjectForm.code ?? '').trim().toUpperCase();
@@ -587,7 +653,10 @@ export default function ReportAdminModule() {
     const cleanSubjectGroup = String(subjectForm.subject_group ?? '').trim() || 'Umum';
     const cleanReportGroup =
       String(subjectForm.report_group ?? '').trim() || cleanSubjectGroup || 'Umum';
-    const cleanTargetGrades = String(subjectForm.target_grades ?? '').trim() || 'X,XI,XII';
+    const cleanTargetClasses = normalizeClassList(subjectForm.target_classes);
+    const cleanTargetGrades =
+      String(subjectForm.target_grades ?? '').trim() ||
+      (cleanTargetClasses.length > 0 ? 'KHUSUS' : 'X,XI,XII');
 
     if (!cleanCode || !cleanName) {
       showNotice('Kode dan nama mapel wajib diisi.', 'error');
@@ -604,6 +673,7 @@ export default function ReportAdminModule() {
         report_group: cleanReportGroup,
         report_sort_order: Number(subjectForm.report_sort_order) || 1,
         target_grades: cleanTargetGrades,
+        target_classes: cleanTargetClasses,
         kktp: Number(subjectForm.kktp) || 75,
         merged_into_subject_id: subjectForm.merged_into_subject_id || null,
         is_active: Boolean(subjectForm.is_active),
@@ -615,21 +685,9 @@ export default function ReportAdminModule() {
         .upsert(payload, { onConflict: 'id' });
       if (error) throw error;
 
-      setSubjectForm({
-        id: null,
-        code: '',
-        name: '',
-        report_label: '',
-        subject_group: 'Umum',
-        report_group: 'Umum',
-        report_sort_order: (subjects.length || 0) + 1,
-        target_grades: 'X,XI,XII',
-        kktp: 75,
-        merged_into_subject_id: '',
-        is_active: true,
-      });
+      resetSubjectForm((subjects.length || 0) + 2);
       await loadTabData('subjects');
-      showNotice('Mapel & mapping rapor berhasil disimpan.');
+      showNotice('Mapel & mapping kelas rapor berhasil disimpan.');
     } catch (err) {
       showNotice(`Gagal menyimpan mapel: ${err.message}`, 'error');
     } finally {
@@ -668,6 +726,14 @@ export default function ReportAdminModule() {
     );
   }, [students, homerooms, assignments]);
 
+  const allKnownClassesForSubject = useMemo(() => {
+    const setCls = new Set(classOptions);
+    normalizeClassList(subjectForm.target_classes).forEach((c) => setCls.add(c));
+    return [...setCls].sort((a, b) =>
+      a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
+    );
+  }, [classOptions, subjectForm.target_classes]);
+
   const classGradePrefixes = useMemo(() => {
     const prefixes = new Set();
     classOptions.forEach((cls) => {
@@ -676,6 +742,77 @@ export default function ReportAdminModule() {
     });
     return [...prefixes];
   }, [classOptions]);
+
+  const toggleSubjectTargetClass = (cls) => {
+    const clean = String(cls ?? '').trim().toUpperCase();
+    if (!clean) return;
+    setSubjectForm((prev) => {
+      const current = normalizeClassList(prev.target_classes);
+      const nextClasses = current.includes(clean)
+        ? current.filter((c) => c !== clean)
+        : [...current, clean];
+      return { ...prev, target_classes: nextClasses };
+    });
+  };
+
+  const handleToggleSubjectPrefix = (prefix) => {
+    const matches = classOptions.filter((cls) =>
+      String(cls ?? '').trim().toUpperCase().startsWith(prefix.toUpperCase())
+    );
+    const current = normalizeClassList(subjectForm.target_classes);
+    const allSelected = matches.length > 0 && matches.every((m) => current.includes(m));
+
+    setSubjectForm((prev) => {
+      const cur = normalizeClassList(prev.target_classes);
+      const nextClasses = allSelected
+        ? cur.filter((c) => !matches.includes(c))
+        : [...new Set([...cur, ...matches])];
+      return { ...prev, target_classes: nextClasses };
+    });
+  };
+
+  const handleAddCustomSubjectClasses = () => {
+    const parts = normalizeClassList(customSubjectClassInput);
+    if (parts.length === 0) return;
+    setSubjectForm((prev) => ({
+      ...prev,
+      target_classes: [...new Set([...normalizeClassList(prev.target_classes), ...parts])],
+    }));
+    setCustomSubjectClassInput('');
+  };
+
+  const selectedAssignSubject = useMemo(
+    () => (subjects || []).find((s) => String(s.id) === String(assignForm.subject_id)) || null,
+    [subjects, assignForm.subject_id]
+  );
+
+  // Pilihan kelas di Plotting Guru Mapel otomatis mengikuti target_classes mapel jika mapel membatasi kelas
+  const assignableClassOptions = useMemo(() => {
+    const allowed = getSubjectAllowedClasses(selectedAssignSubject);
+    if (allowed.length === 0) return classOptions;
+    const merged = new Set([...allowed, ...classOptions.filter((c) => allowed.includes(c))]);
+    return [...merged].sort((a, b) =>
+      a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
+    );
+  }, [selectedAssignSubject, classOptions]);
+
+  const assignableGradePrefixes = useMemo(() => {
+    const prefixes = new Set();
+    assignableClassOptions.forEach((cls) => {
+      const match = String(cls ?? '').trim().match(/^(\d+|VII|VIII|IX|X|XI|XII)\b/i);
+      if (match) prefixes.add(match[1].toUpperCase());
+    });
+    return [...prefixes];
+  }, [assignableClassOptions]);
+
+  const handleSelectAssignSubject = (nextSubjectId) => {
+    setAssignForm((prev) => ({ ...prev, subject_id: nextSubjectId }));
+    const nextSubj = (subjects || []).find((s) => String(s.id) === String(nextSubjectId));
+    const allowed = getSubjectAllowedClasses(nextSubj);
+    if (allowed.length > 0) {
+      setSelectedAssignClasses((prev) => prev.filter((c) => allowed.includes(c)));
+    }
+  };
 
   const toggleAssignClass = (cls) => {
     const clean = String(cls ?? '').trim().toUpperCase();
@@ -686,7 +823,7 @@ export default function ReportAdminModule() {
   };
 
   const handleToggleAssignPrefix = (prefix) => {
-    const matches = classOptions.filter((cls) =>
+    const matches = assignableClassOptions.filter((cls) =>
       String(cls ?? '').trim().toUpperCase().startsWith(prefix.toUpperCase())
     );
     const allSelected =
@@ -700,11 +837,19 @@ export default function ReportAdminModule() {
   };
 
   const handleAddCustomAssignClasses = () => {
-    const parts = String(customAssignClassInput ?? '')
-      .split(/[,;\n]+/)
-      .map((p) => p.trim().toUpperCase())
-      .filter(Boolean);
-    if (parts.length === 0) return;
+    const allowed = getSubjectAllowedClasses(selectedAssignSubject);
+    const parts = normalizeClassList(customAssignClassInput).filter((cls) =>
+      allowed.length > 0 ? allowed.includes(cls) : true
+    );
+    if (parts.length === 0) {
+      if (allowed.length > 0) {
+        showNotice(
+          `Kelas harus termasuk dalam daftar kelas aktif mapel (${allowed.join(', ')}).`,
+          'error'
+        );
+      }
+      return;
+    }
     setSelectedAssignClasses((prev) => [...new Set([...prev, ...parts])]);
     setCustomAssignClassInput('');
   };
@@ -714,6 +859,21 @@ export default function ReportAdminModule() {
     e.preventDefault();
     if (!assignForm.teacher_id || !assignForm.subject_id || selectedAssignClasses.length === 0) {
       showNotice('Pilih guru, mata pelajaran, dan minimal 1 kelas terlebih dahulu.', 'error');
+      return;
+    }
+
+    const allowed = getSubjectAllowedClasses(selectedAssignSubject);
+    const invalidClasses =
+      allowed.length > 0
+        ? selectedAssignClasses.filter((c) => !allowed.includes(String(c).trim().toUpperCase()))
+        : [];
+    if (invalidClasses.length > 0) {
+      showNotice(
+        `Kelas ${invalidClasses.join(', ')} tidak terdaftar pada mapel ${
+          selectedAssignSubject?.report_label || selectedAssignSubject?.name
+        }.`,
+        'error'
+      );
       return;
     }
 
@@ -835,6 +995,11 @@ export default function ReportAdminModule() {
       const waliName = homeroomByClass.get(cls) || '-';
 
       activeSubjects.forEach((subj) => {
+        const allowedClasses = getSubjectAllowedClasses(subj);
+        if (allowedClasses.length > 0 && !allowedClasses.includes(cls)) {
+          return;
+        }
+
         const key = `${cls}__${String(subj.id)}`;
         const guruList = teachersByClassSubj.get(key) || [];
         const filledCount = filledStudentsByClassSubj.get(key)?.size || 0;
@@ -884,6 +1049,8 @@ export default function ReportAdminModule() {
 
   const inputClass =
     'w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 outline-none transition';
+
+  const currentSubjectClasses = normalizeClassList(subjectForm.target_classes);
 
   return (
     <div className="space-y-5 p-5 sm:p-6 bg-slate-50/40">
@@ -1060,7 +1227,7 @@ export default function ReportAdminModule() {
                   Plotting Guru Mata Pelajaran Multi-Kelas
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Pilih guru dan mata pelajaran, lalu klik beberapa kelas sekaligus agar lebih cepat.
+                  Pilih guru dan mata pelajaran, lalu klik beberapa kelas sekaligus. Jika mapel membatasi kelas (seperti Mulok khusus), pilihan kelas otomatis disesuaikan.
                 </p>
               </div>
               {selectedAssignClasses.length > 0 && (
@@ -1096,17 +1263,28 @@ export default function ReportAdminModule() {
                 <select
                   className={inputClass}
                   value={assignForm.subject_id}
-                  onChange={(e) => setAssignForm({ ...assignForm, subject_id: e.target.value })}
+                  onChange={(e) => handleSelectAssignSubject(e.target.value)}
                 >
                   <option value="">-- Pilih Mapel --</option>
-                  {activeSubjects.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.report_label || s.name}
-                    </option>
-                  ))}
+                  {activeSubjects.map((s) => {
+                    const allowed = getSubjectAllowedClasses(s);
+                    return (
+                      <option key={s.id} value={s.id}>
+                        {s.report_label || s.name}
+                        {allowed.length > 0 ? ` (${allowed.join(', ')})` : ''}
+                      </option>
+                    );
+                  })}
                 </select>
               </div>
             </div>
+
+            {selectedAssignSubject && getSubjectAllowedClasses(selectedAssignSubject).length > 0 && (
+              <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2 text-xs text-amber-900">
+                Mapel <b>{selectedAssignSubject.report_label || selectedAssignSubject.name}</b> dibatasi hanya untuk kelas:{' '}
+                <b>{getSubjectAllowedClasses(selectedAssignSubject).join(', ')}</b>.
+              </div>
+            )}
 
             <div className="space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1115,7 +1293,7 @@ export default function ReportAdminModule() {
                 </label>
 
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {classGradePrefixes.map((prefix) => (
+                  {assignableGradePrefixes.map((prefix) => (
                     <button
                       key={prefix}
                       type="button"
@@ -1127,19 +1305,19 @@ export default function ReportAdminModule() {
                     </button>
                   ))}
 
-                  {classOptions.length > 0 && (
+                  {assignableClassOptions.length > 0 && (
                     <button
                       type="button"
                       onClick={() =>
                         setSelectedAssignClasses(
-                          selectedAssignClasses.length === classOptions.length
+                          selectedAssignClasses.length === assignableClassOptions.length
                             ? []
-                            : [...classOptions]
+                            : [...assignableClassOptions]
                         )
                       }
                       className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-bold text-indigo-700 hover:bg-indigo-100"
                     >
-                      {selectedAssignClasses.length === classOptions.length ? (
+                      {selectedAssignClasses.length === assignableClassOptions.length ? (
                         <>
                           <CheckSquare className="h-3 w-3" />
                           <span>Batal Semua</span>
@@ -1155,9 +1333,9 @@ export default function ReportAdminModule() {
                 </div>
               </div>
 
-              {classOptions.length > 0 ? (
+              {assignableClassOptions.length > 0 ? (
                 <div className="flex flex-wrap gap-2">
-                  {classOptions.map((cls) => {
+                  {assignableClassOptions.map((cls) => {
                     const activeCls = selectedAssignClasses.includes(cls);
                     return (
                       <button
@@ -1821,30 +1999,16 @@ export default function ReportAdminModule() {
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-sm font-extrabold text-slate-800">
-                  {subjectForm.id ? 'Edit Pengaturan Mata Pelajaran' : 'Tambah &amp; Pemetaan Mata Pelajaran Rapor'}
+                  {subjectForm.id ? 'Edit Pengaturan Mata Pelajaran' : 'Tambah & Pemetaan Mata Pelajaran Rapor'}
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Setiap kolom memiliki keterangan fungsi agar urutan, pengelompokan, KKTP, dan penggabungan nilai di e-Rapor sesuai standar dinas.
+                  Setiap kolom memiliki keterangan fungsi agar urutan, pengelompokan, KKTP, kelas aktif mulok, dan penggabungan nilai di e-Rapor sesuai standar dinas.
                 </p>
               </div>
               {subjectForm.id && (
                 <button
                   type="button"
-                  onClick={() =>
-                    setSubjectForm({
-                      id: null,
-                      code: '',
-                      name: '',
-                      report_label: '',
-                      subject_group: 'Umum',
-                      report_group: 'Umum',
-                      report_sort_order: (subjects.length || 0) + 1,
-                      target_grades: 'X,XI,XII',
-                      kktp: 75,
-                      merged_into_subject_id: '',
-                      is_active: true,
-                    })
-                  }
+                  onClick={() => resetSubjectForm((subjects.length || 0) + 1)}
                   className="text-xs font-bold text-rose-600 hover:underline"
                 >
                   Batal Edit
@@ -1986,7 +2150,7 @@ export default function ReportAdminModule() {
                 <div>
                   <span className="block text-xs font-bold text-indigo-950 mb-1">8. Simpan Konfigurasi</span>
                   <p className="text-[11px] leading-snug text-slate-600">
-                    Pastikan kode, kelompok, dan urutan sudah benar sebelum menyimpan.
+                    Pastikan kode, kelompok, kelas aktif, dan urutan sudah benar sebelum menyimpan.
                   </p>
                 </div>
                 <button
@@ -1996,6 +2160,89 @@ export default function ReportAdminModule() {
                 >
                   <Save className="h-3.5 w-3.5" />
                   <span>{subjectForm.id ? 'Update Mapel' : 'Simpan Mapel'}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* BLOK PEMILIHAN KELAS KHUSUS (UNTUK MULOK / MAPEL TERTENTU) */}
+            <div className="p-4 rounded-2xl bg-slate-50/80 border border-slate-200/80 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <label className="text-xs font-bold text-slate-800">
+                    9. Target Kelas Aktif ({currentSubjectClasses.length === 0 ? 'Semua Kelas' : `${currentSubjectClasses.length} Kelas Dipilih`})
+                  </label>
+                  <p className="text-[11px] text-slate-500">
+                    Kosongkan / lepas semua pilihan jika mapel berlaku untuk seluruh kelas. Centang kelas tertentu saja untuk <b>mapel mulok khusus</b> yang tidak ada di semua kelas.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {classGradePrefixes.map((prefix) => (
+                    <button
+                      key={prefix}
+                      type="button"
+                      onClick={() => handleToggleSubjectPrefix(prefix)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-200"
+                    >
+                      <Layers className="h-3 w-3" />
+                      <span>Kelas {prefix}</span>
+                    </button>
+                  ))}
+
+                  {currentSubjectClasses.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSubjectForm((prev) => ({ ...prev, target_classes: [] }))}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:text-rose-600"
+                    >
+                      <span>Bebaskan (Semua Kelas)</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {allKnownClassesForSubject.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {allKnownClassesForSubject.map((cls) => {
+                    const activeCls = currentSubjectClasses.includes(cls);
+                    return (
+                      <button
+                        key={cls}
+                        type="button"
+                        onClick={() => toggleSubjectTargetClass(cls)}
+                        className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+                          activeCls
+                            ? 'border-indigo-600 bg-indigo-600 text-white shadow-2xs'
+                            : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-100'
+                        }`}
+                      >
+                        {cls}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="flex flex-wrap gap-2 pt-1">
+                <input
+                  type="text"
+                  className={`${inputClass} flex-1 min-w-[220px] uppercase`}
+                  placeholder="Tambah kelas khusus pisah koma (misal: X-A, XI-IPS-1)"
+                  value={customSubjectClassInput}
+                  onChange={(e) => setCustomSubjectClassInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddCustomSubjectClasses();
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={handleAddCustomSubjectClasses}
+                  className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                >
+                  + Tambah Kelas
                 </button>
               </div>
             </div>
@@ -2010,53 +2257,75 @@ export default function ReportAdminModule() {
                   <th className="px-4 py-3">Mapel Input</th>
                   <th className="px-4 py-3">Label Cetak Rapor</th>
                   <th className="px-4 py-3">Kelompok</th>
+                  <th className="px-4 py-3">Kelas Aktif</th>
                   <th className="px-4 py-3 text-center">KKTP</th>
                   <th className="px-4 py-3 text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {subjects.map((subj) => (
-                  <tr key={subj.id} className="hover:bg-slate-50/80">
-                    <td className="px-4 py-3 text-center font-bold text-slate-500">
-                      {subj.report_sort_order ?? '-'}
-                    </td>
-                    <td className="px-4 py-3 font-mono font-bold text-indigo-700">{subj.code}</td>
-                    <td className="px-4 py-3 font-semibold text-slate-800">{subj.name}</td>
-                    <td className="px-4 py-3 text-slate-700">{subj.report_label || subj.name}</td>
-                    <td className="px-4 py-3">
-                      <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-semibold">
-                        {subj.report_group || subj.subject_group}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-center font-bold">{subj.kktp ?? 75}</td>
-                    <td className="px-4 py-3 text-right">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setSubjectForm({
-                            id: subj.id,
-                            code: subj.code ?? '',
-                            name: subj.name ?? '',
-                            report_label: subj.report_label ?? '',
-                            subject_group: subj.subject_group ?? 'Umum',
-                            report_group: subj.report_group ?? subj.subject_group ?? 'Umum',
-                            report_sort_order: subj.report_sort_order ?? 1,
-                            target_grades: subj.target_grades ?? 'X,XI,XII',
-                            kktp: subj.kktp ?? 75,
-                            merged_into_subject_id: subj.merged_into_subject_id ?? '',
-                            is_active: subj.is_active !== false,
-                          })
-                        }
-                        className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-600 hover:text-white font-bold transition"
-                      >
-                        Edit
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {subjects.map((subj) => {
+                  const allowedCls = getSubjectAllowedClasses(subj);
+                  return (
+                    <tr key={subj.id} className="hover:bg-slate-50/80">
+                      <td className="px-4 py-3 text-center font-bold text-slate-500">
+                        {subj.report_sort_order ?? '-'}
+                      </td>
+                      <td className="px-4 py-3 font-mono font-bold text-indigo-700">{subj.code}</td>
+                      <td className="px-4 py-3 font-semibold text-slate-800">{subj.name}</td>
+                      <td className="px-4 py-3 text-slate-700">{subj.report_label || subj.name}</td>
+                      <td className="px-4 py-3">
+                        <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-semibold">
+                          {subj.report_group || subj.subject_group}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        {allowedCls.length > 0 ? (
+                          <div className="flex flex-wrap gap-1">
+                            {allowedCls.map((c) => (
+                              <span
+                                key={c}
+                                className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 font-bold text-[11px]"
+                              >
+                                {c}
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-slate-400 font-medium">Semua Kelas</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-center font-bold">{subj.kktp ?? 75}</td>
+                      <td className="px-4 py-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSubjectForm({
+                              id: subj.id,
+                              code: subj.code ?? '',
+                              name: subj.name ?? '',
+                              report_label: subj.report_label ?? '',
+                              subject_group: subj.subject_group ?? 'Umum',
+                              report_group: subj.report_group ?? subj.subject_group ?? 'Umum',
+                              report_sort_order: subj.report_sort_order ?? 1,
+                              target_grades: subj.target_grades ?? 'X,XI,XII',
+                              target_classes: getSubjectAllowedClasses(subj),
+                              kktp: subj.kktp ?? 75,
+                              merged_into_subject_id: subj.merged_into_subject_id ?? '',
+                              is_active: subj.is_active !== false,
+                            });
+                            setCustomSubjectClassInput('');
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-600 hover:text-white font-bold transition"
+                        >
+                          Edit
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
                 {!subjects.length && (
                   <tr>
-                    <td colSpan={7} className="p-8 text-center text-slate-400">
+                    <td colSpan={8} className="p-8 text-center text-slate-400">
                       Belum ada mata pelajaran terdaftar.
                     </td>
                   </tr>

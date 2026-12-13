@@ -1389,125 +1389,129 @@ export default function AdminDashboard({
           }`}
         >
           <Award className="w-4 h-4" />
-          <span>Rapor Digital  </span>
+          <span>Rapor Digital (RDM)</span>
         </button>
       </div>
 
-      {!isReportTop && (
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-3.5">
-          <div className="w-11 h-11 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
-            <Users className="w-5 h-5" />
-          </div>
-          <div>
-            <p className="text-[11px] font-bold text-slate-500 uppercase">Total Akun Terdaftar</p>
-            <p className="text-xl font-extrabold text-slate-800">{adminStats.totalStudents} Siswa</p>
-            <p className="text-[11px] text-slate-400">{adminStats.totalStaff} Guru / Kepsek / Admin</p>
-          </div>
-        </div>
+      {/* Kontainer Card Utama di Dalam Switcher */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-6 space-y-5">
+        {!isReportTop && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div className="bg-slate-50/70 p-4 rounded-2xl border border-slate-200/80 flex items-center gap-3.5">
+              <div className="w-11 h-11 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                <Users className="w-5 h-5" />
+              </div>
+              <div>
+                <p className="text-[11px] font-bold text-slate-500 uppercase">Total Akun Terdaftar</p>
+                <p className="text-xl font-extrabold text-slate-800">{adminStats.totalStudents} Siswa</p>
+                <p className="text-[11px] text-slate-400">{adminStats.totalStaff} Guru / Kepsek / Admin</p>
+              </div>
+            </div>
 
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-3.5">
-          <div className="w-11 h-11 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0">
-            <BookOpen className="w-5 h-5" />
-          </div>
-          <div>
-            <p className="text-[11px] font-bold text-slate-500 uppercase">Paket Soal & Jadwal</p>
-            <p className="text-xl font-extrabold text-slate-800">{adminStats.totalExams} Paket Soal</p>
-            <p className="text-[11px] text-slate-400">{adminStats.totalSchedules} Hari Ujian Terjadwal</p>
-          </div>
-        </div>
+            <div className="bg-slate-50/70 p-4 rounded-2xl border border-slate-200/80 flex items-center gap-3.5">
+              <div className="w-11 h-11 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0">
+                <BookOpen className="w-5 h-5" />
+              </div>
+              <div>
+                <p className="text-[11px] font-bold text-slate-500 uppercase">Paket Soal & Jadwal</p>
+                <p className="text-xl font-extrabold text-slate-800">{adminStats.totalExams} Paket Soal</p>
+                <p className="text-[11px] text-slate-400">{adminStats.totalSchedules} Hari Ujian Terjadwal</p>
+              </div>
+            </div>
 
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-3.5">
-          <div className="w-11 h-11 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
-            <AlertTriangle className="w-5 h-5" />
-          </div>
-          <div>
-            <p className="text-[11px] font-bold text-slate-500 uppercase">Pelanggaran & Ulang</p>
-            <p className="text-xl font-extrabold text-rose-600">{adminStats.terminatedCount} Dihentikan</p>
-            <p className="text-[11px] text-slate-400">{adminStats.retakeAllowedCount} Izin Ulang Aktif</p>
-          </div>
-        </div>
+            <div className="bg-slate-50/70 p-4 rounded-2xl border border-slate-200/80 flex items-center gap-3.5">
+              <div className="w-11 h-11 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div>
+                <p className="text-[11px] font-bold text-slate-500 uppercase">Pelanggaran & Ulang</p>
+                <p className="text-xl font-extrabold text-rose-600">{adminStats.terminatedCount} Dihentikan</p>
+                <p className="text-[11px] text-slate-400">{adminStats.retakeAllowedCount} Izin Ulang Aktif</p>
+              </div>
+            </div>
 
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-3.5">
-          <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-            <TrendingUp className="w-5 h-5" />
+            <div className="bg-slate-50/70 p-4 rounded-2xl border border-slate-200/80 flex items-center gap-3.5">
+              <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                <TrendingUp className="w-5 h-5" />
+              </div>
+              <div>
+                <p className="text-[11px] font-bold text-slate-500 uppercase">Nilai Masuk & Rata-Rata</p>
+                <p className="text-xl font-extrabold text-emerald-700">{adminStats.totalSubmissions} Lembar</p>
+                <p className="text-[11px] text-slate-400">Rata-rata global: {adminStats.avgScore}</p>
+              </div>
+            </div>
           </div>
-          <div>
-            <p className="text-[11px] font-bold text-slate-500 uppercase">Nilai Masuk & Rata-Rata</p>
-            <p className="text-xl font-extrabold text-emerald-700">{adminStats.totalSubmissions} Lembar</p>
-            <p className="text-[11px] text-slate-400">Rata-rata global: {adminStats.avgScore}</p>
-          </div>
-        </div>
-      </div>
-      )}
+        )}
 
-      {!isReportTop ? (
-        <div className="flex overflow-x-auto gap-2 pb-1">
-          <TabButton
-            active={tab === 'users'}
-            onClick={() => setTab('users')}
-            icon={<Users className="w-4 h-4" />}
-            label={tabCounts.users === null ? 'Kelola Akun' : `Kelola Akun (${tabCounts.users})`}
-          />
-          <TabButton
-            active={tab === 'schedules'}
-            onClick={() => setTab('schedules')}
-            icon={<Calendar className="w-4 h-4" />}
-            label={tabCounts.schedules === null ? 'Jadwal Ujian' : `Jadwal Ujian (${tabCounts.schedules})`}
-          />
-          <TabButton
-            active={tab === 'tokens'}
-            onClick={() => setTab('tokens')}
-            icon={<KeyRound className="w-4 h-4" />}
-            label={tabCounts.tokens === null ? 'Token & Paket Soal' : `Token & Paket Soal (${tabCounts.tokens})`}
-          />
-          <TabButton
-            active={tab === 'live'}
-            onClick={() => setTab('live')}
-            icon={<Activity className="w-4 h-4" />}
-            label={tabCounts.live === null ? 'Live Monitoring & Izin Ulang' : `Live Monitoring & Izin Ulang (${tabCounts.live})`}
-          />
-          <TabButton
-            active={tab === 'grades'}
-            onClick={() => setTab('grades')}
-            icon={<Award className="w-4 h-4" />}
-            label={tabCounts.grades === null ? 'Lihat Nilai' : `Lihat Nilai (${tabCounts.grades})`}
-          />
-          <TabButton
-            active={tab === 'berita_acara'}
-            onClick={() => setTab('berita_acara')}
-            icon={<FileText className="w-4 h-4" />}
-            label={tabCounts.berita_acara === null ? 'Berita Acara & Absensi' : `Berita Acara & Absensi (${tabCounts.berita_acara})`}
-          />
-          <TabButton
-            active={tab === 'login_history'}
-            onClick={() => setTab('login_history')}
-            icon={<History className="w-4 h-4" />}
-            label={tabCounts.login_history === null ? 'Riwayat Login' : `Riwayat Login (${tabCounts.login_history})`}
-          />
-        </div>
-      ) : (
-        <div className="flex overflow-x-auto gap-2 pb-1">
-          <TabButton
-            active={tab === 'report_admin'}
-            onClick={() => setTab('report_admin')}
-            icon={<BookOpen className="w-4 h-4" />}
-            label="Kelola Rapor"
-          />
-          <TabButton
-            active={tab === 'erapor'}
-            onClick={() => setTab('erapor')}
-            icon={<FileSpreadsheet className="w-4 h-4" />}
-            label="e-Rapor Dinas"
-          />
-          <TabButton
-            active={tab === 'report_ledger'}
-            onClick={() => setTab('report_ledger')}
-            icon={<FileSpreadsheet className="w-4 h-4" />}
-            label="Leger Rapor"
-          />
-        </div>
-      )}
+        {!isReportTop ? (
+          <div className="flex overflow-x-auto gap-2 pb-3 border-b border-slate-100">
+            <TabButton
+              active={tab === 'users'}
+              onClick={() => setTab('users')}
+              icon={<Users className="w-4 h-4" />}
+              label={tabCounts.users === null ? 'Kelola Akun' : `Kelola Akun (${tabCounts.users})`}
+            />
+            <TabButton
+              active={tab === 'schedules'}
+              onClick={() => setTab('schedules')}
+              icon={<Calendar className="w-4 h-4" />}
+              label={tabCounts.schedules === null ? 'Jadwal Ujian' : `Jadwal Ujian (${tabCounts.schedules})`}
+            />
+            <TabButton
+              active={tab === 'tokens'}
+              onClick={() => setTab('tokens')}
+              icon={<KeyRound className="w-4 h-4" />}
+              label={tabCounts.tokens === null ? 'Token & Paket Soal' : `Token & Paket Soal (${tabCounts.tokens})`}
+            />
+            <TabButton
+              active={tab === 'live'}
+              onClick={() => setTab('live')}
+              icon={<Activity className="w-4 h-4" />}
+              label={tabCounts.live === null ? 'Live Monitoring & Izin Ulang' : `Live Monitoring & Izin Ulang (${tabCounts.live})`}
+            />
+            <TabButton
+              active={tab === 'grades'}
+              onClick={() => setTab('grades')}
+              icon={<Award className="w-4 h-4" />}
+              label={tabCounts.grades === null ? 'Lihat Nilai' : `Lihat Nilai (${tabCounts.grades})`}
+            />
+            <TabButton
+              active={tab === 'berita_acara'}
+              onClick={() => setTab('berita_acara')}
+              icon={<FileText className="w-4 h-4" />}
+              label={tabCounts.berita_acara === null ? 'Berita Acara & Absensi' : `Berita Acara & Absensi (${tabCounts.berita_acara})`}
+            />
+            <TabButton
+              active={tab === 'login_history'}
+              onClick={() => setTab('login_history')}
+              icon={<History className="w-4 h-4" />}
+              label={tabCounts.login_history === null ? 'Riwayat Login' : `Riwayat Login (${tabCounts.login_history})`}
+            />
+          </div>
+        ) : (
+          <div className="flex overflow-x-auto gap-2 pb-3 border-b border-slate-100">
+            <TabButton
+              active={tab === 'report_admin'}
+              onClick={() => setTab('report_admin')}
+              icon={<BookOpen className="w-4 h-4" />}
+              label="Kelola Rapor"
+            />
+            <TabButton
+              active={tab === 'erapor'}
+              onClick={() => setTab('erapor')}
+              icon={<FileSpreadsheet className="w-4 h-4" />}
+              label="e-Rapor Dinas"
+            />
+            <TabButton
+              active={tab === 'report_ledger'}
+              onClick={() => setTab('report_ledger')}
+              icon={<FileSpreadsheet className="w-4 h-4" />}
+              label="Leger Rapor"
+            />
+          </div>
+        )}
+
+        <div className="space-y-4">
 
       {tab === 'users' && (
         <div className="space-y-6">
@@ -2616,15 +2620,18 @@ export default function AdminDashboard({
       )}
 
       {tab === 'report_admin' && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="rounded-xl border border-slate-200/80 overflow-hidden">
           <ReportAdminModule />
         </div>
       )}
       {tab === 'report_ledger' && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="rounded-xl border border-slate-200/80 overflow-hidden">
           <ReportLedgerPrintPanel users={users} showToast={showToast} />
         </div>
       )}
+
+        </div>
+      </div>
 
       {transferExamTarget && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">

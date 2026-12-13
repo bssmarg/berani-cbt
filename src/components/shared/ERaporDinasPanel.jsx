@@ -116,8 +116,8 @@ function isSubjectAllowedForClass(subj, className) {
 function canonicalSubjectKey(name) {
   const cleaned = String(name || '')
     .toLowerCase()
-    .replace(/\((muatan lokal|mulok|wajib|pilihan|peminatan)\)/gi, ' ')
-    .replace(/\b(muatan lokal|mulok|wajib|pilihan|peminatan)\b/gi, ' ')
+    .replace(/\((muatan lokal|mulok|wajib|pilihan|peminatan|umum|lanjutan|tingkat lanjut)\)/gi, ' ')
+    .replace(/\b(muatan lokal|mulok|wajib|pilihan|peminatan|umum|lanjutan|tingkat lanjut)\b/gi, ' ')
     .replace(/[^a-z0-9\s]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -539,13 +539,40 @@ export default function ERaporDinasPanel({
 
       const finalGradesToUse = periodMatchedGrades.length > 0 ? periodMatchedGrades : allGrades;
 
+      const rawSubjList = Array.isArray(subjRows) ? subjRows : [];
+      const byIdSubj = new Map();
+      rawSubjList.forEach((s) => {
+        const sid = String(s.id ?? '').trim();
+        if (sid) byIdSubj.set(sid, s);
+      });
+
+      const resolveMergedSubject = (s) => {
+        let curr = s;
+        const visited = new Set();
+        while (curr && curr.merged_into_subject_id) {
+          const targetId = String(curr.merged_into_subject_id ?? '').trim();
+          if (!targetId || visited.has(String(curr.id ?? '').trim())) break;
+          visited.add(String(curr.id ?? '').trim());
+          const parent = byIdSubj.get(targetId);
+          if (!parent) break;
+          curr = {
+            ...parent,
+            kktp: curr.kktp ?? parent.kktp,
+            target_classes: parent.target_classes || curr.target_classes,
+          };
+        }
+        return curr;
+      };
+
       const sMap = new Map();
-      (Array.isArray(subjRows) ? subjRows : []).forEach((subj) => {
-        const idKey = String(subj.id ?? '').trim();
+      rawSubjList.forEach((rawSubj) => {
+        const subj = resolveMergedSubject(rawSubj);
+        const idKey = String(rawSubj.id ?? '').trim();
+        const mergedIdKey = String(subj.id ?? '').trim();
         const codeKey = String(subj.code ?? '').trim().toLowerCase();
         const nameKey = String(subj.name ?? '').trim().toLowerCase();
         const labelKey = String(subj.report_label ?? '').trim().toLowerCase();
-        [idKey, codeKey, nameKey, labelKey]
+        [idKey, mergedIdKey, codeKey, nameKey, labelKey]
           .map((k) => String(k || '').trim())
           .filter(Boolean)
           .forEach((k) => {
@@ -2825,11 +2852,8 @@ export default function ERaporDinasPanel({
                                         <td className="px-4 py-2.5 font-bold text-slate-800">
                                           {sr.subject}
                                         </td>
-                                        <td className="px-4 py-2.5 text-center">
-                                          <div className="font-extrabold text-indigo-700">{sr.score}</div>
-                                          <div className="text-[10px] text-slate-400 font-medium">
-                                            {sr.scoreOrigin}
-                                          </div>
+                                        <td className="px-4 py-2.5 text-center font-extrabold text-indigo-700">
+                                          {sr.score}
                                         </td>
                                         <td className="px-4 py-2.5 text-xs text-slate-600">
                                           {sr.capaian}

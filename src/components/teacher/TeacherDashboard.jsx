@@ -196,8 +196,7 @@ export default function TeacherDashboard({
 
   const isHomeroomTeacher = homeroomClasses.length > 0;
 
-  // Rangkuman progres rapor ringan & hemat kuota (dimuat hanya saat tab Rapor aktif,
-  // di-cache per sesi/periode dengan satu batch query ringan tanpa mengubah data apa pun)
+  // Rangkuman progres rapor ringan & hemat kuota (sinkron dengan skema tabel aktual Supabase)
   const [reportSummary, setReportSummary] = useState({
     loading: false,
     academicYear: '2026/2027',
@@ -257,25 +256,65 @@ export default function TeacherDashboard({
     (async () => {
       setReportSummary((prev) => ({ ...prev, loading: true }));
       try {
-        const [{ data: setRow }, { data: tpRows }, { data: gradeRows }] =
-          await Promise.all([
-            supabase
-              .from('report_settings')
-              .select('academic_year, semester')
-              .order('id', { ascending: true })
-              .limit(1)
-              .maybeSingle(),
-            supabase.from('report_learning_objectives').select('id, subject_id, class_name').limit(500),
-            supabase
-              .from('report_grades')
-              .select('student_id, subject_id, teacher_id, final_score, score')
-              .limit(1500),
-          ]);
+        const { data: setRow } = await supabase
+          .from('report_settings')
+          .select('academic_year, semester')
+          .order('id', { ascending: true })
+          .limit(1)
+          .maybeSingle();
 
         if (!active) return;
 
         const ay = setRow?.academic_year || '2026/2027';
-        const sem = setRow?.semester || 'Ganjil';
+        const sem = setRow?.semester ? String(setRow.semester).trim() : '';
+
+        const buildPeriodQuery = (q) => {
+          let res = q.eq('academic_year', ay);
+          if (sem) res = res.eq('semester', sem);
+          return res;
+        };
+
+        const [{ data: tpRows }, { data: gradeRows }, { data: hrRecRows }, { data: p5Rows }] =
+          await Promise.all([
+            buildPeriodQuery(
+              supabase
+                .from('report_tps')
+                .select('id, subject_id, class_name, academic_year, semester')
+            ).limit(500),
+            buildPeriodQuery(
+              supabase
+                .from('report_grades')
+                .select('student_id, class_name, subject_id, teacher_id, final_score, sts_score, sas_score, slm_avg')
+            ).limit(2500),
+            isHomeroomTeacher
+              ? buildPeriodQuery(
+                  supabase
+                    .from('report_homeroom_records')
+                    .select('student_id, class_name, homeroom_note, sick_days, permit_days, alpha_days, promotion_status')
+                ).limit(800)
+              : Promise.resolve({ data: [] }),
+            isHomeroomTeacher
+              ? buildPeriodQuery(
+                  supabase
+                    .from('report_p5_records')
+                    .select('student_id, class_name, project_title, predicate_code')
+                ).limit(800)
+              : Promise.resolve({ data: [] }),
+          ]);
+
+        if (!active) return;
+
+        const myTps = (tpRows || []).filter((tp) => {
+          const matchSubj =
+            assignedSubjectIds.length > 0 &&
+            assignedSubjectIds.includes(String(tp.subject_id || ''));
+          const matchCls =
+            assignedClasses.length > 0 &&
+            assignedClasses.includes(String(tp.class_name || '').trim().toUpperCase());
+          return assignedSubjectIds.length === 0 && assignedClasses.length === 0
+            ? true
+            : matchSubj || matchCls;
+        });
 
         const myGrades = (gradeRows || []).filter((g) => {
           const isMineByTeacher = matchesCurrentTeacher(g.teacher_id);
@@ -286,7 +325,7 @@ export default function TeacherDashboard({
         });
 
         const filledCount = myGrades.filter((g) => {
-          const val = g.final_score ?? g.score;
+          const val = g.final_score ?? g.sas_score ?? g.sts_score ?? g.slm_avg;
           return val !== null && val !== undefined && String(val).trim() !== '';
         }).length;
 
@@ -306,10 +345,23 @@ export default function TeacherDashboard({
           );
           if (clsStudents.length === 0) return false;
           const studentIdsInCls = new Set(clsStudents.map((s) => String(s.id)));
-          const gradedInCls = (gradeRows || []).filter((g) =>
-            studentIdsInCls.has(String(g.student_id || ''))
+          const recInCls = (hrRecRows || []).filter((r) => {
+            const matchesCls =
+              studentIdsInCls.has(String(r.student_id || '')) ||
+              String(r.class_name || '').trim().toUpperCase() === cls;
+            if (!matchesCls) return false;
+            const hasNoteOrAtt =
+              Boolean(String(r.homeroom_note || '').trim()) ||
+              [r.sick_days, r.permit_days, r.alpha_days].some(
+                (v) => v !== null && v !== undefined && Number(v) >= 0
+              );
+            return hasNoteOrAtt;
+          });
+          return recInCls.length >= clsStudents.length || (p5Rows || []).some(
+            (p) =>
+              studentIdsInCls.has(String(p.student_id || '')) ||
+              String(p.class_name || '').trim().toUpperCase() === cls
           );
-          return gradedInCls.length >= clsStudents.length;
         }).length;
 
         const nowStr = new Date().toLocaleTimeString('id-ID', {
@@ -320,13 +372,13 @@ export default function TeacherDashboard({
         setReportSummary({
           loading: false,
           academicYear: ay,
-          semester: sem,
+          semester: sem || '1',
           totalStudents: scopedStudents.length,
           assignedScopeCount: scopeCount,
           filledEntries: filledCount,
           expectedEntries: expectedCount,
           completionPct: pct,
-          tpCount: (tpRows || []).length,
+          tpCount: myTps.length,
           homeroomDoneClasses: hrDone,
           homeroomTotalClasses: hrTotal,
           lastUpdated: `${nowStr} WIB`,
@@ -1153,6 +1205,104 @@ export default function TeacherDashboard({
 
       {/* Kontainer Card Utama di Dalam Switcher */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-6 space-y-5">
+        {isTeacherReportTop && (
+          <div className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+              <div className="bg-slate-50/70 p-4 rounded-2xl border border-slate-200/80 flex items-center gap-3.5">
+                <div className="w-11 h-11 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                  <ClipboardEdit className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-[11px] font-bold text-slate-500 uppercase">
+                    {isHomeroomTeacher ? 'Kelas & Mapel Aktif' : 'Mapel & Kelas Plotting'}
+                  </p>
+                  <p className="text-xl font-extrabold text-slate-800">
+                    {reportSummary.assignedScopeCount} Tugas
+                  </p>
+                  <p className="text-[11px] text-slate-400">
+                    {reportSummary.totalStudents} Siswa Terdata
+                  </p>
+                </div>
+              </div>
+
+              <div className="bg-slate-50/70 p-4 rounded-2xl border border-slate-200/80 flex items-center gap-3.5">
+                <div className="w-11 h-11 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0">
+                  <BookOpen className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-[11px] font-bold text-slate-500 uppercase">
+                    Tujuan Pembelajaran (TP)
+                  </p>
+                  <p className="text-xl font-extrabold text-slate-800">
+                    {reportSummary.tpCount} TP
+                  </p>
+                  <p className="text-[11px] text-slate-400">
+                    Periode {reportSummary.academicYear} ({reportSummary.semester})
+                  </p>
+                </div>
+              </div>
+
+              <div className="bg-slate-50/70 p-4 rounded-2xl border border-slate-200/80 flex items-center gap-3.5">
+                <div className="w-11 h-11 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                  <Activity className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-[11px] font-bold text-slate-500 uppercase">
+                    {isHomeroomTeacher ? 'Progres Wali Kelas' : 'Entry Nilai Terisi'}
+                  </p>
+                  <p className="text-xl font-extrabold text-amber-700">
+                    {isHomeroomTeacher
+                      ? `${reportSummary.homeroomDoneClasses}/${reportSummary.homeroomTotalClasses} Rombel`
+                      : `${reportSummary.filledEntries} Data`}
+                  </p>
+                  <p className="text-[11px] text-slate-400">
+                    Target pantauan: {reportSummary.expectedEntries} entry
+                  </p>
+                </div>
+              </div>
+
+              <div className="bg-slate-50/70 p-4 rounded-2xl border border-slate-200/80 flex items-center gap-3.5">
+                <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                  <Award className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-[11px] font-bold text-slate-500 uppercase">
+                    Kelengkapan Progres
+                  </p>
+                  <p className="text-xl font-extrabold text-emerald-700">
+                    {reportSummary.completionPct}%
+                  </p>
+                  <p className="text-[11px] text-slate-400">
+                    {reportSummary.loading ? 'Menyegarkan...' : `Update ${reportSummary.lastUpdated || 'siap'}`}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-slate-50/70 px-4 py-2.5 rounded-xl border border-slate-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 text-slate-600">
+                <span className="font-bold text-slate-800">
+                  TA {reportSummary.academicYear} • {reportSummary.semester}
+                </span>
+                <span className="text-slate-300">|</span>
+                <span>
+                  Kelengkapan nilai: <b>{reportSummary.filledEntries}</b> / <b>{reportSummary.expectedEntries}</b>
+                </span>
+              </div>
+              <div className="flex items-center gap-2.5 sm:w-64">
+                <div className="flex-1 h-2 bg-slate-200 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-600 rounded-full transition-all duration-300"
+                    style={{ width: `${reportSummary.completionPct}%` }}
+                  />
+                </div>
+                <span className="font-extrabold text-emerald-700 shrink-0">
+                  {reportSummary.completionPct}%
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
         {isTeacherReportTop && (
           <div className="space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">

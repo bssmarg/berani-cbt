@@ -532,10 +532,9 @@ export default function ERaporDinasPanel({
 
       const sMap = new Map();
       (Array.isArray(subjRows) ? subjRows : []).forEach((subj) => {
-        const key = String(subj.id).trim();
-        if (key && subj.is_active !== false) {
-          sMap.set(key, subj);
-        } else if (key && !sMap.has(key)) {
+        const key = String(subj.id ?? '').trim();
+        if (!key) return;
+        if (!sMap.has(key) || subj.is_active !== false) {
           sMap.set(key, subj);
         }
       });
@@ -937,8 +936,19 @@ export default function ERaporDinasPanel({
           const displayScore = calc.finalScore !== null ? calc.finalScore : '-';
           const effectiveKktp = matchedGradeRec?.kktp ?? kktpNum;
 
+          const scoreOrigin = calc.hasOverride
+            ? 'Manual'
+            : isValidNumber(entry.nonFinalScore) || isValidNumber(entry.adjustment)
+            ? 'Penyesuaian'
+            : isValidNumber(matchedGradeRec?.final_score)
+            ? 'Guru (report_grades)'
+            : isValidNumber(matchedExam?.score)
+            ? 'Ujian (submissions)'
+            : 'Kosong';
+
           return {
             canonKey,
+            scoreOrigin,
             subject: displayLabel,
             groupId,
             groupLabel: groupMeta.label,
@@ -2782,8 +2792,11 @@ export default function ERaporDinasPanel({
                                         <td className="px-4 py-2.5 font-bold text-slate-800">
                                           {sr.subject}
                                         </td>
-                                        <td className="px-4 py-2.5 text-center font-extrabold text-indigo-700">
-                                          {sr.score}
+                                        <td className="px-4 py-2.5 text-center">
+                                          <div className="font-extrabold text-indigo-700">{sr.score}</div>
+                                          <div className="text-[10px] text-slate-400 font-medium">
+                                            {sr.scoreOrigin}
+                                          </div>
                                         </td>
                                         <td className="px-4 py-2.5 text-xs text-slate-600">
                                           {sr.capaian}

@@ -788,9 +788,13 @@ export default function ERaporDinasPanel({
     const kktpNum = Number(kktpValue) || 75;
 
     return targetStudents.map((stu, idx) => {
-      const stuIdClean = String(stu.id).trim();
-      const stuSubs = relevantSubmissions.filter(
-        (s) => String(s.student_id).trim() === stuIdClean
+      const stuIdCandidates = new Set(
+        [stu.id, stu.username, stu.nis, stu.nisn]
+          .map((v) => String(v || '').trim())
+          .filter(Boolean)
+      );
+      const stuSubs = relevantSubmissions.filter((s) =>
+        stuIdCandidates.has(String(s.student_id || '').trim())
       );
 
       const bestExamByCanonical = new Map();
@@ -814,7 +818,7 @@ export default function ERaporDinasPanel({
 
       const gradeRecByCanonical = new Map();
       (Array.isArray(reportGradesList) ? reportGradesList : []).forEach((gr) => {
-        if (String(gr.student_id).trim() !== stuIdClean) return;
+        if (!stuIdCandidates.has(String(gr.student_id || '').trim())) return;
         const subj = reportSubjectsMap.get(String(gr.subject_id).trim());
         const label = String(subj?.report_label || subj?.name || '').trim();
         const canonKey = canonicalSubjectKey(label);

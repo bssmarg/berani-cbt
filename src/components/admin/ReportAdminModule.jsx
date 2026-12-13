@@ -1061,14 +1061,13 @@ export default function ReportAdminModule() {
 
       activeSubjects.forEach((subj) => {
         const allowedClasses = getSubjectAllowedClasses(subj);
+        const key = `${cls}__${String(subj.id)}`;
+        const guruList = teachersByClassSubj.get(key) || [];
 
         // Jika mapel membatasi kelas tertentu (mis. Mulok khusus) dan tidak ada plotting di kelas ini, lewati
         if (allowedClasses.length > 0 && !allowedClasses.includes(cls) && guruList.length === 0) {
           return;
         }
-
-        const key = `${cls}__${String(subj.id)}`;
-        const guruList = teachersByClassSubj.get(key) || [];
         const filledCount = filledStudentsByClassSubj.get(key)?.size || 0;
         const isComplete = totalStudents > 0 && filledCount >= totalStudents;
         const status = isComplete

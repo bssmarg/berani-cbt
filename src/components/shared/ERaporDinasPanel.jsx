@@ -555,12 +555,10 @@ export default function ERaporDinasPanel({
             .maybeSingle(),
           supabase
             .from('report_subjects')
-            .select('id, code, name, report_label, target_classes, target_grades, merged_into_subject_id, kktp, is_active'),
+            .select('*'),
           supabase
             .from('report_grades')
-            .select(
-              'student_id, class_name, subject_id, final_score, competency_desc, highest_desc, lowest_desc, academic_year, semester'
-            ),
+            .select('*'),
         ]);
 
       if (sErr) throw sErr;
@@ -576,8 +574,14 @@ export default function ERaporDinasPanel({
       const activeSemNorm = normalizePeriodKey(activeSemRaw);
 
       const allGrades = (Array.isArray(gradeRows) ? gradeRows : []).map((gr) => {
-        const resolvedScore =
-          gr?.final_score ?? gr?.score ?? gr?.nilai_akhir ?? gr?.nilai ?? null;
+        const candidates = [
+          gr?.final_score,
+          gr?.score,
+          gr?.nilai_akhir,
+          gr?.nilai,
+          gr?.grade,
+        ];
+        const resolvedScore = candidates.find((v) => isValidNumber(v)) ?? null;
         return {
           ...gr,
           final_score: resolvedScore,
@@ -785,20 +789,30 @@ export default function ERaporDinasPanel({
       registerOfficialSubject(subj);
     });
 
-    // Pastikan mapel resmi yang sudah punya nilai akhir dari guru tetap tampil meski filter kelas berbeda
+    // Pastikan mapel yang sudah punya nilai akhir dari guru tetap tampil
     (Array.isArray(reportGradesList) ? reportGradesList : []).forEach((gr) => {
       const rawStuId = String(gr.student_id || '').trim();
       const canonStuId = resolveCanonicalStudentId(rawStuId);
       if (!classStudentIdSet.has(rawStuId) && !classStudentIdSet.has(canonStuId)) return;
 
-      const subj = resolveSubjectMeta(gr.subject_id);
-      if (!subj || subj.is_active === false) return;
-
       const hasScore = isValidNumber(gr.final_score);
-      registerOfficialSubject(subj, {
-        bypassClassFilter: hasScore,
-        hasScore,
-      });
+      const subj = resolveSubjectMeta(gr.subject_id);
+      if (subj) {
+        registerOfficialSubject(subj, {
+          bypassClassFilter: hasScore,
+          hasScore,
+        });
+      } else if (hasScore) {
+        const fallbackLabel = String(
+          gr?.subject_name || gr?.subject || gr?.subject_label || gr?.subject_id || ''
+        ).trim();
+        if (fallbackLabel) {
+          registerOfficialSubject(
+            { id: gr.subject_id, name: fallbackLabel, report_label: fallbackLabel, is_active: true },
+            { bypassClassFilter: true, hasScore: true }
+          );
+        }
+      }
     });
 
     return [...byCanonical.values()]
@@ -996,11 +1010,13 @@ export default function ERaporDinasPanel({
         }
 
         const subj = resolveSubjectMeta(gr.subject_id);
-        if (!subj || subj.is_active === false) return;
-
-        const label = String(subj?.report_label || subj?.name || '').trim();
+        const rawFallbackLabel = String(
+          gr?.subject_name || gr?.subject || gr?.subject_label || gr?.subject_id || ''
+        ).trim();
+        const label = String(subj?.report_label || subj?.name || rawFallbackLabel || '').trim();
         const canonKey = canonicalSubjectKey(label);
         if (!canonKey) return;
+        if (!subj && !isValidNumber(gr.final_score)) return;
 
         const existing = gradeRecByCanonical.get(canonKey);
         const candidateHasScore = isValidNumber(gr.final_score);
@@ -1063,10 +1079,8 @@ export default function ERaporDinasPanel({
         const metaSubj =
           resolveSubjectMeta(rec.subject_id) ||
           officialSubjectsByCanonicalKey.get(key);
-        if (!metaSubj || metaSubj.is_active === false) return;
-
-        const allowedByClass = isSubjectAllowedForClass(metaSubj, stuClassUpper);
         const hasScore = isValidNumber(rec.final_score);
+        const allowedByClass = !metaSubj || isSubjectAllowedForClass(metaSubj, stuClassUpper);
         if (rec.subjectLabel && (allowedByClass || hasScore)) {
           const currentLabel = mergedSubjectByCanonical.get(key);
           const nextLabel = choosePreferredSubjectLabel(

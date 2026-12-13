@@ -19,7 +19,7 @@ const DOC_TYPES = [
   {
     id: 'dokumen_pelengkap',
     label: 'Dokumen Pelengkap',
-    shortDesc: 'Sampul rapor, identitas satuan pendidikan & peserta didik, serta keterangan pindah sekolah',
+    shortDesc: 'Sampul rapor, keterangan tentang diri peserta didik (1–17), serta keterangan pindah sekolah',
     icon: ClipboardCheck,
   },
   {
@@ -160,7 +160,6 @@ function choosePreferredSubjectLabel(existingLabel, candidateLabel, hasCandidate
   if (candidateFormal && !existingFormal) return candidateLabel;
   if (existingFormal && !candidateFormal) return existingLabel;
 
-  // Utamakan label yang lebih deskriptif (misal "Bahasa Sunda (Muatan Lokal)") jika keduanya sama-sama punya/tidak punya nilai
   if (candidateLabel.length > existingLabel.length) return candidateLabel;
   return existingLabel;
 }
@@ -232,6 +231,136 @@ function clampScore(val) {
 
 function isValidNumber(val) {
   return val !== '' && val !== null && val !== undefined && Number.isFinite(Number(val));
+}
+
+function pickFirstNonEmpty(obj, keys = [], fallback = '') {
+  if (!obj || typeof obj !== 'object') return fallback;
+  for (const k of keys) {
+    const v = obj[k];
+    if (v !== null && v !== undefined && String(v).trim() !== '') {
+      return String(v).trim();
+    }
+  }
+  return fallback;
+}
+
+function formatBirthPlaceDate(stu) {
+  const ttlRaw = pickFirstNonEmpty(stu, [
+    'birth_place_date',
+    'ttl',
+    'tempat_tanggal_lahir',
+    'place_and_date_of_birth',
+  ]);
+  if (ttlRaw) return ttlRaw;
+
+  const place = pickFirstNonEmpty(stu, ['birth_place', 'tempat_lahir', 'pob']);
+  const dateVal = pickFirstNonEmpty(stu, ['birth_date', 'tanggal_lahir', 'dob']);
+
+  if (place && dateVal) return `${place}, ${dateVal}`;
+  if (place) return `${place}, -`;
+  if (dateVal) return `- , ${dateVal}`;
+  return '';
+}
+
+function formatGenderLabel(stu) {
+  const raw = pickFirstNonEmpty(stu, ['gender', 'jenis_kelamin', 'sex']);
+  if (!raw) return '';
+  const low = raw.toLowerCase();
+  if (low === 'l' || low === 'lk' || low === 'laki-laki' || low === 'laki laki' || low === 'male') {
+    return 'Laki-laki';
+  }
+  if (low === 'p' || low === 'pr' || low === 'perempuan' || low === 'wanita' || low === 'female') {
+    return 'Perempuan';
+  }
+  return raw;
+}
+
+function extractStudentBiodata(stu, fallbackSchoolYear = '2026/2027') {
+  const fullName = pickFirstNonEmpty(stu, ['name', 'full_name', 'nama_lengkap']);
+  const nis = pickFirstNonEmpty(stu, ['nis', 'student_nis']);
+  const nisn = pickFirstNonEmpty(stu, ['nisn', 'student_nisn']);
+  const username = pickFirstNonEmpty(stu, ['username']);
+  const combinedNisNisn =
+    nis && nisn
+      ? `${nis} / ${nisn}`
+      : nisn || nis || username || '-';
+
+  const birthPlaceDate = formatBirthPlaceDate(stu);
+  const gender = formatGenderLabel(stu);
+  const religion = pickFirstNonEmpty(stu, ['religion', 'agama']);
+  const familyStatus = pickFirstNonEmpty(stu, ['family_status', 'status_dalam_keluarga', 'status_keluarga']);
+  const childOrder = pickFirstNonEmpty(stu, ['child_order', 'anak_ke', 'birth_order']);
+  const studentAddress = pickFirstNonEmpty(stu, ['address', 'alamat', 'alamat_siswa', 'alamat_peserta_didik']);
+  const homePhone = pickFirstNonEmpty(stu, ['phone', 'home_phone', 'no_hp', 'telepon', 'nomor_telepon_rumah']);
+  const previousSchool = pickFirstNonEmpty(stu, [
+    'previous_school',
+    'sekolah_asal',
+    'asal_sekolah',
+    'smp_asal',
+  ]);
+  const acceptedClass = pickFirstNonEmpty(stu, [
+    'accepted_class',
+    'diterima_di_kelas',
+    'entry_class',
+    'class_name',
+  ]);
+  const acceptedDate = pickFirstNonEmpty(stu, [
+    'accepted_date',
+    'diterima_pada_tanggal',
+    'entry_date',
+    'tanggal_diterima',
+  ]);
+  const fatherName = pickFirstNonEmpty(stu, ['father_name', 'nama_ayah', 'ayah_nama']);
+  const motherName = pickFirstNonEmpty(stu, ['mother_name', 'nama_ibu', 'ibu_nama']);
+  const parentAddress = pickFirstNonEmpty(stu, [
+    'parent_address',
+    'alamat_orang_tua',
+    'alamat_ortu',
+  ]);
+  const parentPhone = pickFirstNonEmpty(stu, [
+    'parent_phone',
+    'no_hp_ortu',
+    'telepon_orang_tua',
+    'nomor_telepon_orang_tua',
+  ]);
+  const fatherJob = pickFirstNonEmpty(stu, ['father_job', 'pekerjaan_ayah', 'ayah_pekerjaan']);
+  const motherJob = pickFirstNonEmpty(stu, ['mother_job', 'pekerjaan_ibu', 'ibu_pekerjaan']);
+  const guardianName = pickFirstNonEmpty(stu, ['guardian_name', 'nama_wali', 'wali_nama']);
+  const guardianAddress = pickFirstNonEmpty(stu, ['guardian_address', 'alamat_wali']);
+  const guardianPhone = pickFirstNonEmpty(stu, ['guardian_phone', 'telepon_wali', 'no_hp_wali']);
+  const guardianJob = pickFirstNonEmpty(stu, ['guardian_job', 'pekerjaan_wali']);
+  const photoUrl = pickFirstNonEmpty(stu, ['photo_url', 'avatar_url', 'foto_url']);
+  const examNumber = pickFirstNonEmpty(stu, ['exam_number', 'no_peserta']);
+
+  return {
+    fullName,
+    nis: nis || '-',
+    nisn: nisn || username || '-',
+    combinedNisNisn,
+    birthPlaceDate,
+    gender,
+    religion,
+    familyStatus,
+    childOrder,
+    studentAddress,
+    homePhone,
+    previousSchool,
+    acceptedClass,
+    acceptedDate,
+    fatherName,
+    motherName,
+    parentAddress,
+    parentPhone,
+    fatherJob,
+    motherJob,
+    guardianName,
+    guardianAddress,
+    guardianPhone,
+    guardianJob,
+    photoUrl,
+    examNumber: examNumber || '-',
+    schoolYear: fallbackSchoolYear,
+  };
 }
 
 export default function ERaporDinasPanel({
@@ -586,7 +715,8 @@ export default function ERaporDinasPanel({
       const stuSubs = relevantSubmissions.filter(
         (s) => String(s.student_id).trim() === String(stu.id).trim()
       );
-      const hasPhoto = Boolean(stu.photo_url);
+      const bio = extractStudentBiodata(stu, schoolYear);
+      const hasPhoto = Boolean(bio.photoUrl);
       const hasExamNum = Boolean(stu.exam_number);
       const hasSubmission = stuSubs.length > 0;
       const allGraded =
@@ -601,9 +731,10 @@ export default function ERaporDinasPanel({
       return {
         no: idx + 1,
         student: stu,
-        examNumber: stu.exam_number || '-',
-        nisn: stu.username || '-',
-        name: stu.name || '-',
+        bio,
+        examNumber: bio.examNumber,
+        nisn: bio.combinedNisNisn,
+        name: bio.fullName || '-',
         className: stu.class_name || '-',
         itemsText: items.length > 0 ? items.join(' • ') : 'Belum ada kelengkapan',
         statusLabel: isComplete
@@ -614,7 +745,7 @@ export default function ERaporDinasPanel({
         isComplete,
       };
     });
-  }, [targetStudents, relevantSubmissions]);
+  }, [targetStudents, relevantSubmissions, schoolYear]);
 
   const nilaiRaporStudentBlocks = useMemo(() => {
     const kktpNum = Number(kktpValue) || 75;
@@ -925,7 +1056,8 @@ export default function ERaporDinasPanel({
     }
 
     .cover-box {
-      border: 1px solid #9ca3af;
+      border: 1.5px solid #334155;
+      border-radius: 6px;
       padding: 36px 24px;
       text-align: center;
       min-height: 820px;
@@ -937,14 +1069,14 @@ export default function ERaporDinasPanel({
     .cover-title {
       font-size: 16pt;
       font-weight: 700;
-      color: #111827;
+      color: #0f172a;
       margin: 4px 0;
       letter-spacing: 0.4px;
     }
     .cover-sub {
       font-size: 11pt;
       font-weight: 600;
-      color: #374151;
+      color: #334155;
       margin: 4px 0 24px 0;
     }
     .cover-logo {
@@ -954,21 +1086,124 @@ export default function ERaporDinasPanel({
       margin: 14px auto;
     }
     .cover-field-box {
-      border-bottom: 1px solid #6b7280;
+      border-bottom: 1px solid #64748b;
       padding: 6px 12px;
       margin: 6px auto 16px auto;
       max-width: 340px;
       font-weight: 700;
       font-size: 10.5pt;
-      color: #111827;
+      color: #0f172a;
     }
     .cover-footer {
       font-size: 9.5pt;
       font-weight: 600;
-      color: #374151;
-      border-top: 1px solid #d1d5db;
+      color: #334155;
+      border-top: 1px solid #cbd5e1;
       padding-top: 12px;
       margin-top: 24px;
+    }
+
+    /* Gaya KETERANGAN TENTANG DIRI PESERTA DIDIK (e-Rapor Dinas) */
+    .dinas-bio-sheet {
+      padding: 4px 2px;
+      color: #0f172a;
+    }
+    .dinas-doc-title {
+      text-align: center;
+      font-size: 10.5pt;
+      font-weight: 700;
+      letter-spacing: 0.6px;
+      text-transform: uppercase;
+      color: #0f172a;
+      border-bottom: 1.5px solid #1e293b;
+      padding-bottom: 6px;
+      margin: 0 0 12px 0;
+    }
+    .bio-form-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 8.3pt;
+      line-height: 1.38;
+      margin-bottom: 10px;
+    }
+    .bio-form-table td {
+      padding: 2.2px 4px;
+      vertical-align: top;
+    }
+    .bio-no {
+      width: 24px;
+      text-align: left;
+      font-weight: 600;
+      color: #1e293b;
+    }
+    .bio-label {
+      width: 205px;
+      color: #0f172a;
+    }
+    .bio-sub-label {
+      padding-left: 16px !important;
+      color: #1e293b;
+    }
+    .bio-colon {
+      width: 12px;
+      text-align: center;
+      font-weight: 700;
+      color: #1e293b;
+    }
+    .bio-value {
+      color: #0f172a;
+      border-bottom: 0.5px dotted #cbd5e1;
+    }
+    .bio-value-plain {
+      color: #0f172a;
+    }
+    .bio-bottom-grid {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 12px;
+      page-break-inside: avoid;
+    }
+    .bio-bottom-grid td {
+      vertical-align: top;
+    }
+    .photo-3x4-box {
+      width: 3cm;
+      height: 4cm;
+      border: 1px solid #334155;
+      background-color: #f8fafc;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      font-size: 7.5pt;
+      color: #475569;
+      overflow: hidden;
+      margin-left: 18px;
+    }
+    .photo-3x4-box img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .principal-sign-block {
+      font-size: 8.3pt;
+      line-height: 1.42;
+      padding-right: 12px;
+    }
+    .principal-sign-gap {
+      height: 46px;
+    }
+    .principal-sign-name {
+      font-weight: 700;
+      text-decoration: underline;
+      color: #0f172a;
+    }
+    .page-roman-footer {
+      text-align: right;
+      font-size: 7.8pt;
+      color: #475569;
+      margin-top: 8px;
+      font-style: italic;
     }
 
     .modern-header-card {
@@ -1012,14 +1247,14 @@ export default function ERaporDinasPanel({
       vertical-align: top;
     }
     .grid-table th {
-      background-color: #f3f4f6;
-      color: #111827;
+      background-color: #f1f5f9;
+      color: #0f172a;
       font-weight: 700;
       text-align: center;
     }
     .group-row td {
-      background-color: #f9fafb !important;
-      color: #111827;
+      background-color: #f8fafc !important;
+      color: #0f172a;
       font-weight: 700;
       font-size: 8pt;
     }
@@ -1041,8 +1276,8 @@ export default function ERaporDinasPanel({
       vertical-align: top;
     }
     .sub-box-table th {
-      background-color: #f3f4f6;
-      color: #111827;
+      background-color: #f1f5f9;
+      color: #0f172a;
       text-align: center;
       font-weight: 700;
     }
@@ -1161,6 +1396,194 @@ export default function ERaporDinasPanel({
     </table>
   `;
 
+  const buildKeteranganDiriPage = (bio) => {
+    const photoContent = bio.photoUrl
+      ? `<img src="${escapeHtml(bio.photoUrl)}" alt="Pas Foto 3x4" onerror="this.parentNode.innerHTML='Pas Foto<br/>3 &times; 4 cm'" />`
+      : `<div>Pas Foto<br/>3 &times; 4 cm</div>`;
+
+    return `
+      <div class="sheet-page">
+        <div class="dinas-bio-sheet">
+          <div class="dinas-doc-title">KETERANGAN TENTANG DIRI PESERTA DIDIK</div>
+
+          <table class="bio-form-table">
+            <tbody>
+              <tr>
+                <td class="bio-no">1.</td>
+                <td class="bio-label">Nama Peserta Didik (Lengkap)</td>
+                <td class="bio-colon">:</td>
+                <td class="bio-value"><strong>${escapeHtml(bio.fullName || '-')}</strong></td>
+              </tr>
+              <tr>
+                <td class="bio-no">2.</td>
+                <td class="bio-label">NIS / NISN</td>
+                <td class="bio-colon">:</td>
+                <td class="bio-value">${escapeHtml(bio.combinedNisNisn)}</td>
+              </tr>
+              <tr>
+                <td class="bio-no">3.</td>
+                <td class="bio-label">Tempat Tanggal Lahir</td>
+                <td class="bio-colon">:</td>
+                <td class="bio-value">${escapeHtml(bio.birthPlaceDate)}</td>
+              </tr>
+              <tr>
+                <td class="bio-no">4.</td>
+                <td class="bio-label">Jenis Kelamin</td>
+                <td class="bio-colon">:</td>
+                <td class="bio-value">${escapeHtml(bio.gender)}</td>
+              </tr>
+              <tr>
+                <td class="bio-no">5.</td>
+                <td class="bio-label">Agama</td>
+                <td class="bio-colon">:</td>
+                <td class="bio-value">${escapeHtml(bio.religion)}</td>
+              </tr>
+              <tr>
+                <td class="bio-no">6.</td>
+                <td class="bio-label">Status dalam Keluarga</td>
+                <td class="bio-colon">:</td>
+                <td class="bio-value">${escapeHtml(bio.familyStatus)}</td>
+              </tr>
+              <tr>
+                <td class="bio-no">7.</td>
+                <td class="bio-label">Anak ke</td>
+                <td class="bio-colon">:</td>
+                <td class="bio-value">${escapeHtml(bio.childOrder)}</td>
+              </tr>
+              <tr>
+                <td class="bio-no">8.</td>
+                <td class="bio-label">Alamat Peserta Didik</td>
+                <td class="bio-colon">:</td>
+                <td class="bio-value">${escapeHtml(bio.studentAddress)}</td>
+              </tr>
+              <tr>
+                <td class="bio-no">9.</td>
+                <td class="bio-label">Nomor Telepon Rumah</td>
+                <td class="bio-colon">:</td>
+                <td class="bio-value">${escapeHtml(bio.homePhone)}</td>
+              </tr>
+              <tr>
+                <td class="bio-no">10.</td>
+                <td class="bio-label">Sekolah Asal (SMP/MTs)</td>
+                <td class="bio-colon">:</td>
+                <td class="bio-value">${escapeHtml(bio.previousSchool)}</td>
+              </tr>
+              <tr>
+                <td class="bio-no">11.</td>
+                <td class="bio-label">Diterima di sekolah ini</td>
+                <td class="bio-colon">:</td>
+                <td class="bio-value-plain"></td>
+              </tr>
+              <tr>
+                <td class="bio-no"></td>
+                <td class="bio-label bio-sub-label">Di kelas</td>
+                <td class="bio-colon">:</td>
+                <td class="bio-value">${escapeHtml(bio.acceptedClass)}</td>
+              </tr>
+              <tr>
+                <td class="bio-no"></td>
+                <td class="bio-label bio-sub-label">Pada tanggal</td>
+                <td class="bio-colon">:</td>
+                <td class="bio-value">${escapeHtml(bio.acceptedDate)}</td>
+              </tr>
+              <tr>
+                <td class="bio-no">12.</td>
+                <td class="bio-label">Nama Orang Tua</td>
+                <td class="bio-colon">:</td>
+                <td class="bio-value-plain"></td>
+              </tr>
+              <tr>
+                <td class="bio-no"></td>
+                <td class="bio-label bio-sub-label">a. Ayah</td>
+                <td class="bio-colon">:</td>
+                <td class="bio-value">${escapeHtml(bio.fatherName)}</td>
+              </tr>
+              <tr>
+                <td class="bio-no"></td>
+                <td class="bio-label bio-sub-label">b. Ibu</td>
+                <td class="bio-colon">:</td>
+                <td class="bio-value">${escapeHtml(bio.motherName)}</td>
+              </tr>
+              <tr>
+                <td class="bio-no">13.</td>
+                <td class="bio-label">Alamat Orang Tua</td>
+                <td class="bio-colon">:</td>
+                <td class="bio-value">${escapeHtml(bio.parentAddress)}</td>
+              </tr>
+              <tr>
+                <td class="bio-no"></td>
+                <td class="bio-label bio-sub-label">Nomor Telepon Rumah</td>
+                <td class="bio-colon">:</td>
+                <td class="bio-value">${escapeHtml(bio.parentPhone)}</td>
+              </tr>
+              <tr>
+                <td class="bio-no">14.</td>
+                <td class="bio-label">Pekerjaan Orang Tua</td>
+                <td class="bio-colon">:</td>
+                <td class="bio-value-plain"></td>
+              </tr>
+              <tr>
+                <td class="bio-no"></td>
+                <td class="bio-label bio-sub-label">a. Ayah</td>
+                <td class="bio-colon">:</td>
+                <td class="bio-value">${escapeHtml(bio.fatherJob)}</td>
+              </tr>
+              <tr>
+                <td class="bio-no"></td>
+                <td class="bio-label bio-sub-label">b. Ibu</td>
+                <td class="bio-colon">:</td>
+                <td class="bio-value">${escapeHtml(bio.motherJob)}</td>
+              </tr>
+              <tr>
+                <td class="bio-no">15.</td>
+                <td class="bio-label">Nama Wali Peserta Didik</td>
+                <td class="bio-colon">:</td>
+                <td class="bio-value">${escapeHtml(bio.guardianName)}</td>
+              </tr>
+              <tr>
+                <td class="bio-no">16.</td>
+                <td class="bio-label">Alamat Wali Peserta Didik</td>
+                <td class="bio-colon">:</td>
+                <td class="bio-value">${escapeHtml(bio.guardianAddress)}</td>
+              </tr>
+              <tr>
+                <td class="bio-no"></td>
+                <td class="bio-label bio-sub-label">Nomor Telepon Rumah</td>
+                <td class="bio-colon">:</td>
+                <td class="bio-value">${escapeHtml(bio.guardianPhone)}</td>
+              </tr>
+              <tr>
+                <td class="bio-no">17.</td>
+                <td class="bio-label">Pekerjaan Wali Peserta Didik</td>
+                <td class="bio-colon">:</td>
+                <td class="bio-value">${escapeHtml(bio.guardianJob)}</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <table class="bio-bottom-grid">
+            <tr>
+              <td style="width: 34%;">
+                <div class="photo-3x4-box">${photoContent}</div>
+              </td>
+              <td style="width: 66%;">
+                <div class="principal-sign-block">
+                  ${escapeHtml(titimangsa)}<br/>
+                  Kepala Sekolah,<br/>
+                  <div class="principal-sign-gap"></div>
+                  <span class="principal-sign-name">${escapeHtml(principalName)}</span><br/>
+                  <span>NIP. ${escapeHtml(principalNip)}</span>
+                </div>
+              </td>
+            </tr>
+          </table>
+
+          <div class="page-roman-footer">Hal - iii</div>
+        </div>
+      </div>
+    `;
+  };
+
   const handlePrintPdf = () => {
     if (!selectedClass) {
       showToast('Pilih kelas terlebih dahulu sebelum mencetak PDF.', 'error');
@@ -1186,6 +1609,8 @@ export default function ERaporDinasPanel({
           const pel = docPelengkapRows.find(
             (r) => String(r.student.id) === String(stu.id)
           );
+          const bio = pel?.bio || extractStudentBiodata(stu, schoolYear);
+
           return `
             <div class="sheet-page">
               <div class="cover-box">
@@ -1193,16 +1618,18 @@ export default function ERaporDinasPanel({
                   <div class="cover-title">RAPOR PESERTA DIDIK</div>
                   <div class="cover-sub">SEKOLAH MENENGAH ATAS (SMA)</div>
                   <img src="${logoUrl}" alt="Logo" class="cover-logo" onerror="this.style.display='none'" />
-                  <div style="font-size:8.5pt; color:#4b5563; margin-top:8px;">Nama Peserta Didik</div>
-                  <div class="cover-field-box">${escapeHtml(stu.name || '-')}</div>
-                  <div style="font-size:8.5pt; color:#4b5563; margin-top:8px;">NIS / NISN</div>
-                  <div class="cover-field-box">${escapeHtml(stu.username || '-')}</div>
+                  <div style="font-size:8.5pt; color:#475569; margin-top:8px;">Nama Peserta Didik</div>
+                  <div class="cover-field-box">${escapeHtml(bio.fullName || '-')}</div>
+                  <div style="font-size:8.5pt; color:#475569; margin-top:8px;">NIS / NISN</div>
+                  <div class="cover-field-box">${escapeHtml(bio.combinedNisNisn)}</div>
                 </div>
                 <div class="cover-footer">
                   ${escapeHtml(schoolName)} &bull; TAHUN AJARAN ${escapeHtml(schoolYear)}
                 </div>
               </div>
             </div>
+
+            ${buildKeteranganDiriPage(bio)}
 
             <div class="sheet-page">
               <div class="section-banner">IDENTITAS SATUAN PENDIDIKAN &amp; PESERTA DIDIK</div>
@@ -1233,12 +1660,12 @@ export default function ERaporDinasPanel({
                   <tr>
                     <td style="text-align:center;">4</td>
                     <td><strong>Nama Peserta Didik</strong></td>
-                    <td><strong>${escapeHtml(stu.name || '-')}</strong></td>
+                    <td><strong>${escapeHtml(bio.fullName || '-')}</strong></td>
                   </tr>
                   <tr>
                     <td style="text-align:center;">5</td>
                     <td><strong>NIS / NISN</strong></td>
-                    <td>${escapeHtml(stu.username || '-')}</td>
+                    <td>${escapeHtml(bio.combinedNisNisn)}</td>
                   </tr>
                   <tr>
                     <td style="text-align:center;">6</td>
@@ -1248,7 +1675,7 @@ export default function ERaporDinasPanel({
                   <tr>
                     <td style="text-align:center;">7</td>
                     <td><strong>Nomor Peserta Ujian</strong></td>
-                    <td>${escapeHtml(stu.exam_number || '-')}</td>
+                    <td>${escapeHtml(bio.examNumber)}</td>
                   </tr>
                   <tr>
                     <td style="text-align:center;">8</td>

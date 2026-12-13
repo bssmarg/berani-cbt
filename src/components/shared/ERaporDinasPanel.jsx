@@ -471,44 +471,67 @@ export default function ERaporDinasPanel({
 
   const loadTeacherReportData = useCallback(async () => {
     try {
-      const [{ data: setRow }, { data: subjRows, error: sErr }] = await Promise.all([
-        supabase
-          .from('report_settings')
-          .select('academic_year, semester')
-          .order('id', { ascending: true })
-          .limit(1)
-          .maybeSingle(),
-        supabase
-          .from('report_subjects')
-          .select('id, code, name, report_label, target_classes, target_grades, merged_into_subject_id, kktp, is_active')
-          .eq('is_active', true),
-      ]);
+      const [{ data: setRow }, { data: subjRows, error: sErr }] =
+        await Promise.all([
+          supabase
+            .from('report_settings')
+            .select('academic_year, semester')
+            .order('id', { ascending: true })
+            .limit(1)
+            .maybeSingle(),
+          supabase
+            .from('report_subjects')
+            .select('id, code, name, report_label, target_classes, target_grades, merged_into_subject_id, kktp, is_active')
+            .eq('is_active', true),
+        ]);
 
       if (sErr) throw sErr;
 
-      const activeAy = setRow?.academic_year || schoolYear || '2026/2027';
-      const activeSem = setRow?.semester || 'Ganjil';
+      const activeAy = String(setRow?.academic_year || schoolYear || '2026/2027').trim();
+      const activeSemRaw = String(setRow?.semester || '').trim();
+      const semCandidates = new Set(
+        [
+          activeSemRaw,
+          semesterLabel,
+          activeSemRaw.includes('Ganjil') ? 'Ganjil' : '',
+          activeSemRaw.includes('Ganjil') ? '1 (Ganjil)' : '',
+          activeSemRaw.includes('Genap') ? 'Genap' : '',
+          activeSemRaw.includes('Genap') ? '2 (Genap)' : '',
+        ]
+          .map((s) => String(s || '').trim())
+          .filter(Boolean)
+      );
 
-      const { data: gradeRows, error: gErr } = await supabase
+      let gradesQuery = supabase
         .from('report_grades')
         .select(
           'student_id, class_name, subject_id, final_score, competency_desc, highest_desc, lowest_desc, academic_year, semester'
-        )
-        .eq('academic_year', activeAy)
-        .eq('semester', activeSem);
+        );
 
+      if (activeAy) {
+        gradesQuery = gradesQuery.eq('academic_year', activeAy);
+      }
+
+      const { data: gradeRows, error: gErr } = await gradesQuery;
       if (gErr) throw gErr;
+
+      const filteredGrades = (Array.isArray(gradeRows) ? gradeRows : []).filter((gr) => {
+        if (!semCandidates.size) return true;
+        const rowSem = String(gr.semester || '').trim();
+        if (!rowSem) return true;
+        return semCandidates.has(rowSem);
+      });
 
       const sMap = new Map();
       (Array.isArray(subjRows) ? subjRows : []).forEach((subj) => {
         sMap.set(String(subj.id).trim(), subj);
       });
       setReportSubjectsMap(sMap);
-      setReportGradesList(Array.isArray(gradeRows) ? gradeRows : []);
+      setReportGradesList(filteredGrades);
     } catch {
       // Biarkan fallback berjalan bila tabel belum tersedia
     }
-  }, [schoolYear]);
+  }, [schoolYear, semesterLabel]);
 
   useEffect(() => {
     loadTeacherReportData();
@@ -689,9 +712,9 @@ export default function ERaporDinasPanel({
     const nonFinalNum = hasNonFinal ? Number(entry.nonFinalScore) : null;
 
     let combinedScore = null;
-    if (primaryScore !== null && nonFinalNum !== null) {
+    if (hasNonFinal && primaryScore !== null) {
       combinedScore = Number((0.5 * nonFinalNum + 0.5 * primaryScore).toFixed(2));
-    } else if (nonFinalNum !== null) {
+    } else if (hasNonFinal) {
       combinedScore = Number(nonFinalNum.toFixed(2));
     } else if (primaryScore !== null) {
       combinedScore = Number(primaryScore.toFixed(2));
@@ -702,7 +725,9 @@ export default function ERaporDinasPanel({
 
     const computedFinal =
       combinedScore !== null
-        ? clampScore(combinedScore + adjNum)
+        ? hasAdj
+          ? clampScore(combinedScore + adjNum)
+          : combinedScore
         : hasAdj
         ? clampScore(adjNum)
         : null;

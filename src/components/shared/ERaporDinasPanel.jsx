@@ -471,20 +471,32 @@ export default function ERaporDinasPanel({
 
   const loadTeacherReportData = useCallback(async () => {
     try {
-      const [{ data: subjRows, error: sErr }, { data: gradeRows, error: gErr }] =
-        await Promise.all([
-          supabase
-            .from('report_subjects')
-            .select('id, code, name, report_label, target_classes, target_grades, merged_into_subject_id, kktp, is_active')
-            .eq('is_active', true),
-          supabase
-            .from('report_grades')
-            .select(
-              'student_id, class_name, subject_id, final_score, competency_desc, highest_desc, lowest_desc'
-            ),
-        ]);
+      const [{ data: setRow }, { data: subjRows, error: sErr }] = await Promise.all([
+        supabase
+          .from('report_settings')
+          .select('academic_year, semester')
+          .order('id', { ascending: true })
+          .limit(1)
+          .maybeSingle(),
+        supabase
+          .from('report_subjects')
+          .select('id, code, name, report_label, target_classes, target_grades, merged_into_subject_id, kktp, is_active')
+          .eq('is_active', true),
+      ]);
 
       if (sErr) throw sErr;
+
+      const activeAy = setRow?.academic_year || schoolYear || '2026/2027';
+      const activeSem = setRow?.semester || 'Ganjil';
+
+      const { data: gradeRows, error: gErr } = await supabase
+        .from('report_grades')
+        .select(
+          'student_id, class_name, subject_id, final_score, competency_desc, highest_desc, lowest_desc, academic_year, semester'
+        )
+        .eq('academic_year', activeAy)
+        .eq('semester', activeSem);
+
       if (gErr) throw gErr;
 
       const sMap = new Map();
@@ -496,7 +508,7 @@ export default function ERaporDinasPanel({
     } catch {
       // Biarkan fallback berjalan bila tabel belum tersedia
     }
-  }, []);
+  }, [schoolYear]);
 
   useEffect(() => {
     loadTeacherReportData();

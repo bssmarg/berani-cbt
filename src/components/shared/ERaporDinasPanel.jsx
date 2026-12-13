@@ -110,7 +110,9 @@ function isSubjectAllowedForClass(subj, className) {
   if (!cls || cls === 'ALL') return true;
   const targets = normalizeTargetClassesList(subj?.target_classes);
   if (targets.length === 0) return true;
-  return targets.includes(cls);
+  if (targets.includes(cls)) return true;
+  const compactCls = cls.replace(/[^A-Z0-9]/g, '');
+  return targets.some((t) => t.replace(/[^A-Z0-9]/g, '') === compactCls);
 }
 
 function canonicalSubjectKey(name) {
@@ -580,10 +582,21 @@ export default function ERaporDinasPanel({
           gr?.nilai_akhir,
           gr?.nilai,
           gr?.grade,
+          gr?.nilai_rapor,
         ];
         const resolvedScore = candidates.find((v) => isValidNumber(v)) ?? null;
+        const resolvedSubjectRef =
+          gr?.subject_id ??
+          gr?.subject_code ??
+          gr?.subject_name ??
+          gr?.subject ??
+          gr?.mapel ??
+          gr?.mata_pelajaran ??
+          gr?.nama_mapel ??
+          null;
         return {
           ...gr,
+          subject_id: gr?.subject_id ?? resolvedSubjectRef,
           final_score: resolvedScore,
         };
       });
@@ -621,10 +634,14 @@ export default function ERaporDinasPanel({
       };
 
       const periodMatchedGrades = allGrades.filter(isPeriodMatched);
-      const periodMatchedKeys = new Set(periodMatchedGrades.map(buildGradeLookupKey));
+      const validPeriodMatchedKeys = new Set(
+        periodMatchedGrades
+          .filter((gr) => isValidNumber(gr.final_score))
+          .map(buildGradeLookupKey)
+      );
       const fallbackUnmatchedGrades = allGrades.filter((gr) => {
         const k = buildGradeLookupKey(gr);
-        return !periodMatchedKeys.has(k) && isValidNumber(gr.final_score);
+        return !validPeriodMatchedKeys.has(k) && isValidNumber(gr.final_score);
       });
 
       const finalGradesToUse =

@@ -24,6 +24,7 @@ export default function ReportLedgerPrintPanel({
   const [semester, setSemester] = useState('Ganjil');
   const [selectedClass, setSelectedClass] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [sortByRank, setSortByRank] = useState(true);
 
   const [loadingLedger, setLoadingLedger] = useState(false);
   const [gradeRows, setGradeRows] = useState([]);
@@ -162,7 +163,7 @@ export default function ReportLedgerPrintPanel({
   }, [loadLedgerData]);
 
   const enrichedLedgerRows = useMemo(() => {
-    return classStudents.map((stu, idx) => {
+    const baseRows = classStudents.map((stu, idx) => {
       const sid = String(stu.id);
       const hr = homeroomMap[sid] || {
         sick_days: 0,
@@ -209,7 +210,52 @@ export default function ReportLedgerPrintPanel({
         p5,
       };
     });
-  }, [classStudents, homeroomMap, p5Map, gradeRows]);
+
+    // Hitung peringkat berdasarkan rata-rata nilai (nilai sama = peringkat sama)
+    const rankedByScore = [...baseRows].sort((a, b) => {
+      const aVal = a.avgScore !== null ? a.avgScore : -Infinity;
+      const bVal = b.avgScore !== null ? b.avgScore : -Infinity;
+      if (bVal !== aVal) return bVal - aVal;
+      return String(a.student.name || '').localeCompare(String(b.student.name || ''));
+    });
+
+    const rankByStudentId = new Map();
+    let currentRank = 0;
+    rankedByScore.forEach((item, index) => {
+      if (item.avgScore === null) {
+        rankByStudentId.set(String(item.student.id), null);
+        return;
+      }
+      if (index === 0) {
+        currentRank = 1;
+      } else {
+        const prev = rankedByScore[index - 1];
+        if (prev.avgScore !== item.avgScore) {
+          currentRank = index + 1;
+        }
+      }
+      rankByStudentId.set(String(item.student.id), currentRank);
+    });
+
+    const withRank = baseRows.map((row) => ({
+      ...row,
+      rank: rankByStudentId.get(String(row.student.id)) ?? null,
+    }));
+
+    const ordered = sortByRank
+      ? [...withRank].sort((a, b) => {
+          const aRank = a.rank ?? Number.MAX_SAFE_INTEGER;
+          const bRank = b.rank ?? Number.MAX_SAFE_INTEGER;
+          if (aRank !== bRank) return aRank - bRank;
+          return String(a.student.name || '').localeCompare(String(b.student.name || ''));
+        })
+      : withRank;
+
+    return ordered.map((row, idx) => ({
+      ...row,
+      no: idx + 1,
+    }));
+  }, [classStudents, homeroomMap, p5Map, gradeRows, sortByRank]);
 
   const handleExportExcel = () => {
     if (!selectedClass || enrichedLedgerRows.length === 0) {
@@ -219,6 +265,7 @@ export default function ReportLedgerPrintPanel({
 
     const exportData = enrichedLedgerRows.map((row) => ({
       No: row.no,
+      Ranking: row.rank ?? '-',
       No_Peserta: row.student.exam_number || '-',
       NISN_Username: row.student.username || '-',
       Nama_Siswa: row.student.name || '-',
@@ -267,6 +314,7 @@ export default function ReportLedgerPrintPanel({
         (r) => `
         <tr>
           <td style="text-align:center;">${r.no}</td>
+          <td style="text-align:center; font-weight:bold;">${r.rank ? '#' + r.rank : '-'}</td>
           <td>${r.student.exam_number || r.student.username || '-'}</td>
           <td><strong>${r.student.name || '-'}</strong></td>
           <td style="text-align:center; font-weight:bold;">${r.avgScore !== null ? r.avgScore : '-'}</td>
@@ -311,6 +359,7 @@ export default function ReportLedgerPrintPanel({
           <thead>
             <tr>
               <th>No</th>
+              <th>Rank</th>
               <th>No. Peserta</th>
               <th>Nama Siswa</th>
               <th>Rata-Rata</th>
@@ -448,6 +497,37 @@ export default function ReportLedgerPrintPanel({
         </div>
       </div>
 
+      {/* Bar Indikator & Mode Urutan */}
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-white px-4 py-2.5 rounded-xl border border-slate-200 text-xs">
+        <span className="text-slate-600">
+          Mode urutan saat ini: <b>{sortByRank ? 'Ranking Tertinggi (1 → dst.)' : 'Abjad Nama Siswa (A–Z)'}</b>
+        </span>
+        <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+          <button
+            type="button"
+            onClick={() => setSortByRank(true)}
+            className={`px-3 py-1 rounded-md font-bold transition ${
+              sortByRank
+                ? 'bg-indigo-600 text-white shadow-2xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Urut Ranking
+          </button>
+          <button
+            type="button"
+            onClick={() => setSortByRank(false)}
+            className={`px-3 py-1 rounded-md font-bold transition ${
+              !sortByRank
+                ? 'bg-indigo-600 text-white shadow-2xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Urut Nama
+          </button>
+        </div>
+      </div>
+
       {/* Tabel Leger */}
       {!selectedClass ? (
         <div className="bg-slate-50 border border-dashed border-slate-300 rounded-2xl p-10 text-center text-xs sm:text-sm text-slate-500">
@@ -466,6 +546,7 @@ export default function ReportLedgerPrintPanel({
             <thead className="bg-slate-50 text-slate-600 text-[11px] uppercase border-b border-slate-200">
               <tr>
                 <th className="px-3 py-3 w-12 text-center">No</th>
+                <th className="px-3 py-3 w-20 text-center">Ranking</th>
                 <th className="px-3 py-3">Siswa</th>
                 <th className="px-3 py-3 text-center">Rata-Rata</th>
                 <th className="px-2 py-3 text-center">S / I / A</th>
@@ -479,6 +560,27 @@ export default function ReportLedgerPrintPanel({
                 <tr key={row.student.id} className="hover:bg-slate-50/70 align-top">
                   <td className="px-3 py-3 text-center text-xs font-bold text-slate-400">
                     {row.no}
+                  </td>
+                  <td className="px-3 py-3 text-center">
+                    {row.rank === 1 ? (
+                      <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-300 font-extrabold text-xs">
+                        #1
+                      </span>
+                    ) : row.rank === 2 ? (
+                      <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-slate-200 text-slate-800 border border-slate-300 font-extrabold text-xs">
+                        #2
+                      </span>
+                    ) : row.rank === 3 ? (
+                      <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-orange-100 text-orange-800 border border-orange-300 font-extrabold text-xs">
+                        #3
+                      </span>
+                    ) : row.rank ? (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 font-bold text-xs">
+                        #{row.rank}
+                      </span>
+                    ) : (
+                      <span className="text-slate-400 text-xs">-</span>
+                    )}
                   </td>
                   <td className="px-3 py-3">
                     <p className="font-bold text-slate-800">{row.student.name}</p>
@@ -517,7 +619,7 @@ export default function ReportLedgerPrintPanel({
               ))}
               {enrichedLedgerRows.length === 0 && (
                 <tr>
-                  <td colSpan="7" className="text-center py-8 text-slate-400 text-xs">
+                  <td colSpan="8" className="text-center py-8 text-slate-400 text-xs">
                     Tidak ada data siswa pada kelas {selectedClass}.
                   </td>
                 </tr>

@@ -40,27 +40,26 @@ const INITIAL_STUDENT_FORM = {
   username: '',
   password: '',
   class_name: '',
+  exam_number: '',
   nis: '',
   nisn: '',
-  exam_number: '',
   gender: 'L',
   birth_place: '',
   birth_date: '',
   religion: 'Islam',
   family_status: 'Anak Kandung',
   child_order: '',
-  address: '',
-  phone: '',
+  student_address: '',
+  student_phone: '',
   previous_school: '',
-  accepted_class: '',
+  accepted_grade: '',
   accepted_date: '',
   father_name: '',
   mother_name: '',
-  father_job: '',
-  mother_job: '',
-  parent_occupation: '',
   parent_address: '',
   parent_phone: '',
+  father_job: '',
+  mother_job: '',
   guardian_name: '',
   guardian_address: '',
   guardian_phone: '',
@@ -138,10 +137,12 @@ function normalizeDateCell(raw) {
   return str;
 }
 
-function parseChildOrderCell(raw) {
+function parseChildOrderInt(raw) {
   if (raw === undefined || raw === null || String(raw).trim() === '') return null;
-  const num = Number(String(raw).replace(/[^0-9]/g, ''));
-  return Number.isFinite(num) && num > 0 ? num : String(raw).trim();
+  const digits = String(raw).replace(/[^0-9]/g, '');
+  if (!digits) return null;
+  const num = parseInt(digits, 10);
+  return Number.isFinite(num) && num > 0 ? num : null;
 }
 
 export default function ReportAdminModule() {
@@ -248,13 +249,15 @@ export default function ReportAdminModule() {
           await Promise.all([
             supabase
               .from('users')
-              .select('id, name, username, class_name, photo_url')
+              .select('id, name, username, class_name, exam_number, photo_url')
               .eq('role', 'siswa')
               .order('class_name', { ascending: true })
               .order('name', { ascending: true }),
             supabase
               .from('report_student_profiles')
-              .select('*'),
+              .select(
+                'student_id, nis, nisn, gender, birth_place, birth_date, religion, family_status, child_order, student_address, student_phone, previous_school, accepted_grade, accepted_date, father_name, mother_name, parent_address, parent_phone, father_job, mother_job, guardian_name, guardian_address, guardian_phone, guardian_job, updated_at'
+              ),
           ]);
         if (uErr) throw uErr;
         if (pErr) throw pErr;
@@ -384,7 +387,7 @@ export default function ReportAdminModule() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab]);
 
-  // --- TEMPLATE & IMPORT EXCEL MASTER SISWA (LENGKAP BIODATA RAPOR) ---
+  // --- TEMPLATE & IMPORT EXCEL MASTER SISWA (SELARAS SKEMA SUPABASE) ---
   const handleDownloadStudentTemplate = () => {
     const sampleRows = [
       {
@@ -392,27 +395,26 @@ export default function ReportAdminModule() {
         username: '0091234561',
         password: '123',
         kelas: 'X-A',
+        no_peserta: '10-001',
         nis: '252610001',
         nisn: '0091234561',
-        no_peserta: '10-001',
         jenis_kelamin: 'L',
         tempat_lahir: 'Bandung',
         tanggal_lahir: '2010-05-14',
         agama: 'Islam',
         status_dalam_keluarga: 'Anak Kandung',
         anak_ke: 1,
-        alamat: 'Jl. Melati No. 12, Garut',
-        no_hp: '081234567890',
+        alamat_siswa: 'Jl. Melati No. 12, Garut',
+        no_hp_siswa: '081234567890',
         sekolah_asal: 'SMPN 1 Garut',
         diterima_di_kelas: 'X-A',
         tanggal_diterima: '2026-07-13',
         nama_ayah: 'Hendra Saputra',
         nama_ibu: 'Siti Nurhaliza',
-        pekerjaan_ayah: 'Wiraswasta',
-        pekerjaan_ibu: 'Ibu Rumah Tangga',
-        pekerjaan_orang_tua: 'Wiraswasta / IRT',
         alamat_orang_tua: 'Jl. Melati No. 12, Garut',
         no_hp_ortu: '081234567891',
+        pekerjaan_ayah: 'Wiraswasta',
+        pekerjaan_ibu: 'Ibu Rumah Tangga',
         nama_wali: '',
         alamat_wali: '',
         no_hp_wali: '',
@@ -424,27 +426,26 @@ export default function ReportAdminModule() {
         username: '0091234562',
         password: '123',
         kelas: 'X-A',
+        no_peserta: '10-002',
         nis: '252610002',
         nisn: '0091234562',
-        no_peserta: '10-002',
         jenis_kelamin: 'P',
         tempat_lahir: 'Garut',
         tanggal_lahir: '2010-08-21',
         agama: 'Islam',
         status_dalam_keluarga: 'Anak Kandung',
         anak_ke: 2,
-        alamat: 'Jl. Kenanga No. 45, Garut',
-        no_hp: '081345678901',
+        alamat_siswa: 'Jl. Kenanga No. 45, Garut',
+        no_hp_siswa: '081345678901',
         sekolah_asal: 'MTsN 1 Garut',
         diterima_di_kelas: 'X-A',
         tanggal_diterima: '2026-07-13',
         nama_ayah: 'Dedi Kurniawan',
         nama_ibu: 'Rina Marlina',
-        pekerjaan_ayah: 'ASN / Guru',
-        pekerjaan_ibu: 'Perawat',
-        pekerjaan_orang_tua: 'ASN / Perawat',
         alamat_orang_tua: 'Jl. Kenanga No. 45, Garut',
         no_hp_ortu: '081345678902',
+        pekerjaan_ayah: 'ASN / Guru',
+        pekerjaan_ibu: 'Perawat',
         nama_wali: '',
         alamat_wali: '',
         no_hp_wali: '',
@@ -454,30 +455,29 @@ export default function ReportAdminModule() {
     ];
 
     const guideRows = [
-      { kolom: 'nama', wajib: 'Ya', keterangan: 'Nama lengkap peserta didik sesuai rapor/ijazah' },
-      { kolom: 'username', wajib: 'Ya', keterangan: 'Username login akun siswa (umumnya NISN atau NIS)' },
+      { kolom: 'nama', wajib: 'Ya', keterangan: 'Nama lengkap peserta didik (tabel users.name)' },
+      { kolom: 'username', wajib: 'Ya', keterangan: 'Username login akun siswa (tabel users.username)' },
       { kolom: 'password', wajib: 'Disarankan', keterangan: 'Password awal akun siswa (default 123 jika kosong)' },
-      { kolom: 'kelas', wajib: 'Disarankan', keterangan: 'Nama rombel aktif siswa, misal X-A atau 10.1' },
-      { kolom: 'nis', wajib: 'Opsional', keterangan: 'Nomor Induk Siswa di sekolah' },
-      { kolom: 'nisn', wajib: 'Opsional', keterangan: 'Nomor Induk Siswa Nasional (10 digit)' },
-      { kolom: 'no_peserta', wajib: 'Opsional', keterangan: 'Nomor peserta ujian/seleksi masuk jika ada' },
+      { kolom: 'kelas', wajib: 'Disarankan', keterangan: 'Rombel aktif siswa, misal X-A (tabel users.class_name)' },
+      { kolom: 'no_peserta', wajib: 'Opsional', keterangan: 'Nomor peserta ujian/seleksi (tabel users.exam_number)' },
+      { kolom: 'nis', wajib: 'Opsional', keterangan: 'Nomor Induk Siswa di sekolah (report_student_profiles.nis)' },
+      { kolom: 'nisn', wajib: 'Opsional', keterangan: 'Nomor Induk Siswa Nasional (report_student_profiles.nisn)' },
       { kolom: 'jenis_kelamin', wajib: 'Opsional', keterangan: 'Isi L (Laki-laki) atau P (Perempuan)' },
       { kolom: 'tempat_lahir', wajib: 'Opsional', keterangan: 'Kota/kabupaten tempat lahir' },
       { kolom: 'tanggal_lahir', wajib: 'Opsional', keterangan: 'Format YYYY-MM-DD (contoh: 2010-05-14)' },
       { kolom: 'agama', wajib: 'Opsional', keterangan: 'Contoh: Islam, Kristen, Katolik, Hindu, Buddha, Khonghucu' },
       { kolom: 'status_dalam_keluarga', wajib: 'Opsional', keterangan: 'Contoh: Anak Kandung / Anak Angkat' },
-      { kolom: 'anak_ke', wajib: 'Opsional', keterangan: 'Urutan anak dalam keluarga (angka: 1, 2, 3...)' },
-      { kolom: 'alamat', wajib: 'Opsional', keterangan: 'Alamat tempat tinggal peserta didik' },
-      { kolom: 'no_hp', wajib: 'Opsional', keterangan: 'Nomor HP / telepon rumah siswa' },
-      { kolom: 'sekolah_asal', wajib: 'Opsional', keterangan: 'Nama SMP/MTs asal sebelum masuk sekolah' },
-      { kolom: 'diterima_di_kelas', wajib: 'Opsional', keterangan: 'Kelas awal saat diterima di sekolah ini' },
-      { kolom: 'tanggal_diterima', wajib: 'Opsional', keterangan: 'Tanggal diterima di sekolah (YYYY-MM-DD)' },
-      { kolom: 'nama_ayah / nama_ibu', wajib: 'Opsional', keterangan: 'Nama lengkap ayah dan ibu kandung' },
-      { kolom: 'pekerjaan_ayah / pekerjaan_ibu', wajib: 'Opsional', keterangan: 'Pekerjaan ayah dan ibu' },
-      { kolom: 'pekerjaan_orang_tua', wajib: 'Opsional', keterangan: 'Ringkasan pekerjaan orang tua jika dipakai terpisah' },
-      { kolom: 'alamat_orang_tua / no_hp_ortu', wajib: 'Opsional', keterangan: 'Alamat dan nomor kontak orang tua' },
-      { kolom: 'nama_wali / alamat_wali / no_hp_wali / pekerjaan_wali', wajib: 'Opsional', keterangan: 'Diisi jika peserta didik memiliki wali khusus' },
-      { kolom: 'photo_url', wajib: 'Opsional', keterangan: 'URL foto formal siswa (opsional)' },
+      { kolom: 'anak_ke', wajib: 'Opsional', keterangan: 'Urutan anak dalam keluarga (angka bulat: 1, 2, 3...)' },
+      { kolom: 'alamat_siswa', wajib: 'Opsional', keterangan: 'Alamat tempat tinggal siswa (student_address)' },
+      { kolom: 'no_hp_siswa', wajib: 'Opsional', keterangan: 'Nomor HP / telepon siswa (student_phone)' },
+      { kolom: 'sekolah_asal', wajib: 'Opsional', keterangan: 'Nama SMP/MTs asal (previous_school)' },
+      { kolom: 'diterima_di_kelas', wajib: 'Opsional', keterangan: 'Kelas awal diterima di sekolah (accepted_grade)' },
+      { kolom: 'tanggal_diterima', wajib: 'Opsional', keterangan: 'Tanggal diterima di sekolah (accepted_date, YYYY-MM-DD)' },
+      { kolom: 'nama_ayah / nama_ibu', wajib: 'Opsional', keterangan: 'Nama lengkap ayah & ibu (father_name, mother_name)' },
+      { kolom: 'alamat_orang_tua / no_hp_ortu', wajib: 'Opsional', keterangan: 'Alamat & HP orang tua (parent_address, parent_phone)' },
+      { kolom: 'pekerjaan_ayah / pekerjaan_ibu', wajib: 'Opsional', keterangan: 'Pekerjaan ayah & ibu (father_job, mother_job)' },
+      { kolom: 'nama_wali / alamat_wali / no_hp_wali / pekerjaan_wali', wajib: 'Opsional', keterangan: 'Data wali siswa jika ada (guardian_*)' },
+      { kolom: 'photo_url', wajib: 'Opsional', keterangan: 'URL foto formal siswa (users.photo_url)' },
     ];
 
     const wsData = XLSX.utils.json_to_sheet(sampleRows);
@@ -486,7 +486,7 @@ export default function ReportAdminModule() {
     }));
 
     const wsGuide = XLSX.utils.json_to_sheet(guideRows);
-    wsGuide['!cols'] = [{ wch: 28 }, { wch: 14 }, { wch: 56 }];
+    wsGuide['!cols'] = [{ wch: 30 }, { wch: 14 }, { wch: 58 }];
 
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, wsData, 'Data_Biodata_Siswa');
@@ -515,9 +515,9 @@ export default function ReportAdminModule() {
 
             const password = pickCell(r, ['password', 'sandi']) || '123';
             const className = pickCell(r, ['kelas', 'class_name', 'rombel']).toUpperCase();
+            const examNumber = pickCell(r, ['no_peserta', 'exam_number']);
             const nis = pickCell(r, ['nis', 'student_nis']);
             const nisn = pickCell(r, ['nisn', 'student_nisn']);
-            const examNumber = pickCell(r, ['no_peserta', 'exam_number']);
             const rawGender = pickCell(r, ['jenis_kelamin', 'gender', 'jk']).toUpperCase();
             const gender = rawGender === 'P' || rawGender.startsWith('PEREMPUAN') ? 'P' : 'L';
             const birthPlace = pickCell(r, ['tempat_lahir', 'birth_place']);
@@ -527,37 +527,49 @@ export default function ReportAdminModule() {
             const religion = pickCell(r, ['agama', 'religion']) || 'Islam';
             const familyStatus =
               pickCell(r, ['status_dalam_keluarga', 'family_status']) || 'Anak Kandung';
-            const childOrder = parseChildOrderCell(
+            const childOrder = parseChildOrderInt(
               pickCell(r, ['anak_ke', 'child_order'])
             );
-            const address = pickCell(r, ['alamat', 'address', 'alamat_siswa']);
-            const phone = pickCell(r, ['no_hp', 'phone', 'telepon', 'no_telepon']);
+            const studentAddress = pickCell(r, [
+              'alamat_siswa',
+              'student_address',
+              'alamat',
+              'address',
+            ]);
+            const studentPhone = pickCell(r, [
+              'no_hp_siswa',
+              'student_phone',
+              'no_hp',
+              'phone',
+              'telepon',
+            ]);
             const previousSchool = pickCell(r, [
               'sekolah_asal',
               'previous_school',
               'asal_sekolah',
             ]);
-            const acceptedClass =
-              pickCell(r, ['diterima_di_kelas', 'accepted_class', 'kelas_diterima']).toUpperCase() ||
-              className;
+            const acceptedGrade =
+              pickCell(r, [
+                'diterima_di_kelas',
+                'accepted_grade',
+                'accepted_class',
+                'kelas_diterima',
+              ]).toUpperCase() || className;
             const acceptedDate = normalizeDateCell(
               pickCell(r, ['tanggal_diterima', 'accepted_date', 'tgl_diterima'])
             );
             const fatherName = pickCell(r, ['nama_ayah', 'father_name', 'ayah']);
             const motherName = pickCell(r, ['nama_ibu', 'mother_name', 'ibu']);
-            const fatherJob = pickCell(r, ['pekerjaan_ayah', 'father_job']);
-            const motherJob = pickCell(r, ['pekerjaan_ibu', 'mother_job']);
-            const parentOccupation =
-              pickCell(r, ['pekerjaan_orang_tua', 'parent_occupation', 'pekerjaan_ortu']) ||
-              [fatherJob, motherJob].filter(Boolean).join(' / ');
             const parentAddress =
-              pickCell(r, ['alamat_orang_tua', 'parent_address', 'alamat_ortu']) || address;
+              pickCell(r, ['alamat_orang_tua', 'parent_address', 'alamat_ortu']) || studentAddress;
             const parentPhone = pickCell(r, [
               'no_hp_ortu',
               'parent_phone',
               'telepon_orang_tua',
               'no_hp_orang_tua',
             ]);
+            const fatherJob = pickCell(r, ['pekerjaan_ayah', 'father_job']);
+            const motherJob = pickCell(r, ['pekerjaan_ibu', 'mother_job']);
             const guardianName = pickCell(r, ['nama_wali', 'guardian_name', 'wali']);
             const guardianAddress = pickCell(r, ['alamat_wali', 'guardian_address']);
             const guardianPhone = pickCell(r, ['no_hp_wali', 'guardian_phone', 'telepon_wali']);
@@ -571,35 +583,33 @@ export default function ReportAdminModule() {
                 password,
                 role: 'siswa',
                 class_name: className || null,
+                exam_number: examNumber || null,
                 ...(photoUrl ? { photo_url: photoUrl } : {}),
               },
               profileFields: {
                 nis: nis || null,
                 nisn: nisn || null,
-                exam_number: examNumber || null,
                 gender,
                 birth_place: birthPlace || null,
                 birth_date: birthDate || null,
                 religion: religion || null,
                 family_status: familyStatus || null,
                 child_order: childOrder,
-                address: address || null,
-                phone: phone || null,
+                student_address: studentAddress || null,
+                student_phone: studentPhone || null,
                 previous_school: previousSchool || null,
-                accepted_class: acceptedClass || null,
+                accepted_grade: acceptedGrade || null,
                 accepted_date: acceptedDate || null,
                 father_name: fatherName || null,
                 mother_name: motherName || null,
-                father_job: fatherJob || null,
-                mother_job: motherJob || null,
-                parent_occupation: parentOccupation || null,
                 parent_address: parentAddress || null,
                 parent_phone: parentPhone || null,
+                father_job: fatherJob || null,
+                mother_job: motherJob || null,
                 guardian_name: guardianName || null,
                 guardian_address: guardianAddress || null,
                 guardian_phone: guardianPhone || null,
                 guardian_job: guardianJob || null,
-                photo_url: photoUrl || null,
                 updated_at: new Date().toISOString(),
               },
             };
@@ -696,16 +706,17 @@ export default function ReportAdminModule() {
     }
   };
 
-  // Simpan Siswa Manual (users + report_student_profiles lengkap)
+  // Simpan Siswa Manual (users + report_student_profiles sesuai kolom asli DB)
   const handleSaveStudent = async (e) => {
     e.preventDefault();
     const cleanName = String(studentForm.name ?? '').trim();
     const cleanUsername = String(studentForm.username ?? '').trim();
     const cleanPassword = String(studentForm.password ?? '').trim();
     const cleanClass = String(studentForm.class_name ?? '').trim().toUpperCase();
+    const cleanExamNumber = String(studentForm.exam_number ?? '').trim() || null;
 
     if (!cleanName || !cleanUsername) {
-      showNotice('Nama dan username/NIS siswa wajib diisi.', 'error');
+      showNotice('Nama dan username siswa wajib diisi.', 'error');
       return;
     }
     if (!studentForm.id && !cleanPassword) {
@@ -727,6 +738,7 @@ export default function ReportAdminModule() {
             password: cleanPassword,
             role: 'siswa',
             class_name: cleanClass || null,
+            exam_number: cleanExamNumber,
             ...(cleanPhoto ? { photo_url: cleanPhoto } : {}),
           })
           .select('id')
@@ -738,6 +750,7 @@ export default function ReportAdminModule() {
           name: cleanName,
           username: cleanUsername,
           class_name: cleanClass || null,
+          exam_number: cleanExamNumber,
           ...(cleanPhoto ? { photo_url: cleanPhoto } : {}),
         };
         if (cleanPassword) {
@@ -750,17 +763,11 @@ export default function ReportAdminModule() {
         if (uErr) throw uErr;
       }
 
-      const cleanFatherJob = String(studentForm.father_job ?? '').trim() || null;
-      const cleanMotherJob = String(studentForm.mother_job ?? '').trim() || null;
-      const cleanParentOcc =
-        String(studentForm.parent_occupation ?? '').trim() ||
-        [cleanFatherJob, cleanMotherJob].filter(Boolean).join(' / ') ||
-        null;
-      const cleanAddress = String(studentForm.address ?? '').trim() || null;
+      const cleanStudentAddr = String(studentForm.student_address ?? '').trim() || null;
       const cleanParentAddr =
-        String(studentForm.parent_address ?? '').trim() || cleanAddress || null;
-      const cleanAcceptedClass =
-        String(studentForm.accepted_class ?? '').trim().toUpperCase() || cleanClass || null;
+        String(studentForm.parent_address ?? '').trim() || cleanStudentAddr || null;
+      const cleanAcceptedGrade =
+        String(studentForm.accepted_grade ?? '').trim().toUpperCase() || cleanClass || null;
 
       const { error: pErr } = await supabase
         .from('report_student_profiles')
@@ -769,30 +776,27 @@ export default function ReportAdminModule() {
             student_id: String(studentUserId),
             nis: String(studentForm.nis ?? '').trim() || null,
             nisn: String(studentForm.nisn ?? '').trim() || null,
-            exam_number: String(studentForm.exam_number ?? '').trim() || null,
             gender: studentForm.gender || 'L',
             birth_place: String(studentForm.birth_place ?? '').trim() || null,
             birth_date: studentForm.birth_date || null,
             religion: String(studentForm.religion ?? '').trim() || null,
             family_status: String(studentForm.family_status ?? '').trim() || null,
-            child_order: parseChildOrderCell(studentForm.child_order),
-            address: cleanAddress,
-            phone: String(studentForm.phone ?? '').trim() || null,
+            child_order: parseChildOrderInt(studentForm.child_order),
+            student_address: cleanStudentAddr,
+            student_phone: String(studentForm.student_phone ?? '').trim() || null,
             previous_school: String(studentForm.previous_school ?? '').trim() || null,
-            accepted_class: cleanAcceptedClass,
+            accepted_grade: cleanAcceptedGrade,
             accepted_date: studentForm.accepted_date || null,
             father_name: String(studentForm.father_name ?? '').trim() || null,
             mother_name: String(studentForm.mother_name ?? '').trim() || null,
-            father_job: cleanFatherJob,
-            mother_job: cleanMotherJob,
-            parent_occupation: cleanParentOcc,
             parent_address: cleanParentAddr,
             parent_phone: String(studentForm.parent_phone ?? '').trim() || null,
+            father_job: String(studentForm.father_job ?? '').trim() || null,
+            mother_job: String(studentForm.mother_job ?? '').trim() || null,
             guardian_name: String(studentForm.guardian_name ?? '').trim() || null,
             guardian_address: String(studentForm.guardian_address ?? '').trim() || null,
             guardian_phone: String(studentForm.guardian_phone ?? '').trim() || null,
             guardian_job: String(studentForm.guardian_job ?? '').trim() || null,
-            photo_url: cleanPhoto,
             updated_at: new Date().toISOString(),
           },
           { onConflict: 'student_id' }
@@ -817,32 +821,31 @@ export default function ReportAdminModule() {
       username: s.username || '',
       password: '',
       class_name: s.class_name || '',
+      exam_number: s.exam_number || '',
       nis: p.nis || '',
       nisn: p.nisn || '',
-      exam_number: p.exam_number || '',
       gender: p.gender || 'L',
       birth_place: p.birth_place || '',
       birth_date: p.birth_date ? String(p.birth_date).slice(0, 10) : '',
       religion: p.religion || 'Islam',
       family_status: p.family_status || 'Anak Kandung',
       child_order: p.child_order ?? '',
-      address: p.address || '',
-      phone: p.phone || '',
+      student_address: p.student_address || '',
+      student_phone: p.student_phone || '',
       previous_school: p.previous_school || '',
-      accepted_class: p.accepted_class || s.class_name || '',
+      accepted_grade: p.accepted_grade || s.class_name || '',
       accepted_date: p.accepted_date ? String(p.accepted_date).slice(0, 10) : '',
       father_name: p.father_name || '',
       mother_name: p.mother_name || '',
-      father_job: p.father_job || '',
-      mother_job: p.mother_job || '',
-      parent_occupation: p.parent_occupation || '',
       parent_address: p.parent_address || '',
       parent_phone: p.parent_phone || '',
+      father_job: p.father_job || '',
+      mother_job: p.mother_job || '',
       guardian_name: p.guardian_name || '',
       guardian_address: p.guardian_address || '',
       guardian_phone: p.guardian_phone || '',
       guardian_job: p.guardian_job || '',
-      photo_url: p.photo_url || s.photo_url || '',
+      photo_url: s.photo_url || '',
     });
   };
 
@@ -1077,12 +1080,13 @@ export default function ReportAdminModule() {
         s.name,
         s.username,
         s.class_name,
+        s.exam_number,
         p.nis,
         p.nisn,
         p.father_name,
         p.mother_name,
         p.previous_school,
-        p.address,
+        p.student_address,
       ]
         .filter(Boolean)
         .join(' ')
@@ -1998,7 +2002,7 @@ export default function ReportAdminModule() {
                   Import Massal Master Siswa &amp; Biodata Rapor (.xlsx)
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
-                  Input banyak siswa sekaligus lewat Excel. Template mencakup akun login (<b>nama</b>, <b>username</b>, <b>password</b>, <b>kelas</b>) serta biodata lengkap rapor (<b>nis</b>, <b>nisn</b>, <b>no_peserta</b>, <b>jenis_kelamin</b>, <b>tempat_lahir</b>, <b>tanggal_lahir</b>, <b>agama</b>, <b>status_dalam_keluarga</b>, <b>anak_ke</b>, <b>alamat</b>, <b>no_hp</b>, <b>sekolah_asal</b>, <b>diterima_di_kelas</b>, <b>tanggal_diterima</b>, data orang tua &amp; wali).
+                  Input banyak siswa sekaligus lewat Excel ke tabel <b>users</b> dan <b>report_student_profiles</b>. Template mencakup akun login (<b>nama</b>, <b>username</b>, <b>password</b>, <b>kelas</b>, <b>no_peserta</b>) serta biodata rapor (<b>nis</b>, <b>nisn</b>, <b>jenis_kelamin</b>, <b>tempat_lahir</b>, <b>tanggal_lahir</b>, <b>agama</b>, <b>status_dalam_keluarga</b>, <b>anak_ke</b>, <b>alamat_siswa</b>, <b>no_hp_siswa</b>, <b>sekolah_asal</b>, <b>diterima_di_kelas</b>, <b>tanggal_diterima</b>, data orang tua &amp; wali).
                 </p>
               </div>
             </div>
@@ -2206,8 +2210,8 @@ export default function ReportAdminModule() {
                   <input
                     className={inputClass}
                     placeholder="Alamat lengkap tempat tinggal siswa"
-                    value={studentForm.address}
-                    onChange={(e) => setStudentForm({ ...studentForm, address: e.target.value })}
+                    value={studentForm.student_address}
+                    onChange={(e) => setStudentForm({ ...studentForm, student_address: e.target.value })}
                   />
                 </div>
                 <div>
@@ -2215,8 +2219,8 @@ export default function ReportAdminModule() {
                   <input
                     className={inputClass}
                     placeholder="08xxxxxxxxxx"
-                    value={studentForm.phone}
-                    onChange={(e) => setStudentForm({ ...studentForm, phone: e.target.value })}
+                    value={studentForm.student_phone}
+                    onChange={(e) => setStudentForm({ ...studentForm, student_phone: e.target.value })}
                   />
                 </div>
                 <div>
@@ -2233,8 +2237,8 @@ export default function ReportAdminModule() {
                   <input
                     className={inputClass}
                     placeholder="Contoh: X-A"
-                    value={studentForm.accepted_class}
-                    onChange={(e) => setStudentForm({ ...studentForm, accepted_class: e.target.value })}
+                    value={studentForm.accepted_grade}
+                    onChange={(e) => setStudentForm({ ...studentForm, accepted_grade: e.target.value })}
                   />
                 </div>
                 <div>
@@ -2301,17 +2305,6 @@ export default function ReportAdminModule() {
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Pekerjaan Orang Tua (Gabungan)</label>
-                  <input
-                    className={inputClass}
-                    placeholder="Otomatis terisi jika kosong"
-                    value={studentForm.parent_occupation}
-                    onChange={(e) =>
-                      setStudentForm({ ...studentForm, parent_occupation: e.target.value })
-                    }
-                  />
-                </div>
-                <div>
                   <label className="block text-[11px] font-bold text-slate-600 mb-1">No. HP Orang Tua</label>
                   <input
                     className={inputClass}
@@ -2320,7 +2313,7 @@ export default function ReportAdminModule() {
                     onChange={(e) => setStudentForm({ ...studentForm, parent_phone: e.target.value })}
                   />
                 </div>
-                <div className="sm:col-span-2">
+                <div className="sm:col-span-3">
                   <label className="block text-[11px] font-bold text-slate-600 mb-1">Alamat Orang Tua</label>
                   <input
                     className={inputClass}

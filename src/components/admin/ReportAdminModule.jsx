@@ -67,8 +67,27 @@ const INITIAL_STUDENT_FORM = {
   photo_url: '',
 };
 
+function normalizeToken(raw) {
+  return String(raw ?? '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toUpperCase();
+}
+
+function normalizeSemesterKey(raw) {
+  const s = normalizeToken(raw);
+  if (!s) return '';
+  if (s === '1' || s === 'GANJIL' || s === 'GASAL' || s === 'SEMESTER 1' || s === 'SMT 1') {
+    return 'SEMESTER_1';
+  }
+  if (s === '2' || s === 'GENAP' || s === 'SEMESTER 2' || s === 'SMT 2') {
+    return 'SEMESTER_2';
+  }
+  return s;
+}
+
 function normalizeClassKey(raw) {
-  return String(raw ?? '').trim().toUpperCase();
+  return normalizeToken(raw);
 }
 
 function normalizeClassList(raw) {
@@ -154,6 +173,47 @@ function hasValidScore(val) {
   if (typeof val === 'string' && val.trim() === '') return false;
   const num = Number(val);
   return Number.isFinite(num);
+}
+
+function selectActiveGradeRows(allGradeRows, activeYear, activeSemester) {
+  const rows = Array.isArray(allGradeRows) ? allGradeRows : [];
+  if (rows.length === 0) return [];
+
+  const normYear = normalizeToken(activeYear);
+  const normSem = normalizeSemesterKey(activeSemester);
+
+  const exactMatches = rows.filter((r) => {
+    const ry = normalizeToken(r.academic_year);
+    const rs = normalizeSemesterKey(r.semester);
+    const yearOk = !normYear || !ry || ry === normYear;
+    const semOk = !normSem || !rs || rs === normSem;
+    return yearOk && semOk;
+  });
+
+  if (exactMatches.length > 0) {
+    return exactMatches;
+  }
+
+  // Fallback seragam untuk semua kelas & semua mapel jika periode di report_settings berbeda dari baris nilai
+  const periodCounts = new Map();
+  rows.forEach((r) => {
+    const key = `${normalizeToken(r.academic_year)}::${normalizeSemesterKey(r.semester)}`;
+    periodCounts.set(key, (periodCounts.get(key) || 0) + 1);
+  });
+
+  let bestKey = '';
+  let bestCount = -1;
+  periodCounts.forEach((count, key) => {
+    if (count > bestCount) {
+      bestCount = count;
+      bestKey = key;
+    }
+  });
+
+  return rows.filter(
+    (r) =>
+      `${normalizeToken(r.academic_year)}::${normalizeSemesterKey(r.semester)}` === bestKey
+  );
 }
 
 export default function ReportAdminModule() {
@@ -357,14 +417,10 @@ export default function ReportAdminModule() {
             .eq('role', 'siswa'),
           supabase
             .from('report_teacher_assignments')
-            .select('id, academic_year, semester, teacher_id, class_name, subject_id, assignment_role')
-            .eq('academic_year', mergedSettings.academic_year)
-            .eq('semester', mergedSettings.semester),
+            .select('id, academic_year, semester, teacher_id, class_name, subject_id, assignment_role'),
           supabase
             .from('report_grades')
-            .select('student_id, class_name, subject_id, final_score')
-            .eq('academic_year', mergedSettings.academic_year)
-            .eq('semester', mergedSettings.semester),
+            .select('student_id, class_name, subject_id, final_score, academic_year, semester'),
         ]);
 
         if (gErr) throw gErr;
@@ -373,6 +429,14 @@ export default function ReportAdminModule() {
         if (stuErr) throw stuErr;
         if (aErr) throw aErr;
         if (grErr) throw grErr;
+
+        const normYear = normalizeToken(mergedSettings.academic_year);
+        const normSem = normalizeSemesterKey(mergedSettings.semester);
+        const matchingAssigns = (assignData || []).filter((a) => {
+          const ay = normalizeToken(a.academic_year);
+          const sm = normalizeSemesterKey(a.semester);
+          return (!normYear || !ay || ay === normYear) && (!normSem || !sm || sm === normSem);
+        });
 
         setTeachers(guruData || []);
         setSubjects(
@@ -383,7 +447,7 @@ export default function ReportAdminModule() {
         );
         setHomerooms(hrData || []);
         setStudents(stuUsers || []);
-        setAssignments(assignData || []);
+        setAssignments(matchingAssigns.length > 0 ? matchingAssigns : assignData || []);
         setGradeSummaryRows(gradesData || []);
       }
     } catch (err) {
@@ -1071,14 +1135,10 @@ export default function ReportAdminModule() {
       const val = normalizeClassKey(a.class_name);
       if (val && !setCls.has(val)) setCls.set(val, val);
     });
-    (gradeSummaryRows || []).forEach((g) => {
-      const val = normalizeClassKey(g.class_name);
-      if (val && !setCls.has(val)) setCls.set(val, val);
-    });
     return [...setCls.values()].sort((a, b) =>
       a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
     );
-  }, [students, homerooms, assignments, gradeSummaryRows]);
+  }, [students, homerooms, assignments]);
 
   const filteredStudents = useMemo(() => {
     const q = studentSearch.trim().toLowerCase();
@@ -1331,14 +1391,13 @@ export default function ReportAdminModule() {
 
   const monitoringRows = useMemo(() => {
     const studentIdsByClass = new Map();
-    const allKnownStudentIds = new Set();
+    const studentClassById = new Map();
 
     (students || []).forEach((s) => {
       const sid = String(s.id ?? '').trim();
-      if (!sid) return;
-      allKnownStudentIds.add(sid);
       const cls = normalizeClassKey(s.class_name);
-      if (!cls) return;
+      if (!sid || !cls) return;
+      studentClassById.set(sid, cls);
       if (!studentIdsByClass.has(cls)) studentIdsByClass.set(cls, new Set());
       studentIdsByClass.get(cls).add(sid);
     });
@@ -1353,24 +1412,31 @@ export default function ReportAdminModule() {
     (assignments || []).forEach((a) => {
       if (a.assignment_role !== 'subject_teacher' || !a.subject_id) return;
       const cls = normalizeClassKey(a.class_name);
-      const key = `${cls}__${String(a.subject_id)}`;
+      const key = `${cls}__${String(a.subject_id).trim()}`;
       const tName = teacherById.get(String(a.teacher_id))?.name || `Guru (${a.teacher_id})`;
       if (!teachersByClassSubj.has(key)) teachersByClassSubj.set(key, new Set());
       teachersByClassSubj.get(key).add(tName);
     });
 
+    const activeGradeRows = selectActiveGradeRows(
+      gradeSummaryRows,
+      settings.academic_year,
+      settings.semester
+    );
+
     const filledStudentsByClassSubj = new Map();
-    (gradeSummaryRows || []).forEach((g) => {
+    activeGradeRows.forEach((g) => {
       if (!hasValidScore(g.final_score)) return;
       const sid = String(g.student_id ?? '').trim();
       const subjId = String(g.subject_id ?? '').trim();
       if (!sid || !subjId) return;
 
-      // Prioritaskan kelas dari baris nilai; jika kosong, ambil dari kelas siswa di master users
-      const cls =
-        normalizeClassKey(g.class_name) ||
-        normalizeClassKey((students || []).find((st) => String(st.id) === sid)?.class_name);
+      const cls = normalizeClassKey(g.class_name) || studentClassById.get(sid);
       if (!cls) return;
+
+      // Hanya hitung siswa aktif yang terdaftar di kelas bersangkutan (berlaku untuk semua kelas & mapel)
+      const validClassStudents = studentIdsByClass.get(cls);
+      if (!validClassStudents || !validClassStudents.has(sid)) return;
 
       const key = `${cls}__${subjId}`;
       if (!filledStudentsByClassSubj.has(key)) filledStudentsByClassSubj.set(key, new Set());
@@ -1380,24 +1446,19 @@ export default function ReportAdminModule() {
     const rows = [];
     classOptions.forEach((cls) => {
       const classStudentSet = studentIdsByClass.get(cls) || new Set();
+      const totalStudents = classStudentSet.size;
       const waliName = homeroomByClass.get(cls) || '-';
 
       activeSubjects.forEach((subj) => {
         const allowedClasses = getSubjectAllowedClasses(subj);
-        const key = `${cls}__${String(subj.id)}`;
+        const key = `${cls}__${String(subj.id).trim()}`;
         const guruList = [...(teachersByClassSubj.get(key) || [])];
 
         if (allowedClasses.length > 0 && !allowedClasses.includes(cls) && guruList.length === 0) {
           return;
         }
 
-        const filledSet = filledStudentsByClassSubj.get(key) || new Set();
-        // Jika ada siswa yang punya nilai di kelas ini tapi belum tercatat di classStudentSet,
-        // gabungkan ke total siswa efektif agar pembagi konsisten dan tidak menghasilkan 19/18.
-        const unionStudentSet = new Set([...classStudentSet, ...filledSet]);
-        const totalStudents = unionStudentSet.size;
-        const filledCount = filledSet.size;
-
+        const filledCount = filledStudentsByClassSubj.get(key)?.size || 0;
         const isComplete = totalStudents > 0 && filledCount >= totalStudents;
         const status = isComplete
           ? 'COMPLETE'
@@ -1431,6 +1492,8 @@ export default function ReportAdminModule() {
     assignments,
     teacherById,
     gradeSummaryRows,
+    settings.academic_year,
+    settings.semester,
     classOptions,
     activeSubjects,
     filterClass,
@@ -1758,7 +1821,7 @@ export default function ReportAdminModule() {
                 <input
                   type="text"
                   className={`${inputClass} flex-1 min-w-[220px] uppercase`}
-                  placeholder="Tambah kelas baru pisah koma (misal: 10.1, 10.2, 10.3)"
+                  placeholder="Tambah kelas baru pisah koma (misal: 10.1, 11.1, 12.1)"
                   value={customAssignClassInput}
                   onChange={(e) => setCustomAssignClassInput(e.target.value)}
                   onKeyDown={(e) => {

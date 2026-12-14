@@ -24,8 +24,8 @@ const DOC_TYPES = [
   },
   {
     id: 'nilai_rapor',
-    label: 'Nilai Rapor (Kurikulum Merdeka)',
-    shortDesc: 'Laporan Hasil Belajar, Ekstrakurikuler, Ketidakhadiran, Catatan Wali Kelas, Kenaikan & TTD',
+    label: 'Nilai Rapor (Format K13 / A-B-C)',
+    shortDesc: 'Laporan Hasil Belajar (Kelompok A, B, C), Ekstrakurikuler, Ketidakhadiran, Catatan Wali Kelas & TTD',
     icon: BookOpen,
   },
   {
@@ -36,29 +36,61 @@ const DOC_TYPES = [
   },
 ];
 
+// Struktur Pengelompokan sesuai format referensi Rapor SMA IT RIJALUL GOD
 const SUBJECT_GROUPS = [
-  { id: 'umum', label: 'Kelompok Mata Pelajaran Umum' },
-  { id: 'pilihan', label: 'Kelompok Mata Pelajaran Pilihan / Kejuruan & Mulok' },
+  {
+    id: 'kelompok_a',
+    parentHeader: null,
+    label: 'Kelompok A (Umum)',
+  },
+  {
+    id: 'kelompok_b',
+    parentHeader: null,
+    label: 'Kelompok B (Umum)',
+  },
+  {
+    id: 'kelompok_c1',
+    parentHeader: 'Kelompok C (Peminatan)',
+    label: 'I. Peminatan Matematika dan Ilmu Alam',
+  },
+  {
+    id: 'kelompok_c2',
+    parentHeader: null,
+    label: 'II. Lintas Minat dan/atau Pendalaman Minat',
+  },
 ];
 
-const DEFAULT_PILIHAN_KEYWORDS = [
-  'kimia',
-  'fisika',
-  'biologi',
-  'ekonomi',
-  'sosiologi',
-  'geografi',
-  'informatika',
-  'tik',
-  'prakarya',
-  'mulok',
-  'sunda',
-  'bahasa daerah',
+// Urutan prioritas mata pelajaran di dalam masing-masing kelompok
+const SUBJECT_ORDER_PRIORITY = [
+  // Kelompok A (Umum)
+  { group: 'kelompok_a', order: 1, keywords: ['pendidikan agama', 'pai', 'agama islam'] },
+  { group: 'kelompok_a', order: 2, keywords: ['pendidikan pancasila', 'pkn', 'ppkn'] },
+  { group: 'kelompok_a', order: 3, keywords: ['bahasa indonesia', 'bind', 'b indo', 'b. indo'] },
+  { group: 'kelompok_a', order: 4, keywords: ['matematika', 'mtk'] },
+  { group: 'kelompok_a', order: 5, keywords: ['sejarah'] },
+  { group: 'kelompok_a', order: 6, keywords: ['bahasa inggris', 'bahasa inggrs', 'bing', 'b inggris', 'b. inggris'] },
+
+  // Kelompok B (Umum)
+  { group: 'kelompok_b', order: 1, keywords: ['seni budaya', 'seni dan budaya', 'sbk'] },
+  { group: 'kelompok_b', order: 2, keywords: ['pendidikan jasmani', 'pjok', 'penjas', 'olahraga'] },
+  { group: 'kelompok_b', order: 3, keywords: ['prakarya', 'kewirausahaan', 'pkwu'] },
+  { group: 'kelompok_b', order: 4, keywords: ['bahasa sunda', 'sunda', 'mulok', 'muatan lokal', 'bahasa daerah'] },
+  { group: 'kelompok_b', order: 5, keywords: ['informatika', 'tik', 'teknologi informasi'] },
+
+  // Kelompok C.I (Peminatan Matematika dan Ilmu Alam)
+  { group: 'kelompok_c1', order: 1, keywords: ['biologi'] },
+  { group: 'kelompok_c1', order: 2, keywords: ['fisika'] },
+  { group: 'kelompok_c1', order: 3, keywords: ['kimia'] },
+  { group: 'kelompok_c1', order: 4, keywords: ['akuntansi', 'ekonomi', 'geografi', 'sosiologi umum'] },
+
+  // Kelompok C.II (Lintas Minat dan/atau Pendalaman Minat)
+  { group: 'kelompok_c2', order: 1, keywords: ['bahasa arab', 'arab'] },
+  { group: 'kelompok_c2', order: 2, keywords: ['sosiologi dakwah', 'dakwah', 'nahwu', 'shorof', 'fiqih', 'tahfidz'] },
 ];
 
 const SUBJECT_ALIAS_GROUPS = [
   ['pkn', 'ppkn', 'pendidikan pancasila', 'pendidikan pancasila dan kewarganegaraan'],
-  ['pai', 'pendidikan agama islam', 'agama islam'],
+  ['pai', 'pendidikan agama islam', 'agama islam', 'pendidikan agama dan budi pekerti'],
   ['bind', 'b. indo', 'b indo', 'bahasa indonesia'],
   ['bing', 'b. inggris', 'b inggris', 'bahasa inggris', 'bahasa inggrs'],
   ['mtk', 'matematika'],
@@ -74,6 +106,8 @@ const SUBJECT_ALIAS_GROUPS = [
   ['sbk', 'seni budaya', 'seni dan budaya'],
   ['tik', 'informatika', 'teknologi informasi dan komunikasi', 'tik informatika', 'informatika tik'],
   ['bahasa sunda', 'b sunda', 'b. sunda', 'sunda', 'bahasa daerah'],
+  ['sejarah', 'sejarah indonesia'],
+  ['prakarya', 'prakarya dan kewirausahaan', 'pkwu'],
 ];
 
 function normalizeTargetClassesList(raw) {
@@ -166,48 +200,90 @@ function choosePreferredSubjectLabel(existingLabel, candidateLabel, hasCandidate
   return existingLabel;
 }
 
-function inferSubjectGroup(subjectName) {
+function matchSubjectRule(subjectName) {
   const s = String(subjectName || '').trim().toLowerCase();
-  if (DEFAULT_PILIHAN_KEYWORDS.some((kw) => s.includes(kw))) {
-    return 'pilihan';
+  // Cek spesifik "sosiologi dakwah" lebih dulu sebelum kata umum lainnya
+  if (s.includes('sosiologi dakwah')) {
+    return { group: 'kelompok_c2', order: 2 };
   }
-  return 'umum';
+  for (const rule of SUBJECT_ORDER_PRIORITY) {
+    if (rule.keywords.some((kw) => s.includes(kw))) {
+      return { group: rule.group, order: rule.order };
+    }
+  }
+  return { group: 'kelompok_c2', order: 99 };
 }
 
-function getPredicateShort(score, kktp = 75) {
+function inferSubjectGroup(subjectName) {
+  return matchSubjectRule(subjectName).group;
+}
+
+function getSubjectOrderWeight(subjectName) {
+  return matchSubjectRule(subjectName).order;
+}
+
+function cleanDeskripsiText(rawText) {
+  return String(rawText || '')
+    .replace(/\s*\(TP\s*TP-\d+\)/gi, '')
+    .replace(/\s*\(TP-\d+\)/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function formatDeskripsiWithArabicHtml(rawText) {
+  const cleaned = cleanDeskripsiText(rawText);
+  const escaped = escapeHtml(cleaned);
+  // Bungkus potongan huruf Arab agar arah bacaan (RTL) dan font tetap rapi saat dicetak
+  return escaped.replace(
+    /([\u0600-\u06FF]+(?:\s+[\u0600-\u06FF]+)*)/g,
+    '<span class="arabic-text">$1</span>'
+  );
+}
+
+function getPredicateLetter(score, kkm = 65) {
+  const n = Number(score);
+  const k = Number(kkm) || 65;
+  if (!Number.isFinite(n)) return '-';
+  if (n >= 88) return 'A';
+  if (n >= 76) return 'B';
+  if (n >= k) return 'C';
+  return 'D';
+}
+
+function getPredicateShort(score, kktp = 65) {
   const n = Number(score);
   if (!Number.isFinite(n)) return '-';
-  if (n >= 90) return 'Sangat Baik';
-  if (n >= 80) return 'Baik';
+  if (n >= 88) return 'Sangat Baik';
+  if (n >= 76) return 'Baik';
   if (n >= kktp) return 'Cukup';
   return 'Perlu Bimbingan';
 }
 
-function getCapaianDeskripsi(subject, score, kktp = 75) {
+function getCapaianDeskripsi(subject, score, kktp = 65) {
   const n = Number(score);
   const subj = subject || 'mata pelajaran';
   if (!Number.isFinite(n)) {
     return `Belum terdapat capaian asesmen sumatif pada mata pelajaran ${subj}.`;
   }
-  if (n >= 90) {
-    return `Menunjukkan penguasaan yang sangat baik dan mampu menganalisis serta menerapkan konsep ${subj} secara mandiri dan konsisten.`;
+  if (n >= 88) {
+    return `Memiliki kemampuan sangat baik dalam menganalisis serta menerapkan konsep ${subj} secara mandiri dan konsisten.`;
   }
-  if (n >= 80) {
-    return `Menunjukkan penguasaan yang baik dalam memahami, mengolah, dan menerapkan materi ${subj} pada berbagai permasalahan.`;
+  if (n >= 76) {
+    return `Memiliki kemampuan baik dalam memahami, mengolah, dan menerapkan materi ${subj} pada berbagai permasalahan.`;
   }
   if (n >= kktp) {
-    return `Mencapai kriteria ketercapaian pada ${subj}; perlu penguatan lanjutan pada beberapa pokok bahasan tertentu.`;
+    return `Memiliki kemampuan cukup dalam memahami materi pokok ${subj}; perlu penguatan lanjutan pada beberapa bahasan tertentu.`;
   }
   return `Perlu bimbingan dan pendampingan terarah untuk mencapai kompetensi dasar pada mata pelajaran ${subj}.`;
 }
 
-function resolveTeacherDescription(gradeRecord, subjectName, score, kktp = 75) {
+function resolveTeacherDescription(gradeRecord, subjectName, score, kktp = 65) {
   if (gradeRecord) {
-    const directDesc = String(gradeRecord.competency_desc || '').trim();
+    const directDesc = cleanDeskripsiText(gradeRecord.competency_desc || '');
     if (directDesc) return directDesc;
 
-    const highText = String(gradeRecord.highest_desc || '').trim();
-    const lowText = String(gradeRecord.lowest_desc || '').trim();
+    const highText = cleanDeskripsiText(gradeRecord.highest_desc || '');
+    const lowText = cleanDeskripsiText(gradeRecord.lowest_desc || '');
     if (highText || lowText) {
       const subjLabel = subjectName ? ` mata pelajaran ${subjectName}` : '';
       if (highText && lowText) {
@@ -225,7 +301,7 @@ function generateCatatanWaliKelas({
   izin = 0,
   alpha = 0,
   rataRata = 0,
-  batasBimbingan = 75,
+  batasBimbingan = 65,
 }) {
   const cleanName = String(nama || 'Peserta didik').trim();
   const totalAlpha = Number(alpha) || 0;
@@ -300,10 +376,10 @@ function generateCatatanWaliKelas({
 
 function escapeHtml(str) {
   return String(str ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/&/g, '&')
+    .replace(/</g, '<')
+    .replace(/>/g, '>')
+    .replace(/"/g, '"');
 }
 
 function clampScore(val) {
@@ -495,7 +571,6 @@ export default function ERaporDinasPanel({
   const [selectedClass, setSelectedClass] = useState('');
   const [selectedStudentId, setSelectedStudentId] = useState('ALL');
 
-  // Panel yang bisa disembunyikan (default tertutup agar ringkas)
   const [showAdvancedConfig, setShowAdvancedConfig] = useState(false);
   const [showSubjectGrouping, setShowSubjectGrouping] = useState(false);
   const [showGradeAdjustment, setShowGradeAdjustment] = useState(false);
@@ -516,7 +591,8 @@ export default function ERaporDinasPanel({
   const [semesterLabel, setSemesterLabel] = useState('1 (Ganjil)');
   const [schoolYear, setSchoolYear] = useState('2026/2027');
   const [faseLabel, setFaseLabel] = useState('E');
-  const [kktpValue, setKktpValue] = useState(75);
+  // Default KKM/KKTP disesuaikan 65 seperti pada referensi (dapat diubah di pengaturan)
+  const [kktpValue, setKktpValue] = useState(65);
   const [ketKenaikan, setKetKenaikan] = useState('Naik ke kelas XI');
   const [titimangsa, setTitimangsa] = useState('Garut, 05 Desember 2026');
 
@@ -673,7 +749,6 @@ export default function ERaporDinasPanel({
             .order('updated_at', { ascending: false })
             .range(from, from + pageSize - 1);
           if (batchErr) {
-            // Jika tabel/kolom belum ada atau bermasalah, jangan gagalkan seluruh muatan nilai
             break;
           }
           const rows = Array.isArray(batch) ? batch : [];
@@ -994,9 +1069,18 @@ export default function ERaporDinasPanel({
       }
     });
 
+    // Urutkan berdasarkan kelompok dan bobot urutan standar rapor
     return [...byCanonical.values()]
       .map((item) => item.label)
-      .sort((a, b) => a.localeCompare(b, 'id'));
+      .sort((a, b) => {
+        const grpA = SUBJECT_GROUPS.findIndex((g) => g.id === inferSubjectGroup(a));
+        const grpB = SUBJECT_GROUPS.findIndex((g) => g.id === inferSubjectGroup(b));
+        if (grpA !== grpB) return grpA - grpB;
+        const wA = getSubjectOrderWeight(a);
+        const wB = getSubjectOrderWeight(b);
+        if (wA !== wB) return wA - wB;
+        return a.localeCompare(b, 'id');
+      });
   }, [
     officialSubjectsByCanonicalKey,
     reportGradesList,
@@ -1160,7 +1244,7 @@ export default function ERaporDinasPanel({
   }, [targetStudents, reportGradesList, schoolYear, resolveCanonicalStudentId, findStudentProfile]);
 
   const nilaiRaporStudentBlocks = useMemo(() => {
-    const kktpNum = Number(kktpValue) || 75;
+    const kktpNum = Number(kktpValue) || 65;
 
     return targetStudents.map((stu, idx) => {
       const stuPrimaryId = String(stu.id ?? '').trim();
@@ -1302,14 +1386,17 @@ export default function ERaporDinasPanel({
           const groupId = getSubjectGroupId(displayLabel);
           const groupMeta =
             SUBJECT_GROUPS.find((g) => g.id === groupId) || SUBJECT_GROUPS[0];
-          const displayScore = calc.finalScore !== null ? calc.finalScore : '-';
+          const displayScore =
+            calc.finalScore !== null ? Math.round(calc.finalScore) : '-';
           const effectiveKktp = matchedGradeRec?.kktp ?? kktpNum;
 
           return {
             canonKey,
             subject: displayLabel,
+            orderWeight: getSubjectOrderWeight(displayLabel),
             groupId,
             groupLabel: groupMeta.label,
+            kkm: effectiveKktp,
             examScore: calc.examScore !== null ? calc.examScore : '-',
             teacherFinalScore:
               calc.teacherFinalScore !== null ? calc.teacherFinalScore : '-',
@@ -1318,6 +1405,10 @@ export default function ERaporDinasPanel({
             hasOverride: calc.hasOverride,
             score: displayScore,
             numericScore: calc.finalScore,
+            predicateLetter:
+              calc.finalScore !== null
+                ? getPredicateLetter(calc.finalScore, effectiveKktp)
+                : '-',
             predicate:
               calc.finalScore !== null
                 ? getPredicateShort(calc.finalScore, effectiveKktp)
@@ -1332,8 +1423,14 @@ export default function ERaporDinasPanel({
         }
       );
 
+      // Pengelompokan sesuai urutan Kelompok A, B, C.I, dan C.II
       const groupedSections = SUBJECT_GROUPS.map((grp) => {
-        const rowsInGroup = allSubjectRows.filter((r) => r.groupId === grp.id);
+        const rowsInGroup = allSubjectRows
+          .filter((r) => r.groupId === grp.id)
+          .sort((a, b) => {
+            if (a.orderWeight !== b.orderWeight) return a.orderWeight - b.orderWeight;
+            return a.subject.localeCompare(b.subject, 'id');
+          });
         const validNums = rowsInGroup
           .map((r) => r.numericScore)
           .filter((n) => typeof n === 'number' && Number.isFinite(n));
@@ -1343,6 +1440,7 @@ export default function ERaporDinasPanel({
             : '-';
         return {
           groupId: grp.id,
+          parentHeader: grp.parentHeader,
           groupLabel: grp.label,
           rows: rowsInGroup,
           avgScore: grpAvg,
@@ -1490,10 +1588,10 @@ export default function ERaporDinasPanel({
   const buildPrintCss = () => `
     * { box-sizing: border-box; }
     body {
-      font-family: 'Segoe UI', Arial, Helvetica, sans-serif;
-      color: #111827;
-      font-size: 9pt;
-      line-height: 1.4;
+      font-family: Arial, Helvetica, sans-serif;
+      color: #000000;
+      font-size: 8.5pt;
+      line-height: 1.35;
       margin: 0;
       padding: 12px;
       background: #ffffff;
@@ -1502,14 +1600,15 @@ export default function ERaporDinasPanel({
     }
     .sheet-page {
       page-break-after: always;
+      position: relative;
     }
     .sheet-page:last-child {
       page-break-after: auto;
     }
 
     .cover-box {
-      border: 1.5px solid #334155;
-      border-radius: 6px;
+      border: 1.5px solid #000000;
+      border-radius: 4px;
       padding: 36px 24px;
       text-align: center;
       min-height: 820px;
@@ -1521,14 +1620,14 @@ export default function ERaporDinasPanel({
     .cover-title {
       font-size: 16pt;
       font-weight: 700;
-      color: #0f172a;
+      color: #000000;
       margin: 4px 0;
       letter-spacing: 0.4px;
     }
     .cover-sub {
       font-size: 11pt;
       font-weight: 600;
-      color: #334155;
+      color: #111827;
       margin: 4px 0 24px 0;
     }
     .cover-logo {
@@ -1538,26 +1637,26 @@ export default function ERaporDinasPanel({
       margin: 14px auto;
     }
     .cover-field-box {
-      border-bottom: 1px solid #64748b;
+      border-bottom: 1px solid #000000;
       padding: 6px 12px;
       margin: 6px auto 16px auto;
       max-width: 340px;
       font-weight: 700;
       font-size: 10.5pt;
-      color: #0f172a;
+      color: #000000;
     }
     .cover-footer {
       font-size: 9.5pt;
       font-weight: 600;
-      color: #334155;
-      border-top: 1px solid #cbd5e1;
+      color: #111827;
+      border-top: 1px solid #000000;
       padding-top: 12px;
       margin-top: 24px;
     }
 
     .dinas-bio-sheet {
       padding: 4px 2px;
-      color: #0f172a;
+      color: #000000;
     }
     .dinas-doc-title {
       text-align: center;
@@ -1565,8 +1664,8 @@ export default function ERaporDinasPanel({
       font-weight: 700;
       letter-spacing: 0.6px;
       text-transform: uppercase;
-      color: #0f172a;
-      border-bottom: 1.5px solid #1e293b;
+      color: #000000;
+      border-bottom: 1.5px solid #000000;
       padding-bottom: 6px;
       margin: 0 0 12px 0;
     }
@@ -1585,28 +1684,20 @@ export default function ERaporDinasPanel({
       width: 24px;
       text-align: left;
       font-weight: 600;
-      color: #1e293b;
     }
     .bio-label {
       width: 205px;
-      color: #0f172a;
     }
     .bio-sub-label {
       padding-left: 16px !important;
-      color: #1e293b;
     }
     .bio-colon {
       width: 12px;
       text-align: center;
       font-weight: 700;
-      color: #1e293b;
     }
     .bio-value {
-      color: #0f172a;
-      border-bottom: 0.5px dotted #cbd5e1;
-    }
-    .bio-value-plain {
-      color: #0f172a;
+      border-bottom: 0.5px dotted #64748b;
     }
     .bio-bottom-grid {
       width: 100%;
@@ -1620,14 +1711,14 @@ export default function ERaporDinasPanel({
     .photo-3x4-box {
       width: 3cm;
       height: 4cm;
-      border: 1px solid #334155;
+      border: 1px solid #000000;
       background-color: #f8fafc;
       display: flex;
       align-items: center;
       justify-content: center;
       text-align: center;
       font-size: 7.5pt;
-      color: #475569;
+      color: #334155;
       overflow: hidden;
       margin-left: 18px;
     }
@@ -1647,7 +1738,6 @@ export default function ERaporDinasPanel({
     .principal-sign-name {
       font-weight: 700;
       text-decoration: underline;
-      color: #0f172a;
     }
     .page-roman-footer {
       text-align: right;
@@ -1657,10 +1747,11 @@ export default function ERaporDinasPanel({
       font-style: italic;
     }
 
+    /* Header Identitas Siswa */
     .modern-header-card {
-      border-bottom: 1.5px solid #374151;
-      padding-bottom: 6px;
-      margin-bottom: 10px;
+      border-bottom: 1.5px solid #000000;
+      padding-bottom: 5px;
+      margin-bottom: 8px;
       background: #ffffff;
     }
     .header-block-table {
@@ -1669,8 +1760,18 @@ export default function ERaporDinasPanel({
       font-size: 8.2pt;
     }
     .header-block-table td {
-      padding: 1.5px 4px;
+      padding: 1.5px 3px;
       vertical-align: top;
+    }
+
+    /* Judul Seksi B. PENGETAHUAN ala referensi */
+    .section-k13-title {
+      text-align: left;
+      font-weight: 700;
+      font-size: 9.2pt;
+      margin: 6px 0 4px 0;
+      color: #000000;
+      text-transform: uppercase;
     }
 
     .section-banner {
@@ -1678,60 +1779,98 @@ export default function ERaporDinasPanel({
       font-weight: 700;
       font-size: 9.5pt;
       letter-spacing: 0.5px;
-      margin: 10px 0 6px 0;
+      margin: 8px 0 6px 0;
       padding: 3px 0;
-      color: #111827;
-      border-bottom: 1px solid #9ca3af;
+      color: #000000;
+      border-bottom: 1px solid #000000;
       text-transform: uppercase;
     }
 
+    /* Tabel Utama ala Referensi Rapor SMA IT RIJALUL GOD */
     .grid-table {
       width: 100%;
       border-collapse: collapse;
-      margin-bottom: 7px;
+      border: 1.2px solid #000000;
+      margin-bottom: 8px;
       font-size: 7.8pt;
       line-height: 1.32;
     }
     .grid-table th,
     .grid-table td {
-      border: 1px solid #64748b;
-      padding: 3.5px 6px;
+      border: 1px solid #000000;
+      padding: 3.5px 5px;
       vertical-align: middle;
+      color: #000000;
     }
-    .grid-table th {
-      background-color: #f1f5f9;
-      color: #0f172a;
+    .grid-table thead th {
+      background-color: #d9d9d9;
+      color: #000000;
       font-weight: 700;
       text-align: center;
+      font-size: 8pt;
     }
     .group-row td {
-      background-color: #f8fafc !important;
-      color: #0f172a;
+      background-color: #ffffff !important;
+      color: #000000;
+      font-weight: 400;
+      font-size: 8.2pt;
+      padding: 3.5px 6px;
+      text-align: left;
+    }
+    .sub-group-row td {
+      background-color: #ffffff !important;
+      color: #000000;
+      font-weight: 400;
+      font-size: 8pt;
+      padding: 3.5px 6px;
+      text-align: left;
+    }
+    .summary-row td {
+      background-color: #f3f4f6 !important;
+      color: #000000;
       font-weight: 700;
       font-size: 7.8pt;
       padding: 3.5px 6px;
     }
     .score-pill {
-      font-weight: 700;
-      color: #0f172a;
+      font-weight: 400;
+      font-size: 8.5pt;
+      color: #000000;
+    }
+    .predicate-pill {
+      font-weight: 400;
+      font-size: 8.5pt;
+      color: #000000;
+    }
+    .desc-cell {
+      font-size: 7.5pt;
+      line-height: 1.32;
+      text-align: left;
+    }
+    .arabic-text {
+      font-family: "Traditional Arabic", "Amiri", Arial, sans-serif;
+      font-size: 9.5pt;
+      direction: rtl;
+      unicode-bidi: isolate;
     }
 
     .sub-box-table {
       width: 100%;
       border-collapse: collapse;
+      border: 1px solid #000000;
       margin-bottom: 7px;
       font-size: 7.8pt;
       line-height: 1.32;
     }
     .sub-box-table th,
     .sub-box-table td {
-      border: 1px solid #64748b;
+      border: 1px solid #000000;
       padding: 3.5px 6px;
       vertical-align: middle;
     }
     .sub-box-table th {
-      background-color: #f1f5f9;
-      color: #0f172a;
+      background-color: #d9d9d9;
+      color: #000000;
       text-align: center;
       font-weight: 700;
     }
@@ -1763,13 +1902,50 @@ export default function ERaporDinasPanel({
       padding: 2px 6px;
     }
     .ttd-gap { height: 34px; }
-    .ttd-name { font-weight: 700; text-decoration: underline; color: #0f172a; display: inline-block; }
-    .ttd-nip { font-size: 7.4pt; color: #475569; display: inline-block; }
+    .ttd-name { font-weight: 700; text-decoration: underline; color: #000000; display: inline-block; }
+    .ttd-nip { font-size: 7.4pt; color: #111827; display: inline-block; }
     .check-mark {
       font-weight: 700;
       font-size: 10pt;
       text-align: center;
-      color: #111827;
+      color: #000000;
+    }
+
+    /* Footer khas bagian bawah halaman referensi */
+    .raport-bottom-footer {
+      margin-top: 10px;
+      padding-top: 4px;
+      border-top: 0.8px solid #9ca3af;
+      display: flex;
+      align-items: stretch;
+      font-size: 7.5pt;
+      page-break-inside: avoid;
+    }
+    .raport-footer-accent {
+      width: 28px;
+      background-color: #6b7280;
+      margin-right: 7px;
+    }
+    .raport-footer-body {
+      flex: 1;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+    }
+    .raport-footer-school {
+      font-weight: 700;
+      font-size: 8pt;
+      color: #000000;
+    }
+    .raport-footer-meta {
+      color: #374151;
+      font-size: 7.2pt;
+      margin-top: 1px;
+    }
+    .raport-footer-page {
+      font-weight: 700;
+      font-size: 8.5pt;
+      color: #000000;
     }
 
     .projek-intro {
@@ -1781,22 +1957,22 @@ export default function ERaporDinasPanel({
     .projek-heading {
       font-weight: 700;
       font-size: 8.8pt;
-      color: #111827;
+      color: #000000;
       margin: 6px 0 4px 0;
     }
 
     @media print {
       body { padding: 0; margin: 0; }
       .sheet-page {
-        padding: 14mm 12mm 12mm 12mm;
+        padding: 12mm 13mm 12mm 13mm;
         box-decoration-break: clone;
         -webkit-box-decoration-break: clone;
       }
       .sheet-page + .sheet-page {
-        padding-top: 16mm;
+        padding-top: 12mm;
       }
       .cover-box { min-height: 250mm; }
-      @page { size: A4 portrait; margin: 10mm 0 10mm 0; }
+      @page { size: A4 portrait; margin: 8mm 0 8mm 0; }
     }
   `;
 
@@ -1804,33 +1980,25 @@ export default function ERaporDinasPanel({
     <div class="modern-header-card">
       <table class="header-block-table">
         <tr>
-          <td style="width:15%;">Nama Peserta Didik</td>
+          <td style="width:16%;">Nama Peserta Didik</td>
           <td style="width:2%;">:</td>
-          <td style="width:35%;"><strong>${escapeHtml(stu.name || '-')}</strong></td>
+          <td style="width:36%;"><strong>${escapeHtml(stu.name || '-')}</strong></td>
           <td style="width:14%;">Kelas</td>
           <td style="width:2%;">:</td>
-          <td style="width:32%;"><strong>${escapeHtml(stu.class_name || '-')}</strong></td>
+          <td style="width:30%;"><strong>${escapeHtml(stu.class_name || '-')}</strong></td>
         </tr>
         <tr>
           <td>NIS / NISN</td>
           <td>:</td>
           <td>${escapeHtml(stu.username || '-')}</td>
-          <td>Fase</td>
+          <td>Fase / Semester</td>
           <td>:</td>
-          <td>${escapeHtml(faseLabel)}</td>
+          <td>${escapeHtml(faseLabel)} / ${escapeHtml(semesterLabel)}</td>
         </tr>
         <tr>
           <td>Satuan Pendidikan</td>
           <td>:</td>
           <td>${escapeHtml(schoolName)}</td>
-          <td>Semester</td>
-          <td>:</td>
-          <td>${escapeHtml(semesterLabel)}</td>
-        </tr>
-        <tr>
-          <td>Alamat</td>
-          <td>:</td>
-          <td>${escapeHtml(schoolAddress)}</td>
           <td>Tahun Ajaran</td>
           <td>:</td>
           <td>${escapeHtml(schoolYear)}</td>
@@ -1838,6 +2006,25 @@ export default function ERaporDinasPanel({
       </table>
     </div>
   `;
+
+  const buildRaportReferenceFooter = (stu, pageNum = 1) => {
+    const semShort = String(semesterLabel || '1').replace(/[^0-9]/g, '') || semesterLabel;
+    const studentNameUpper = String(stu.name || '-').toUpperCase();
+    return `
+      <div class="raport-bottom-footer">
+        <div class="raport-footer-accent"></div>
+        <div class="raport-footer-body">
+          <div>
+            <div class="raport-footer-school">Raport ${escapeHtml(schoolName)}</div>
+            <div class="raport-footer-meta">
+              ${escapeHtml(studentNameUpper)} | ${escapeHtml(stu.username || '-')} | Kelas: ${escapeHtml(stu.class_name || '-')} | Semester: ${escapeHtml(semShort)} | ${escapeHtml(schoolYear)}
+            </div>
+          </div>
+          <div class="raport-footer-page">${escapeHtml(String(pageNum))}</div>
+        </div>
+      </div>
+    `;
+  };
 
   const buildThreeColSignatures = () => `
     <table class="ttd-table">
@@ -1866,8 +2053,8 @@ export default function ERaporDinasPanel({
 
   const buildKeteranganDiriPage = (bio) => {
     const photoContent = bio.photoUrl
-      ? `<img src="${escapeHtml(bio.photoUrl)}" alt="Pas Foto 3x4" onerror="this.parentNode.innerHTML='Pas Foto<br/>3 &times; 4 cm'" />`
-      : `<div>Pas Foto<br/>3 &times; 4 cm</div>`;
+      ? `<img src="${escapeHtml(bio.photoUrl)}" alt="Pas Foto 3x4" onerror="this.parentNode.innerHTML='Pas Foto<br/>3 × 4 cm'" />`
+      : `<div>Pas Foto<br/>3 × 4 cm</div>`;
 
     return `
       <div class="sheet-page">
@@ -2099,7 +2286,7 @@ export default function ERaporDinasPanel({
                   <div class="cover-field-box">${escapeHtml(bio.combinedNisNisn)}</div>
                 </div>
                 <div class="cover-footer">
-                  ${escapeHtml(schoolName)} &bull; TAHUN AJARAN ${escapeHtml(schoolYear)}
+                  ${escapeHtml(schoolName)} • TAHUN AJARAN ${escapeHtml(schoolYear)}
                 </div>
               </div>
               ${buildStudentPageFooter(1, 3)}
@@ -2108,7 +2295,7 @@ export default function ERaporDinasPanel({
             ${ketDiriHtml}
 
             <div class="sheet-page">
-              <div class="section-banner">IDENTITAS SATUAN PENDIDIKAN &amp; PESERTA DIDIK</div>
+              <div class="section-banner">IDENTITAS SATUAN PENDIDIKAN & PESERTA DIDIK</div>
               <table class="grid-table">
                 <thead>
                   <tr>
@@ -2155,7 +2342,7 @@ export default function ERaporDinasPanel({
                   </tr>
                   <tr>
                     <td style="text-align:center;">8</td>
-                    <td><strong>Kelengkapan Berkas &amp; Nilai</strong></td>
+                    <td><strong>Kelengkapan Berkas & Nilai</strong></td>
                     <td>${escapeHtml(pel?.itemsText || '-')} (${escapeHtml(pel?.statusLabel || '-')})</td>
                   </tr>
                 </tbody>
@@ -2191,39 +2378,61 @@ export default function ERaporDinasPanel({
       pagesHtml = nilaiRaporStudentBlocks
         .map((blk) => {
           const stu = blk.student;
-          let runningNo = 0;
 
           const groupedHtml = blk.groupedSections
             .filter((sec) => sec.rows.length > 0)
             .map((sec) => {
+              // Nomor urut reset dari 1 di setiap kelompok seperti pada referensi
               const rowsHtml = sec.rows
-                .map((sr) => {
-                  runningNo += 1;
+                .map((sr, rowIdx) => {
                   return `
                     <tr>
-                      <td style="text-align:center;">${runningNo}</td>
-                      <td><strong>${escapeHtml(sr.subject)}</strong></td>
+                      <td style="text-align:center;">${rowIdx + 1}</td>
+                      <td>${escapeHtml(sr.subject)}</td>
+                      <td style="text-align:center;">${escapeHtml(String(sr.kkm))}</td>
                       <td style="text-align:center;"><span class="score-pill">${escapeHtml(String(sr.score))}</span></td>
-                      <td>${escapeHtml(sr.capaian)}</td>
+                      <td style="text-align:center;"><span class="predicate-pill">${escapeHtml(String(sr.predicateLetter))}</span></td>
+                      <td class="desc-cell">${formatDeskripsiWithArabicHtml(sr.capaian)}</td>
                     </tr>
                   `;
                 })
                 .join('');
 
+              const parentHeaderRow = sec.parentHeader
+                ? `
+                  <tr class="group-row">
+                    <td colspan="6">${escapeHtml(sec.parentHeader)}</td>
+                  </tr>
+                `
+                : '';
+
+              const subHeaderClass = sec.groupId.startsWith('kelompok_c')
+                ? 'sub-group-row'
+                : 'group-row';
+
               return `
-                <tr class="group-row">
-                  <td colspan="4">${escapeHtml(sec.groupLabel)} (Rata-Rata Kelompok: ${escapeHtml(String(sec.avgScore))})</td>
+                ${parentHeaderRow}
+                <tr class="${subHeaderClass}">
+                  <td colspan="6">${escapeHtml(sec.groupLabel)}</td>
                 </tr>
                 ${rowsHtml}
               `;
             })
             .join('');
 
-          const tableBodyHtml =
-            groupedHtml ||
+          const tableBodyHtml = groupedHtml
+            ? `
+              ${groupedHtml}
+              <tr class="summary-row">
+                <td colspan="3" style="text-align:right;">Rata-Rata Keseluruhan</td>
+                <td style="text-align:center;">${escapeHtml(blk.avgScore)}</td>
+                <td style="text-align:center;">${escapeHtml(getPredicateLetter(parseScoreNumber(blk.avgScore), kktpValue))}</td>
+                <td>${escapeHtml(blk.avgPredicate)}</td>
+              </tr>
             `
+            : `
               <tr>
-                <td colspan="4" style="text-align:center; color:#6b7280; padding:10px;">
+                <td colspan="6" style="text-align:center; color:#6b7280; padding:10px;">
                   Belum ada nilai mata pelajaran yang terekam pada filter saat ini.
                 </td>
               </tr>
@@ -2233,20 +2442,19 @@ export default function ERaporDinasPanel({
             <div class="sheet-page">
               ${buildStudentMiniHeader(stu)}
 
-              <div class="section-banner">LAPORAN HASIL BELAJAR</div>
+              <div class="section-k13-title">B. PENGETAHUAN</div>
               <table class="grid-table">
                 <thead>
                   <tr>
-                    <th style="width:34px;">No</th>
+                    <th style="width:26px;">No</th>
                     <th style="width:155px;">Mata Pelajaran</th>
-                    <th style="width:62px;">Nilai Akhir</th>
-                    <th>Capaian Kompetensi</th>
+                    <th style="width:32px;">KKM</th>
+                    <th style="width:36px;">Nilai</th>
+                    <th style="width:42px;">Predi<br/>kat</th>
+                    <th>Deskripsi</th>
                   </tr>
                 </thead>
                 <tbody>
-                  <tr class="group-row">
-                    <td colspan="4">Rata-Rata Keseluruhan: ${escapeHtml(blk.avgScore)} (${escapeHtml(blk.avgPredicate)})</td>
-                  </tr>
                   ${tableBodyHtml}
                 </tbody>
               </table>
@@ -2254,7 +2462,7 @@ export default function ERaporDinasPanel({
               <table class="grid-table">
                 <thead>
                   <tr>
-                    <th style="width:34px;">No</th>
+                    <th style="width:26px;">No</th>
                     <th style="width:155px;">Ekstrakurikuler</th>
                     <th>Keterangan</th>
                   </tr>
@@ -2286,7 +2494,7 @@ export default function ERaporDinasPanel({
                         <tbody>
                           <tr>
                             <td>Sakit</td>
-                            <td style="width:62px; text-align:center;">${escapeHtml(String(blk.attendance?.sick ?? 0))} hari</td>
+                            <td style="width:58px; text-align:center;">${escapeHtml(String(blk.attendance?.sick ?? 0))} hari</td>
                           </tr>
                           <tr>
                             <td>Izin</td>
@@ -2307,7 +2515,7 @@ export default function ERaporDinasPanel({
                           </tr>
                         </thead>
                         <tbody>
-                          <tr style="height:56px;">
+                          <tr style="height:54px;">
                             <td style="vertical-align:top;">${escapeHtml(blk.catatanWali)}</td>
                           </tr>
                         </tbody>
@@ -2334,14 +2542,14 @@ export default function ERaporDinasPanel({
                   </tr>
                 </thead>
                 <tbody>
-                  <tr style="height:32px;">
+                  <tr style="height:28px;">
                     <td></td>
                   </tr>
                 </tbody>
               </table>
 
               ${buildThreeColSignatures()}
-
+              ${buildRaportReferenceFooter(stu, 1)}
             </div>
           `;
         })
@@ -2364,7 +2572,7 @@ export default function ERaporDinasPanel({
               <table class="grid-table">
                 <thead>
                   <tr>
-                    <th rowspan="2">Dimensi &amp; Elemen (${escapeHtml(kokurikulerDimensi)})</th>
+                    <th rowspan="2">Dimensi & Elemen (${escapeHtml(kokurikulerDimensi)})</th>
                     <th style="width:62px;">Mulai Berkembang</th>
                     <th style="width:62px;">Sedang Berkembang</th>
                     <th style="width:74px;">Berkembang Sesuai Harapan</th>
@@ -2405,11 +2613,11 @@ export default function ERaporDinasPanel({
               </table>
 
               <p style="font-size:7.6pt; color:#4b5563; margin:4px 0 8px 0;">
-                <strong>Keterangan:</strong> MB = Mulai Berkembang &bull; SB = Sedang Berkembang &bull; BSH = Berkembang Sesuai Harapan &bull; SAB = Sangat Berkembang.
+                <strong>Keterangan:</strong> MB = Mulai Berkembang • SB = Sedang Berkembang • BSH = Berkembang Sesuai Harapan • SAB = Sangat Berkembang.
               </p>
 
               ${buildThreeColSignatures()}
-
+              ${buildRaportReferenceFooter(stu, 1)}
             </div>
           `;
         })
@@ -2447,10 +2655,10 @@ export default function ERaporDinasPanel({
     }
 
     let rows = [];
-    let sheetName = 'Rapor_KM';
+    let sheetName = 'Rapor_Siswa';
 
     if (docType === 'nilai_rapor') {
-      sheetName = 'Nilai_Rapor_KM';
+      sheetName = 'Nilai_Rapor';
       nilaiRaporStudentBlocks.forEach((blk) => {
         if (blk.subjectRows.length === 0) {
           rows.push({
@@ -2461,31 +2669,39 @@ export default function ERaporDinasPanel({
             Fase: faseLabel,
             Kelompok_Mapel: '-',
             Mata_Pelajaran: '-',
+            KKM: kktpValue,
             Nilai_Rapor_Guru: '-',
             Referensi_Nilai_Ujian: '-',
             Nilai_Non_Akhir: '-',
             Penyesuaian: 0,
             Nilai_Akhir: '-',
-            Capaian_Kompetensi: 'Belum ada nilai masuk',
+            Predikat: '-',
+            Deskripsi: 'Belum ada nilai masuk',
           });
         } else {
-          blk.subjectRows.forEach((sr) => {
-            rows.push({
-              No: blk.no,
-              Nama_Peserta_Didik: blk.student.name || '-',
-              NIS_NISN: blk.student.username || '-',
-              Kelas: blk.student.class_name || '-',
-              Fase: faseLabel,
-              Kelompok_Mapel: sr.groupLabel,
-              Mata_Pelajaran: sr.subject,
-              Nilai_Rapor_Guru: sr.teacherFinalScore,
-              Referensi_Nilai_Ujian: sr.examScore,
-              Nilai_Non_Akhir: sr.nonFinalScore,
-              Penyesuaian: sr.adjustment,
-              Nilai_Akhir: sr.score,
-              Capaian_Kompetensi: sr.capaian,
+          blk.groupedSections
+            .filter((sec) => sec.rows.length > 0)
+            .forEach((sec) => {
+              sec.rows.forEach((sr, idx) => {
+                rows.push({
+                  No: idx + 1,
+                  Nama_Peserta_Didik: blk.student.name || '-',
+                  NIS_NISN: blk.student.username || '-',
+                  Kelas: blk.student.class_name || '-',
+                  Fase: faseLabel,
+                  Kelompok_Mapel: sec.groupLabel,
+                  Mata_Pelajaran: sr.subject,
+                  KKM: sr.kkm,
+                  Nilai_Rapor_Guru: sr.teacherFinalScore,
+                  Referensi_Nilai_Ujian: sr.examScore,
+                  Nilai_Non_Akhir: sr.nonFinalScore,
+                  Penyesuaian: sr.adjustment,
+                  Nilai_Akhir: sr.score,
+                  Predikat: sr.predicateLetter,
+                  Deskripsi: sr.capaian,
+                });
+              });
             });
-          });
         }
       });
     } else if (docType === 'kokurikuler') {
@@ -2608,7 +2824,7 @@ export default function ERaporDinasPanel({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="font-extrabold text-slate-800 text-base">
-                  Cetak Rapor — Format Kurikulum Merdeka
+                  Cetak Rapor — {schoolName}
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
                   Pilih jenis dokumen, kelas, dan siswa lalu cetak PDF atau ekspor Excel.
@@ -2781,7 +2997,7 @@ export default function ERaporDinasPanel({
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-3 border-t border-slate-100">
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    Satuan Pendidikan &amp; NPSN
+                    Satuan Pendidikan & NPSN
                   </label>
                   <div className="grid grid-cols-2 gap-1.5">
                     <input
@@ -2802,7 +3018,7 @@ export default function ERaporDinasPanel({
 
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    Semester, Fase &amp; KKTP
+                    Semester, Fase & KKM
                   </label>
                   <div className="grid grid-cols-3 gap-1.5">
                     <input
@@ -2825,7 +3041,7 @@ export default function ERaporDinasPanel({
                       max="100"
                       value={kktpValue}
                       onChange={(e) => setKktpValue(e.target.value)}
-                      placeholder="75"
+                      placeholder="65"
                       className="w-full px-2 py-2 rounded-xl border border-slate-300 text-xs bg-white text-slate-800"
                     />
                   </div>
@@ -2833,7 +3049,7 @@ export default function ERaporDinasPanel({
 
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    Wali Kelas &amp; NIP
+                    Wali Kelas & NIP
                   </label>
                   <div className="grid grid-cols-2 gap-1.5">
                     <input
@@ -2854,7 +3070,7 @@ export default function ERaporDinasPanel({
 
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    Kepala Sekolah &amp; NIP
+                    Kepala Sekolah & NIP
                   </label>
                   <div className="grid grid-cols-2 gap-1.5">
                     <input
@@ -2887,7 +3103,7 @@ export default function ERaporDinasPanel({
 
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    Tempat &amp; Tanggal TTD
+                    Tempat & Tanggal TTD
                   </label>
                   <input
                     type="text"
@@ -2987,7 +3203,7 @@ export default function ERaporDinasPanel({
                         <div className="flex items-center gap-2">
                           <Layers className="w-4 h-4 text-indigo-600" />
                           <h3 className="text-xs sm:text-sm font-extrabold text-slate-800">
-                            Pengelompokan Mata Pelajaran di Nilai Rapor
+                            Pengelompokan Mata Pelajaran (Kelompok A / B / C)
                           </h3>
                         </div>
                         <button
@@ -3016,8 +3232,10 @@ export default function ERaporDinasPanel({
                                 }
                                 className="px-2 py-1 rounded-lg border border-slate-300 bg-white text-[11px] font-bold text-indigo-800"
                               >
-                                <option value="umum">Mapel Umum</option>
-                                <option value="pilihan">Mapel Pilihan / Mulok</option>
+                                <option value="kelompok_a">Kelompok A (Umum)</option>
+                                <option value="kelompok_b">Kelompok B (Umum)</option>
+                                <option value="kelompok_c1">Kelompok C.I (Peminatan)</option>
+                                <option value="kelompok_c2">Kelompok C.II (Lintas Minat)</option>
                               </select>
                             </div>
                           );
@@ -3033,7 +3251,7 @@ export default function ERaporDinasPanel({
                           <PenLine className="w-4 h-4 text-indigo-600" />
                           <div>
                             <h3 className="text-xs sm:text-sm font-extrabold text-slate-800">
-                              Input Nilai Non-Akhir &amp; Penyesuaian Nilai Akhir
+                              Input Nilai Non-Akhir & Penyesuaian Nilai Akhir
                             </h3>
                             <p className="text-[11px] text-slate-500">
                               Nilai rapor diambil dari hasil akhir input guru. Kolom Nilai Ujian hanya ditampilkan sebagai referensi pembanding.
@@ -3172,7 +3390,7 @@ export default function ERaporDinasPanel({
                             {blk.no}. {blk.student.name || '-'}
                           </span>
                           <span className="text-xs text-slate-500 ml-2">
-                            &bull; Kelas {blk.student.class_name || '-'} &bull; Fase {faseLabel} &bull; NIS/NISN: {blk.student.username || '-'}
+                            • Kelas {blk.student.class_name || '-'} • Fase {faseLabel} • NIS/NISN: {blk.student.username || '-'}
                           </span>
                         </div>
                         <div className="text-xs font-bold text-indigo-700">
@@ -3181,40 +3399,58 @@ export default function ERaporDinasPanel({
                       </div>
                       <div className="overflow-x-auto">
                         <table className="w-full text-left text-xs sm:text-sm">
-                          <thead className="bg-slate-50/60 text-slate-600 text-xs uppercase border-b border-slate-200">
+                          <thead className="bg-slate-200/80 text-slate-800 text-xs uppercase border-b border-slate-300">
                             <tr>
-                              <th className="px-4 py-2.5 w-12 text-center">No</th>
-                              <th className="px-4 py-2.5">Mata Pelajaran</th>
-                              <th className="px-4 py-2.5 text-center">Nilai Akhir</th>
-                              <th className="px-4 py-2.5">Capaian Kompetensi</th>
+                              <th className="px-3 py-2.5 w-12 text-center">No</th>
+                              <th className="px-3 py-2.5">Mata Pelajaran</th>
+                              <th className="px-3 py-2.5 text-center w-16">KKM</th>
+                              <th className="px-3 py-2.5 text-center w-16">Nilai</th>
+                              <th className="px-3 py-2.5 text-center w-20">Predikat</th>
+                              <th className="px-3 py-2.5">Deskripsi</th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-slate-100">
+                          <tbody className="divide-y divide-slate-200">
                             {blk.groupedSections.some((s) => s.rows.length > 0) ? (
                               blk.groupedSections
                                 .filter((sec) => sec.rows.length > 0)
                                 .map((sec) => (
                                   <React.Fragment key={sec.groupId}>
-                                    <tr className="bg-indigo-50/50">
+                                    {sec.parentHeader && (
+                                      <tr className="bg-slate-100">
+                                        <td
+                                          colSpan="6"
+                                          className="px-3 py-1.5 text-xs font-extrabold text-slate-900"
+                                        >
+                                          {sec.parentHeader}
+                                        </td>
+                                      </tr>
+                                    )}
+                                    <tr className="bg-slate-50">
                                       <td
-                                        colSpan="4"
-                                        className="px-4 py-2 text-xs font-extrabold text-indigo-950"
+                                        colSpan="6"
+                                        className="px-3 py-1.5 text-xs font-bold text-slate-800"
                                       >
-                                        {sec.groupLabel} — Rata-Rata: {sec.avgScore}
+                                        {sec.groupLabel}
                                       </td>
                                     </tr>
                                     {sec.rows.map((sr, i) => (
                                       <tr key={sr.canonKey || sr.subject} className="hover:bg-slate-50/80">
-                                        <td className="px-4 py-2.5 text-center text-slate-500">
+                                        <td className="px-3 py-2.5 text-center text-slate-600">
                                           {i + 1}
                                         </td>
-                                        <td className="px-4 py-2.5 font-bold text-slate-800">
+                                        <td className="px-3 py-2.5 font-semibold text-slate-800">
                                           {sr.subject}
                                         </td>
-                                        <td className="px-4 py-2.5 text-center font-extrabold text-indigo-700">
+                                        <td className="px-3 py-2.5 text-center text-slate-600">
+                                          {sr.kkm}
+                                        </td>
+                                        <td className="px-3 py-2.5 text-center font-extrabold text-slate-900">
                                           {sr.score}
                                         </td>
-                                        <td className="px-4 py-2.5 text-xs text-slate-600">
+                                        <td className="px-3 py-2.5 text-center font-bold text-indigo-700">
+                                          {sr.predicateLetter}
+                                        </td>
+                                        <td className="px-3 py-2.5 text-xs text-slate-700">
                                           {sr.capaian}
                                         </td>
                                       </tr>
@@ -3223,7 +3459,7 @@ export default function ERaporDinasPanel({
                                 ))
                             ) : (
                               <tr>
-                                <td colSpan="4" className="px-4 py-6 text-center text-xs text-slate-400">
+                                <td colSpan="6" className="px-4 py-6 text-center text-xs text-slate-400">
                                   Belum ada nilai mata pelajaran yang masuk.
                                 </td>
                               </tr>

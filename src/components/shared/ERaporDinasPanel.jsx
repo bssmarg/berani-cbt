@@ -1627,17 +1627,17 @@ export default function ERaporDinasPanel({
     /* Judul Laporan Hasil Belajar (Rapor) sesuai gambar referensi */
     .rapor-main-title {
       text-align: center;
-      font-size: 11pt;
+      font-size: 10.5pt;
       font-weight: 700;
       letter-spacing: 0.3px;
       text-transform: uppercase;
       color: #000000;
-      margin: 0 0 12px 0;
+      margin: 0 0 8px 0;
     }
 
     /* Identitas Siswa 2 Kolom tanpa garis kotak */
     .student-ident-wrap {
-      margin-bottom: 10px;
+      margin-bottom: 6px;
     }
     .header-block-table {
       width: 100%;
@@ -1658,14 +1658,14 @@ export default function ERaporDinasPanel({
       width: 100%;
       border-collapse: collapse;
       border: 1.2px solid #000000;
-      margin-bottom: 10px;
-      font-size: 8pt;
-      line-height: 1.25;
+      margin-bottom: 6px;
+      font-size: 7.8pt;
+      line-height: 1.18;
     }
     .rapor-main-table th,
     .rapor-main-table td {
       border: 1px solid #000000;
-      padding: 2px 5px;
+      padding: 1.8px 5px;
       vertical-align: middle;
       color: #000000;
     }
@@ -1674,21 +1674,21 @@ export default function ERaporDinasPanel({
       color: #000000;
       font-weight: 700;
       text-align: center;
-      font-size: 8.2pt;
-      padding: 4px 6px;
+      font-size: 8pt;
+      padding: 3px 6px;
       border-bottom: 3px double #000000;
     }
     .rapor-group-row td {
       background-color: #ffffff !important;
       color: #000000;
       font-weight: 700;
-      font-size: 8.2pt;
-      padding: 3.5px 6px;
+      font-size: 8pt;
+      padding: 2.5px 6px;
       text-align: left;
     }
     .desc-cell {
-      font-size: 7.8pt;
-      line-height: 1.25;
+      font-size: 7.5pt;
+      line-height: 1.18;
       text-align: left;
     }
     .arabic-text {
@@ -1703,14 +1703,14 @@ export default function ERaporDinasPanel({
       width: 100%;
       border-collapse: collapse;
       border: 1.2px solid #000000;
-      margin-bottom: 10px;
-      font-size: 8pt;
-      line-height: 1.25;
+      margin-bottom: 6px;
+      font-size: 7.8pt;
+      line-height: 1.2;
     }
     .ekskul-table th,
     .ekskul-table td {
       border: 1px solid #000000;
-      padding: 3px 6px;
+      padding: 2.5px 6px;
       vertical-align: middle;
       color: #000000;
     }
@@ -1719,53 +1719,26 @@ export default function ERaporDinasPanel({
       color: #000000;
       font-weight: 700;
       text-align: center;
-      font-size: 8.2pt;
-      padding: 4px 6px;
-      border-bottom: 3px double #000000;
-    }
-
-    /* Kotak Catatan Wali Kelas */
-    .catatan-table {
-      width: 100%;
-      border-collapse: collapse;
-      border: 1.2px solid #000000;
-      margin-bottom: 10px;
       font-size: 8pt;
-      page-break-inside: avoid;
-    }
-    .catatan-table th {
-      background-color: #dbeafe !important;
-      color: #000000;
-      font-weight: 700;
-      text-align: left;
-      font-size: 8.2pt;
-      padding: 4px 6px;
-      border: 1px solid #000000;
+      padding: 3px 6px;
       border-bottom: 3px double #000000;
     }
-    .catatan-table td {
-      border: 1px solid #000000;
-      padding: 5px 6px;
-      min-height: 24px;
-      vertical-align: top;
-      color: #000000;
-    }
 
-    /* Pembungkus Bawah agar Ketidakhadiran & TTD tidak pernah terpisah halaman */
+    /* Pembungkus Bawah Terpadu: Ketidakhadiran + Catatan Wali + TTD Sejajar */
     .rapor-bottom-block {
       width: 100%;
       page-break-inside: avoid;
       break-inside: avoid;
-      margin-top: 4px;
     }
-    .rapor-bottom-grid {
+    .rapor-mid-grid {
       width: 100%;
       border-collapse: collapse;
+      margin-bottom: 8px;
       page-break-inside: avoid;
       break-inside: avoid;
     }
-    .rapor-bottom-grid > tbody > tr > td {
-      vertical-align: top;
+    .rapor-mid-grid > tbody > tr > td {
+      vertical-align: stretch;
       padding: 0;
     }
 
@@ -1775,7 +1748,6 @@ export default function ERaporDinasPanel({
       border-collapse: collapse;
       border: 1.2px solid #000000;
       font-size: 7.8pt;
-      page-break-inside: avoid;
     }
     .absensi-table th {
       background-color: #dbeafe !important;
@@ -1789,25 +1761,53 @@ export default function ERaporDinasPanel({
     }
     .absensi-table td {
       border: 1px solid #000000;
-      padding: 2px 6px;
+      padding: 2.5px 6px;
       color: #000000;
     }
 
-    /* Tanda Tangan Rapi & Terikat dengan Blok Bawah */
-    .ttd-ortu-box {
-      margin-top: 10px;
-      padding-left: 16px;
+    /* Kotak Catatan Wali Kelas di Kanan sejajar Ketidakhadiran */
+    .catatan-table {
+      width: 100%;
+      height: 100%;
+      border-collapse: collapse;
+      border: 1.2px solid #000000;
+      font-size: 7.8pt;
+    }
+    .catatan-table th {
+      background-color: #dbeafe !important;
+      color: #000000;
+      font-weight: 700;
+      text-align: left;
+      font-size: 8pt;
+      padding: 3px 6px;
+      border: 1px solid #000000;
+      border-bottom: 3px double #000000;
+    }
+    .catatan-table td {
+      border: 1px solid #000000;
+      padding: 4px 6px;
+      vertical-align: top;
+      line-height: 1.28;
+      color: #000000;
+    }
+
+    /* Baris Tanda Tangan Sejajar Kiri-Kanan */
+    .ttd-aligned-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 4px;
       font-size: 8pt;
       line-height: 1.3;
+      page-break-inside: avoid;
+      break-inside: avoid;
     }
-    .ttd-wali-box {
-      padding-left: 36px;
-      padding-top: 2px;
-      font-size: 8pt;
-      line-height: 1.35;
+    .ttd-aligned-table td {
+      vertical-align: top;
+      color: #000000;
+      padding: 0 6px;
     }
     .ttd-gap {
-      height: 46px;
+      height: 40px;
     }
     .ttd-name-plain {
       font-weight: 700;
@@ -2529,26 +2529,12 @@ export default function ERaporDinasPanel({
                   </tbody>
                 </table>
 
-                <!-- Kotak Catatan Wali Kelas -->
-                <table class="catatan-table">
-                  <thead>
-                    <tr>
-                      <th>Catatan Wali Kelas</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td>${escapeHtml(blk.catatanWali)}</td>
-                    </tr>
-                  </tbody>
-                </table>
-
-                <!-- Blok Bawah Terpadu: Ketidakhadiran & Tanda Tangan Sejajar (Anti-Menggantung) -->
+                <!-- Blok Bawah Terpadu: Ketidakhadiran & Catatan Wali Sejajar + TTD Sejajar Simetris -->
                 <div class="rapor-bottom-block">
-                  <table class="rapor-bottom-grid">
+                  <table class="rapor-mid-grid">
                     <tbody>
                       <tr>
-                        <td style="width:38%;">
+                        <td style="width:34%; padding-right:8px;">
                           <table class="absensi-table">
                             <thead>
                               <tr>
@@ -2570,20 +2556,39 @@ export default function ERaporDinasPanel({
                               </tr>
                             </tbody>
                           </table>
-                          <div class="ttd-ortu-box">
-                            Mengetahui,<br/>
-                            Orang Tua/Wali,
-                            <div class="ttd-gap"></div>
-                            ( ........................................ )
-                          </div>
                         </td>
-                        <td style="width:62%;">
-                          <div class="ttd-wali-box">
-                            ${escapeHtml(titimangsa)}<br/>
-                            Wali Kelas,
-                            <div class="ttd-gap"></div>
-                            <span class="ttd-name-plain">${escapeHtml(homeroomName)}</span>${homeroomNip && homeroomNip !== '-' ? `<br/><span>NIP. ${escapeHtml(homeroomNip)}</span>` : ''}
-                          </div>
+                        <td style="width:66%;">
+                          <table class="catatan-table">
+                            <thead>
+                              <tr>
+                                <th>Catatan Wali Kelas</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              <tr>
+                                <td>${escapeHtml(blk.catatanWali)}</td>
+                              </tr>
+                            </tbody>
+                          </table>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+
+                  <table class="ttd-aligned-table">
+                    <tbody>
+                      <tr>
+                        <td style="width:58%; padding-left:24px;">
+                          Mengetahui,<br/>
+                          Orang Tua/Wali,
+                          <div class="ttd-gap"></div>
+                          ( ........................................ )
+                        </td>
+                        <td style="width:42%; padding-left:16px;">
+                          ${escapeHtml(titimangsa)}<br/>
+                          Wali Kelas,
+                          <div class="ttd-gap"></div>
+                          <span class="ttd-name-plain">${escapeHtml(homeroomName)}</span>${homeroomNip && homeroomNip !== '-' ? `<br/><span>NIP. ${escapeHtml(homeroomNip)}</span>` : ''}
                         </td>
                       </tr>
                     </tbody>

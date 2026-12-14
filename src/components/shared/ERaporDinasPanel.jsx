@@ -1765,17 +1765,6 @@ export default function ERaporDinasPanel({
     .ttd-gap { height: 34px; }
     .ttd-name { font-weight: 700; text-decoration: underline; color: #0f172a; display: inline-block; }
     .ttd-nip { font-size: 7.4pt; color: #475569; display: inline-block; }
-    .doc-bottom-footer {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-top: 8px;
-      padding-top: 4px;
-      border-top: 0.5px solid #cbd5e1;
-      font-size: 7.6pt;
-      color: #475569;
-      page-break-inside: avoid;
-    }
     .check-mark {
       font-weight: 700;
       font-size: 10pt;
@@ -2352,10 +2341,7 @@ export default function ERaporDinasPanel({
               </table>
 
               ${buildThreeColSignatures()}
-              <div class="doc-bottom-footer">
-                <span style="font-weight:600;">${escapeHtml(schoolName)}</span>
-                <span style="font-style:italic;">Hal - 1 / 1</span>
-              </div>
+
             </div>
           `;
         })
@@ -2423,10 +2409,7 @@ export default function ERaporDinasPanel({
               </p>
 
               ${buildThreeColSignatures()}
-              <div class="doc-bottom-footer">
-                <span style="font-weight:600;">${escapeHtml(schoolName)}</span>
-                <span style="font-style:italic;">Hal - 1 / 1</span>
-              </div>
+
             </div>
           `;
         })

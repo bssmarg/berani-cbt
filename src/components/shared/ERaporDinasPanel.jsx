@@ -219,6 +219,85 @@ function resolveTeacherDescription(gradeRecord, subjectName, score, kktp = 75) {
   return getCapaianDeskripsi(subjectName, score, kktp);
 }
 
+function generateCatatanWaliKelas({
+  nama,
+  sakit = 0,
+  izin = 0,
+  alpha = 0,
+  rataRata = 0,
+  batasBimbingan = 75,
+}) {
+  const cleanName = String(nama || 'Peserta didik').trim();
+  const totalAlpha = Number(alpha) || 0;
+  const totalSakit = Number(sakit) || 0;
+  const totalIzin = Number(izin) || 0;
+  const totalTidakHadir = totalAlpha + totalSakit + totalIzin;
+  const avg = Number(rataRata);
+  const hasAvg = Number.isFinite(avg);
+
+  const seed = cleanName
+    .split('')
+    .reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+
+  const pick = (list) => list[seed % list.length];
+
+  let bagianNilai;
+  if (!hasAvg) {
+    bagianNilai = pick([
+      `${cleanName} menunjukkan perkembangan belajar yang cukup baik selama semester ini`,
+      `${cleanName} mampu mengikuti proses pembelajaran dengan baik pada semester ini`,
+    ]);
+  } else if (avg >= 85) {
+    bagianNilai = pick([
+      `${cleanName} menunjukkan capaian belajar yang sangat baik selama semester ini`,
+      `Prestasi akademik ${cleanName} tergolong sangat baik dan konsisten sepanjang semester`,
+    ]);
+  } else if (avg >= batasBimbingan) {
+    bagianNilai = pick([
+      `${cleanName} menunjukkan perkembangan belajar yang cukup baik selama semester ini`,
+      `${cleanName} mampu mengikuti pembelajaran dengan baik pada semester ini`,
+    ]);
+  } else {
+    bagianNilai = pick([
+      `${cleanName} masih memerlukan pendampingan akademik pada beberapa mata pelajaran`,
+      `Capaian belajar ${cleanName} perlu ditingkatkan lagi melalui bimbingan dan latihan rutin`,
+    ]);
+  }
+
+  let bagianAbsen;
+  if (totalAlpha >= 10) {
+    bagianAbsen = pick([
+      `Namun, catatan alpha mencapai ${totalAlpha} hari sehingga perlu evaluasi kedisiplinan dan komunikasi intensif dengan orang tua.`,
+      `Perlu perhatian serius karena terdapat ${totalAlpha} hari alpha; diharapkan kedisiplinan kehadiran segera diperbaiki.`,
+    ]);
+  } else if (totalAlpha >= 4) {
+    bagianAbsen = pick([
+      `Namun, terdapat ${totalAlpha} hari alpha yang perlu ditertibkan agar tidak menghambat ketuntasan belajar.`,
+      `Catatan alpha sebanyak ${totalAlpha} hari menjadi perhatian utama untuk segera diperbaiki pada semester berikutnya.`,
+    ]);
+  } else if (totalAlpha >= 1) {
+    bagianAbsen = pick([
+      `Terdapat ${totalAlpha} hari alpha; tingkatkan kedisiplinan agar kehadiran semakin optimal.`,
+      `Perlu memperhatikan ${totalAlpha} hari alpha agar kebiasaan hadir tepat waktu terus terjaga.`,
+    ]);
+  } else if (totalTidakHadir === 0) {
+    bagianAbsen = pick([
+      `Tingkat kehadiran sangat baik (tanpa ketidakhadiran) dan patut dipertahankan.`,
+      `Kehadiran penuh tanpa absen menunjukkan komitmen belajar yang sangat baik.`,
+    ]);
+  } else {
+    const rincian = [];
+    if (totalSakit > 0) rincian.push(`sakit ${totalSakit} hari`);
+    if (totalIzin > 0) rincian.push(`izin ${totalIzin} hari`);
+    bagianAbsen = pick([
+      `Ketidakhadiran hanya berupa ${rincian.join(' dan ')} tanpa alpha; tingkatkan konsistensi belajar ke depan.`,
+      `Secara umum kehadiran cukup baik (${rincian.join(', ')}, alpha 0 hari); pertahankan semangat belajar.`,
+    ]);
+  }
+
+  return `${bagianNilai}. ${bagianAbsen}`;
+}
+
 function escapeHtml(str) {
   return String(str ?? '')
     .replace(/&/g, '&amp;')
@@ -1306,10 +1385,17 @@ export default function ERaporDinasPanel({
       };
 
       const dbHomeroomNote = String(matchedHomeroomRec?.homeroom_note || '').trim();
+      const generatedCatatanWali = generateCatatanWaliKelas({
+        nama: stu.name,
+        sakit: attendance.sick,
+        izin: attendance.permit,
+        alpha: attendance.alpha,
+        rataRata: avgScore,
+        batasBimbingan: kktpNum,
+      });
       const catatanWali =
         kokurikulerNotesMap[`wali_${stu.id}`] ??
-        (dbHomeroomNote ||
-          'Pertahankan semangat belajar, kedisiplinan, dan keaktifan di kelas; terus tingkatkan capaian pada semester berikutnya.');
+        (dbHomeroomNote || generatedCatatanWali);
 
       const promotionStatus = String(matchedHomeroomRec?.promotion_status || '').trim();
 

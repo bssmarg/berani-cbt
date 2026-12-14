@@ -2052,6 +2052,9 @@ export default function ERaporDinasPanel({
     }
 
     const logoUrl = `${window.location.origin}/logo.png`;
+    const buildStudentPageFooter = (pageNo, totalPages) =>
+      `<div class="page-roman-footer">Hal - ${pageNo} / ${totalPages}</div>`;
+
     let pagesHtml = '';
 
     if (docType === 'dokumen_pelengkap') {
@@ -2061,6 +2064,10 @@ export default function ERaporDinasPanel({
             (r) => String(r.student.id) === String(stu.id)
           );
           const bio = pel?.bio || extractStudentBiodata(stu, schoolYear, findStudentProfile(stu));
+          const ketDiriHtml = buildKeteranganDiriPage(bio).replace(
+            /<\/div>\s*<\/div>\s*$/,
+            `${buildStudentPageFooter(2, 3)}</div></div>`
+          );
 
           return `
             <div class="sheet-page">
@@ -2078,9 +2085,10 @@ export default function ERaporDinasPanel({
                   ${escapeHtml(schoolName)} &bull; TAHUN AJARAN ${escapeHtml(schoolYear)}
                 </div>
               </div>
+              ${buildStudentPageFooter(1, 3)}
             </div>
 
-            ${buildKeteranganDiriPage(bio)}
+            ${ketDiriHtml}
 
             <div class="sheet-page">
               <div class="section-banner">IDENTITAS SATUAN PENDIDIKAN &amp; PESERTA DIDIK</div>
@@ -2157,6 +2165,7 @@ export default function ERaporDinasPanel({
               </table>
 
               ${buildThreeColSignatures()}
+              ${buildStudentPageFooter(3, 3)}
             </div>
           `;
         })
@@ -2311,6 +2320,7 @@ export default function ERaporDinasPanel({
               </table>
 
               ${buildThreeColSignatures()}
+              ${buildStudentPageFooter(1, 1)}
             </div>
           `;
         })
@@ -2378,6 +2388,7 @@ export default function ERaporDinasPanel({
               </p>
 
               ${buildThreeColSignatures()}
+              ${buildStudentPageFooter(1, 1)}
             </div>
           `;
         })

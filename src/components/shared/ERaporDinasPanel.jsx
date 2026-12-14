@@ -1777,9 +1777,10 @@ export default function ERaporDinasPanel({
     }
 
     @media print {
-      body { padding: 0; }
+      body { padding: 0; margin: 0; }
+      .sheet-page { padding: 12mm; }
       .cover-box { min-height: 255mm; }
-      @page { size: A4 portrait; margin: 12mm; }
+      @page { size: A4 portrait; margin: 0; }
     }
   `;
 
@@ -2053,7 +2054,7 @@ export default function ERaporDinasPanel({
 
     const logoUrl = `${window.location.origin}/logo.png`;
     const buildStudentPageFooter = (pageNo, totalPages) =>
-      `<div class="page-roman-footer">Hal - ${pageNo} / ${totalPages}</div>`;
+      `<div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px; font-size:7.8pt; color:#475569;"><span style="font-style:normal; font-weight:600;">${escapeHtml(schoolName)}</span><span style="font-style:italic;">Hal - ${pageNo} / ${totalPages}</span></div>`;
 
     let pagesHtml = '';
 
@@ -2320,7 +2321,10 @@ export default function ERaporDinasPanel({
               </table>
 
               ${buildThreeColSignatures()}
-              ${buildStudentPageFooter(1, 1)}
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px; font-size:7.8pt; color:#475569;">
+                <span style="font-style:normal; font-weight:600;">${escapeHtml(schoolName)}</span>
+                <span style="font-style:italic;">Hal - 1 / 1</span>
+              </div>
             </div>
           `;
         })
@@ -2388,7 +2392,10 @@ export default function ERaporDinasPanel({
               </p>
 
               ${buildThreeColSignatures()}
-              ${buildStudentPageFooter(1, 1)}
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px; font-size:7.8pt; color:#475569;">
+                <span style="font-style:normal; font-weight:600;">${escapeHtml(schoolName)}</span>
+                <span style="font-style:italic;">Hal - 1 / 1</span>
+              </div>
             </div>
           `;
         })

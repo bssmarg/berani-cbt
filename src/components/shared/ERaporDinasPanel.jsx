@@ -1487,6 +1487,9 @@ export default function ERaporDinasPanel({
         (dbHomeroomNote || generatedCatatanWali);
 
       const promotionStatus = String(matchedHomeroomRec?.promotion_status || '').trim();
+      const extracurriculars = Array.isArray(matchedHomeroomRec?.extracurriculars)
+        ? matchedHomeroomRec.extracurriculars.filter((e) => e && String(e.name || '').trim() !== '')
+        : [];
 
       return {
         no: idx + 1,
@@ -1497,6 +1500,7 @@ export default function ERaporDinasPanel({
         avgPredicate:
           avgScore !== null ? getPredicateShort(avgScore, kktpNum) : '-',
         attendance,
+        extracurriculars,
         catatanWali,
         promotionStatus,
       };
@@ -2480,11 +2484,32 @@ export default function ERaporDinasPanel({
                     </tr>
                   </thead>
                   <tbody>
-                    <tr>
-                      <td style="text-align:center;">1</td>
-                      <td>Praja Muda Karana</td>
-                      <td>Peserta Didik telah mampu memahami dan mengamalkan nilai-nilai dasar pramuka</td>
-                    </tr>
+                    ${
+                      blk.extracurriculars && blk.extracurriculars.length > 0
+                        ? blk.extracurriculars
+                            .map((ek, ekIdx) => {
+                              const namaEkskul = escapeHtml(ek.name || '-');
+                              const predText = ek.predicate ? ` (${escapeHtml(ek.predicate)})` : '';
+                              const ketText = ek.note
+                                ? escapeHtml(ek.note)
+                                : `Peserta didik telah mengikuti kegiatan ${namaEkskul}${predText}.`;
+                              return `
+                                <tr>
+                                  <td style="text-align:center;">${ekIdx + 1}</td>
+                                  <td>${namaEkskul}</td>
+                                  <td>${ketText}</td>
+                                </tr>
+                              `;
+                            })
+                            .join('')
+                        : `
+                          <tr>
+                            <td style="text-align:center;">1</td>
+                            <td>-</td>
+                            <td>-</td>
+                          </tr>
+                        `
+                    }
                   </tbody>
                 </table>
 

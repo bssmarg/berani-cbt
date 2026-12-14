@@ -202,7 +202,6 @@ function choosePreferredSubjectLabel(existingLabel, candidateLabel, hasCandidate
 
 function matchSubjectRule(subjectName) {
   const s = String(subjectName || '').trim().toLowerCase();
-  // Cek spesifik "sosiologi dakwah" lebih dulu sebelum kata umum lainnya
   if (s.includes('sosiologi dakwah')) {
     return { group: 'kelompok_c2', order: 2 };
   }
@@ -233,7 +232,6 @@ function cleanDeskripsiText(rawText) {
 function formatDeskripsiWithArabicHtml(rawText) {
   const cleaned = cleanDeskripsiText(rawText);
   const escaped = escapeHtml(cleaned);
-  // Bungkus potongan huruf Arab agar arah bacaan (RTL) dan font tetap rapi saat dicetak
   return escaped.replace(
     /([\u0600-\u06FF]+(?:\s+[\u0600-\u06FF]+)*)/g,
     '<span class="arabic-text">$1</span>'
@@ -376,10 +374,10 @@ function generateCatatanWaliKelas({
 
 function escapeHtml(str) {
   return String(str ?? '')
-    .replace(/&/g, '&')
-    .replace(/</g, '<')
-    .replace(/>/g, '>')
-    .replace(/"/g, '"');
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
 function clampScore(val) {
@@ -591,7 +589,6 @@ export default function ERaporDinasPanel({
   const [semesterLabel, setSemesterLabel] = useState('1 (Ganjil)');
   const [schoolYear, setSchoolYear] = useState('2026/2027');
   const [faseLabel, setFaseLabel] = useState('E');
-  // Default KKM/KKTP disesuaikan 65 seperti pada referensi (dapat diubah di pengaturan)
   const [kktpValue, setKktpValue] = useState(65);
   const [ketKenaikan, setKetKenaikan] = useState('Naik ke kelas XI');
   const [titimangsa, setTitimangsa] = useState('Garut, 05 Desember 2026');
@@ -1069,7 +1066,6 @@ export default function ERaporDinasPanel({
       }
     });
 
-    // Urutkan berdasarkan kelompok dan bobot urutan standar rapor
     return [...byCanonical.values()]
       .map((item) => item.label)
       .sort((a, b) => {
@@ -1423,7 +1419,6 @@ export default function ERaporDinasPanel({
         }
       );
 
-      // Pengelompokan sesuai urutan Kelompok A, B, C.I, dan C.II
       const groupedSections = SUBJECT_GROUPS.map((grp) => {
         const rowsInGroup = allSubjectRows
           .filter((r) => r.groupId === grp.id)
@@ -1591,7 +1586,7 @@ export default function ERaporDinasPanel({
       font-family: Arial, Helvetica, sans-serif;
       color: #000000;
       font-size: 8.5pt;
-      line-height: 1.35;
+      line-height: 1.32;
       margin: 0;
       padding: 12px;
       background: #ffffff;
@@ -1600,10 +1595,34 @@ export default function ERaporDinasPanel({
     }
     .sheet-page {
       page-break-after: always;
+      break-after: page;
       position: relative;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
     }
     .sheet-page:last-child {
       page-break-after: auto;
+      break-after: auto;
+    }
+    .sheet-body {
+      flex: 1;
+    }
+
+    /* Mencegah baris tabel terbelah dua saat ganti halaman */
+    table {
+      page-break-inside: auto;
+      border-collapse: collapse;
+    }
+    tr {
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
+    thead {
+      display: table-header-group;
+    }
+    tfoot {
+      display: table-footer-group;
     }
 
     .cover-box {
@@ -1680,34 +1699,18 @@ export default function ERaporDinasPanel({
       padding: 2.2px 4px;
       vertical-align: top;
     }
-    .bio-no {
-      width: 24px;
-      text-align: left;
-      font-weight: 600;
-    }
-    .bio-label {
-      width: 205px;
-    }
-    .bio-sub-label {
-      padding-left: 16px !important;
-    }
-    .bio-colon {
-      width: 12px;
-      text-align: center;
-      font-weight: 700;
-    }
-    .bio-value {
-      border-bottom: 0.5px dotted #64748b;
-    }
+    .bio-no { width: 24px; text-align: left; font-weight: 600; }
+    .bio-label { width: 205px; }
+    .bio-sub-label { padding-left: 16px !important; }
+    .bio-colon { width: 12px; text-align: center; font-weight: 700; }
+    .bio-value { border-bottom: 0.5px dotted #64748b; }
     .bio-bottom-grid {
       width: 100%;
       border-collapse: collapse;
       margin-top: 12px;
       page-break-inside: avoid;
     }
-    .bio-bottom-grid td {
-      vertical-align: top;
-    }
+    .bio-bottom-grid td { vertical-align: top; }
     .photo-3x4-box {
       width: 3cm;
       height: 4cm;
@@ -1722,54 +1725,34 @@ export default function ERaporDinasPanel({
       overflow: hidden;
       margin-left: 18px;
     }
-    .photo-3x4-box img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-    }
-    .principal-sign-block {
-      font-size: 8.3pt;
-      line-height: 1.42;
-      padding-right: 12px;
-    }
-    .principal-sign-gap {
-      height: 46px;
-    }
-    .principal-sign-name {
-      font-weight: 700;
-      text-decoration: underline;
-    }
-    .page-roman-footer {
-      text-align: right;
-      font-size: 7.8pt;
-      color: #475569;
-      margin-top: 8px;
-      font-style: italic;
-    }
+    .photo-3x4-box img { width: 100%; height: 100%; object-fit: cover; }
+    .principal-sign-block { font-size: 8.3pt; line-height: 1.42; padding-right: 12px; }
+    .principal-sign-gap { height: 46px; }
+    .principal-sign-name { font-weight: 700; text-decoration: underline; }
+    .page-roman-footer { text-align: right; font-size: 7.8pt; color: #475569; margin-top: 8px; font-style: italic; }
 
     /* Header Identitas Siswa */
     .modern-header-card {
       border-bottom: 1.5px solid #000000;
-      padding-bottom: 5px;
-      margin-bottom: 8px;
+      padding-bottom: 4px;
+      margin-bottom: 6px;
       background: #ffffff;
     }
     .header-block-table {
       width: 100%;
       border-collapse: collapse;
-      font-size: 8.2pt;
+      font-size: 8pt;
     }
     .header-block-table td {
-      padding: 1.5px 3px;
+      padding: 1px 3px;
       vertical-align: top;
     }
 
-    /* Judul Seksi B. PENGETAHUAN ala referensi */
     .section-k13-title {
       text-align: left;
       font-weight: 700;
-      font-size: 9.2pt;
-      margin: 6px 0 4px 0;
+      font-size: 9pt;
+      margin: 4px 0 4px 0;
       color: #000000;
       text-transform: uppercase;
     }
@@ -1786,19 +1769,19 @@ export default function ERaporDinasPanel({
       text-transform: uppercase;
     }
 
-    /* Tabel Utama ala Referensi Rapor SMA IT RIJALUL GOD */
+    /* Tabel Utama Rapor */
     .grid-table {
       width: 100%;
       border-collapse: collapse;
       border: 1.2px solid #000000;
       margin-bottom: 8px;
-      font-size: 7.8pt;
-      line-height: 1.32;
+      font-size: 7.6pt;
+      line-height: 1.28;
     }
     .grid-table th,
     .grid-table td {
       border: 1px solid #000000;
-      padding: 3.5px 5px;
+      padding: 3px 5px;
       vertical-align: middle;
       color: #000000;
     }
@@ -1807,49 +1790,44 @@ export default function ERaporDinasPanel({
       color: #000000;
       font-weight: 700;
       text-align: center;
-      font-size: 8pt;
+      font-size: 7.8pt;
     }
     .group-row td {
       background-color: #ffffff !important;
       color: #000000;
       font-weight: 400;
-      font-size: 8.2pt;
-      padding: 3.5px 6px;
+      font-size: 8pt;
+      padding: 3px 6px;
       text-align: left;
     }
     .sub-group-row td {
       background-color: #ffffff !important;
       color: #000000;
       font-weight: 400;
-      font-size: 8pt;
-      padding: 3.5px 6px;
+      font-size: 7.8pt;
+      padding: 3px 6px;
       text-align: left;
     }
     .summary-row td {
       background-color: #f3f4f6 !important;
       color: #000000;
       font-weight: 700;
-      font-size: 7.8pt;
-      padding: 3.5px 6px;
+      font-size: 7.6pt;
+      padding: 3px 6px;
     }
-    .score-pill {
+    .score-pill, .predicate-pill {
       font-weight: 400;
-      font-size: 8.5pt;
-      color: #000000;
-    }
-    .predicate-pill {
-      font-weight: 400;
-      font-size: 8.5pt;
+      font-size: 8.2pt;
       color: #000000;
     }
     .desc-cell {
-      font-size: 7.5pt;
-      line-height: 1.32;
+      font-size: 7.3pt;
+      line-height: 1.28;
       text-align: left;
     }
     .arabic-text {
       font-family: "Traditional Arabic", "Amiri", Arial, sans-serif;
-      font-size: 9.5pt;
+      font-size: 9.2pt;
       direction: rtl;
       unicode-bidi: isolate;
     }
@@ -1858,14 +1836,14 @@ export default function ERaporDinasPanel({
       width: 100%;
       border-collapse: collapse;
       border: 1px solid #000000;
-      margin-bottom: 7px;
+      margin-bottom: 8px;
       font-size: 7.8pt;
       line-height: 1.32;
     }
     .sub-box-table th,
     .sub-box-table td {
       border: 1px solid #000000;
-      padding: 3.5px 6px;
+      padding: 4px 6px;
       vertical-align: middle;
     }
     .sub-box-table th {
@@ -1877,20 +1855,20 @@ export default function ERaporDinasPanel({
     .two-col-table {
       width: 100%;
       border-collapse: collapse;
-      margin-bottom: 7px;
+      margin-bottom: 8px;
       page-break-inside: avoid;
     }
     .two-col-table > tbody > tr > td {
       vertical-align: top;
       padding: 0;
     }
-    .two-col-left { width: 32%; padding-right: 5px !important; }
-    .two-col-right { width: 68%; padding-left: 5px !important; }
+    .two-col-left { width: 32%; padding-right: 6px !important; }
+    .two-col-right { width: 68%; padding-left: 6px !important; }
 
     .ttd-table {
       width: 100%;
       border-collapse: collapse;
-      margin-top: 8px;
+      margin-top: 12px;
       font-size: 8pt;
       line-height: 1.35;
       page-break-inside: avoid;
@@ -1901,7 +1879,7 @@ export default function ERaporDinasPanel({
       vertical-align: top;
       padding: 2px 6px;
     }
-    .ttd-gap { height: 34px; }
+    .ttd-gap { height: 42px; }
     .ttd-name { font-weight: 700; text-decoration: underline; color: #000000; display: inline-block; }
     .ttd-nip { font-size: 7.4pt; color: #111827; display: inline-block; }
     .check-mark {
@@ -1913,9 +1891,9 @@ export default function ERaporDinasPanel({
 
     /* Footer khas bagian bawah halaman referensi */
     .raport-bottom-footer {
-      margin-top: 10px;
+      margin-top: auto;
       padding-top: 4px;
-      border-top: 0.8px solid #9ca3af;
+      border-top: 1px solid #6b7280;
       display: flex;
       align-items: stretch;
       font-size: 7.5pt;
@@ -1948,31 +1926,25 @@ export default function ERaporDinasPanel({
       color: #000000;
     }
 
-    .projek-intro {
-      font-size: 8.2pt;
-      margin-bottom: 8px;
-      padding: 4px 0;
-      text-align: justify;
-    }
-    .projek-heading {
-      font-weight: 700;
-      font-size: 8.8pt;
-      color: #000000;
-      margin: 6px 0 4px 0;
-    }
+    .projek-intro { font-size: 8.2pt; margin-bottom: 8px; padding: 4px 0; text-align: justify; }
+    .projek-heading { font-weight: 700; font-size: 8.8pt; color: #000000; margin: 6px 0 4px 0; }
 
     @media print {
-      body { padding: 0; margin: 0; }
+      @page {
+        size: A4 portrait;
+        margin: 10mm 12mm 10mm 12mm;
+      }
+      body {
+        padding: 0;
+        margin: 0;
+      }
       .sheet-page {
-        padding: 12mm 13mm 12mm 13mm;
-        box-decoration-break: clone;
-        -webkit-box-decoration-break: clone;
+        min-height: 274mm;
+        padding: 0;
       }
-      .sheet-page + .sheet-page {
-        padding-top: 12mm;
+      .cover-box {
+        min-height: 255mm;
       }
-      .cover-box { min-height: 250mm; }
-      @page { size: A4 portrait; margin: 8mm 0 8mm 0; }
     }
   `;
 
@@ -2053,8 +2025,8 @@ export default function ERaporDinasPanel({
 
   const buildKeteranganDiriPage = (bio) => {
     const photoContent = bio.photoUrl
-      ? `<img src="${escapeHtml(bio.photoUrl)}" alt="Pas Foto 3x4" onerror="this.parentNode.innerHTML='Pas Foto<br/>3 × 4 cm'" />`
-      : `<div>Pas Foto<br/>3 × 4 cm</div>`;
+      ? `<img src="${escapeHtml(bio.photoUrl)}" alt="Pas Foto 3x4" onerror="this.parentNode.innerHTML='Pas Foto<br/>3 &times; 4 cm'" />`
+      : `<div>Pas Foto<br/>3 &times; 4 cm</div>`;
 
     return `
       <div class="sheet-page">
@@ -2286,7 +2258,7 @@ export default function ERaporDinasPanel({
                   <div class="cover-field-box">${escapeHtml(bio.combinedNisNisn)}</div>
                 </div>
                 <div class="cover-footer">
-                  ${escapeHtml(schoolName)} • TAHUN AJARAN ${escapeHtml(schoolYear)}
+                  ${escapeHtml(schoolName)} &bull; TAHUN AJARAN ${escapeHtml(schoolYear)}
                 </div>
               </div>
               ${buildStudentPageFooter(1, 3)}
@@ -2295,7 +2267,7 @@ export default function ERaporDinasPanel({
             ${ketDiriHtml}
 
             <div class="sheet-page">
-              <div class="section-banner">IDENTITAS SATUAN PENDIDIKAN & PESERTA DIDIK</div>
+              <div class="section-banner">IDENTITAS SATUAN PENDIDIKAN &amp; PESERTA DIDIK</div>
               <table class="grid-table">
                 <thead>
                   <tr>
@@ -2342,7 +2314,7 @@ export default function ERaporDinasPanel({
                   </tr>
                   <tr>
                     <td style="text-align:center;">8</td>
-                    <td><strong>Kelengkapan Berkas & Nilai</strong></td>
+                    <td><strong>Kelengkapan Berkas &amp; Nilai</strong></td>
                     <td>${escapeHtml(pel?.itemsText || '-')} (${escapeHtml(pel?.statusLabel || '-')})</td>
                   </tr>
                 </tbody>
@@ -2382,7 +2354,6 @@ export default function ERaporDinasPanel({
           const groupedHtml = blk.groupedSections
             .filter((sec) => sec.rows.length > 0)
             .map((sec) => {
-              // Nomor urut reset dari 1 di setiap kelompok seperti pada referensi
               const rowsHtml = sec.rows
                 .map((sr, rowIdx) => {
                   return `
@@ -2439,117 +2410,132 @@ export default function ERaporDinasPanel({
             `;
 
           return `
+            <!-- HALAMAN 1: B. PENGETAHUAN -->
             <div class="sheet-page">
-              ${buildStudentMiniHeader(stu)}
+              <div class="sheet-body">
+                ${buildStudentMiniHeader(stu)}
 
-              <div class="section-k13-title">B. PENGETAHUAN</div>
-              <table class="grid-table">
-                <thead>
-                  <tr>
-                    <th style="width:26px;">No</th>
-                    <th style="width:155px;">Mata Pelajaran</th>
-                    <th style="width:32px;">KKM</th>
-                    <th style="width:36px;">Nilai</th>
-                    <th style="width:42px;">Predi<br/>kat</th>
-                    <th>Deskripsi</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${tableBodyHtml}
-                </tbody>
-              </table>
+                <div class="section-k13-title">B. PENGETAHUAN</div>
+                <table class="grid-table">
+                  <thead>
+                    <tr>
+                      <th style="width:26px;">No</th>
+                      <th style="width:155px;">Mata Pelajaran</th>
+                      <th style="width:32px;">KKM</th>
+                      <th style="width:36px;">Nilai</th>
+                      <th style="width:42px;">Predi<br/>kat</th>
+                      <th>Deskripsi</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${tableBodyHtml}
+                  </tbody>
+                </table>
+              </div>
 
-              <table class="grid-table">
-                <thead>
-                  <tr>
-                    <th style="width:26px;">No</th>
-                    <th style="width:155px;">Ekstrakurikuler</th>
-                    <th>Keterangan</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td style="text-align:center;">1</td>
-                    <td>Pramuka / Kepramukaan</td>
-                    <td>Mengikuti kegiatan kepramukaan dan kerja sama regu dengan baik.</td>
-                  </tr>
-                  <tr>
-                    <td style="text-align:center;">2</td>
-                    <td>Olahraga / Badminton</td>
-                    <td>Berpartisipasi aktif dalam latihan kebugaran dan sportivitas tim.</td>
-                  </tr>
-                </tbody>
-              </table>
-
-              <table class="two-col-table">
-                <tbody>
-                  <tr>
-                    <td class="two-col-left">
-                      <table class="sub-box-table" style="margin-bottom:0;">
-                        <thead>
-                          <tr>
-                            <th colspan="2">Ketidakhadiran</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          <tr>
-                            <td>Sakit</td>
-                            <td style="width:58px; text-align:center;">${escapeHtml(String(blk.attendance?.sick ?? 0))} hari</td>
-                          </tr>
-                          <tr>
-                            <td>Izin</td>
-                            <td style="text-align:center;">${escapeHtml(String(blk.attendance?.permit ?? 0))} hari</td>
-                          </tr>
-                          <tr>
-                            <td>Tanpa Keterangan</td>
-                            <td style="text-align:center;">${escapeHtml(String(blk.attendance?.alpha ?? 0))} hari</td>
-                          </tr>
-                        </tbody>
-                      </table>
-                    </td>
-                    <td class="two-col-right">
-                      <table class="sub-box-table" style="margin-bottom:0;">
-                        <thead>
-                          <tr>
-                            <th style="text-align:left;">Catatan Wali Kelas</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          <tr style="height:54px;">
-                            <td style="vertical-align:top;">${escapeHtml(blk.catatanWali)}</td>
-                          </tr>
-                        </tbody>
-                      </table>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-
-              <table class="sub-box-table">
-                <tbody>
-                  <tr>
-                    <td style="text-align:center; font-weight:700;">
-                      Keterangan Kenaikan Kelas : ${escapeHtml(blk.promotionStatus || ketKenaikan)}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-
-              <table class="sub-box-table">
-                <thead>
-                  <tr>
-                    <th style="text-align:left;">Tanggapan Orang Tua / Wali Murid</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr style="height:28px;">
-                    <td></td>
-                  </tr>
-                </tbody>
-              </table>
-
-              ${buildThreeColSignatures()}
               ${buildRaportReferenceFooter(stu, 1)}
+            </div>
+
+            <!-- HALAMAN 2: EKSTRAKURIKULER, ABSENSI, CATATAN & TTD -->
+            <div class="sheet-page">
+              <div class="sheet-body">
+                ${buildStudentMiniHeader(stu)}
+
+                <div class="section-k13-title">C. EKSTRAKURIKULER</div>
+                <table class="grid-table">
+                  <thead>
+                    <tr>
+                      <th style="width:26px;">No</th>
+                      <th style="width:180px;">Kegiatan Ekstrakurikuler</th>
+                      <th>Keterangan</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td style="text-align:center;">1</td>
+                      <td>Pramuka / Kepramukaan</td>
+                      <td>Mengikuti kegiatan kepramukaan dan kerja sama regu dengan baik.</td>
+                    </tr>
+                    <tr>
+                      <td style="text-align:center;">2</td>
+                      <td>Olahraga / Badminton</td>
+                      <td>Berpartisipasi aktif dalam latihan kebugaran dan sportivitas tim.</td>
+                    </tr>
+                  </tbody>
+                </table>
+
+                <div class="section-k13-title">D. KETIDAKHADIRAN &amp; CATATAN WALI KELAS</div>
+                <table class="two-col-table">
+                  <tbody>
+                    <tr>
+                      <td class="two-col-left">
+                        <table class="sub-box-table" style="margin-bottom:0;">
+                          <thead>
+                            <tr>
+                              <th colspan="2">Ketidakhadiran</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            <tr>
+                              <td>Sakit</td>
+                              <td style="width:58px; text-align:center;">${escapeHtml(String(blk.attendance?.sick ?? 0))} hari</td>
+                            </tr>
+                            <tr>
+                              <td>Izin</td>
+                              <td style="text-align:center;">${escapeHtml(String(blk.attendance?.permit ?? 0))} hari</td>
+                            </tr>
+                            <tr>
+                              <td>Tanpa Keterangan</td>
+                              <td style="text-align:center;">${escapeHtml(String(blk.attendance?.alpha ?? 0))} hari</td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </td>
+                      <td class="two-col-right">
+                        <table class="sub-box-table" style="margin-bottom:0;">
+                          <thead>
+                            <tr>
+                              <th style="text-align:left;">Catatan Wali Kelas</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            <tr style="height:62px;">
+                              <td style="vertical-align:top;">${escapeHtml(blk.catatanWali)}</td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+
+                <table class="sub-box-table">
+                  <tbody>
+                    <tr>
+                      <td style="text-align:center; font-weight:700;">
+                        Keterangan Kenaikan Kelas : ${escapeHtml(blk.promotionStatus || ketKenaikan)}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+
+                <table class="sub-box-table">
+                  <thead>
+                    <tr>
+                      <th style="text-align:left;">Tanggapan Orang Tua / Wali Murid</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr style="height:44px;">
+                      <td></td>
+                    </tr>
+                  </tbody>
+                </table>
+
+                ${buildThreeColSignatures()}
+              </div>
+
+              ${buildRaportReferenceFooter(stu, 2)}
             </div>
           `;
         })
@@ -2561,62 +2547,65 @@ export default function ERaporDinasPanel({
           const mark = (code) => (kr.level === code ? '✓' : '');
           return `
             <div class="sheet-page">
-              ${buildStudentMiniHeader(stu)}
+              <div class="sheet-body">
+                ${buildStudentMiniHeader(stu)}
 
-              <div class="section-banner">RAPOR PROJEK / KOKURIKULER</div>
-              <div class="projek-intro">
-                ${escapeHtml(kokurikulerDesc)}
+                <div class="section-banner">RAPOR PROJEK / KOKURIKULER</div>
+                <div class="projek-intro">
+                  ${escapeHtml(kokurikulerDesc)}
+                </div>
+
+                <div class="projek-heading">Projek 1 | ${escapeHtml(kokurikulerTitle)}</div>
+                <table class="grid-table">
+                  <thead>
+                    <tr>
+                      <th rowspan="2">Dimensi &amp; Elemen (${escapeHtml(kokurikulerDimensi)})</th>
+                      <th style="width:62px;">Mulai Berkembang</th>
+                      <th style="width:62px;">Sedang Berkembang</th>
+                      <th style="width:74px;">Berkembang Sesuai Harapan</th>
+                      <th style="width:62px;">Sangat Berkembang</th>
+                    </tr>
+                    <tr>
+                      <th style="font-size:7.5pt;">MB</th>
+                      <th style="font-size:7.5pt;">SB</th>
+                      <th style="font-size:7.5pt;">BSH</th>
+                      <th style="font-size:7.5pt;">SAB</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td>
+                        <strong>Capaian Perkembangan:</strong> ${escapeHtml(kr.levelLabel)}<br/>
+                        Menunjukkan kemampuan mengenali masalah, mengolah informasi, bekerja sama dalam kelompok, serta menyampaikan hasil kegiatan secara terstruktur.
+                      </td>
+                      <td class="check-mark">${mark('MB')}</td>
+                      <td class="check-mark">${mark('SB')}</td>
+                      <td class="check-mark">${mark('BSH')}</td>
+                      <td class="check-mark">${mark('SAB')}</td>
+                    </tr>
+                  </tbody>
+                </table>
+
+                <table class="sub-box-table">
+                  <thead>
+                    <tr>
+                      <th style="text-align:left;">Catatan Proses</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr style="height:56px;">
+                      <td>${escapeHtml(kr.catatan)}</td>
+                    </tr>
+                  </tbody>
+                </table>
+
+                <p style="font-size:7.6pt; color:#4b5563; margin:4px 0 8px 0;">
+                  <strong>Keterangan:</strong> MB = Mulai Berkembang &bull; SB = Sedang Berkembang &bull; BSH = Berkembang Sesuai Harapan &bull; SAB = Sangat Berkembang.
+                </p>
+
+                ${buildThreeColSignatures()}
               </div>
 
-              <div class="projek-heading">Projek 1 | ${escapeHtml(kokurikulerTitle)}</div>
-              <table class="grid-table">
-                <thead>
-                  <tr>
-                    <th rowspan="2">Dimensi & Elemen (${escapeHtml(kokurikulerDimensi)})</th>
-                    <th style="width:62px;">Mulai Berkembang</th>
-                    <th style="width:62px;">Sedang Berkembang</th>
-                    <th style="width:74px;">Berkembang Sesuai Harapan</th>
-                    <th style="width:62px;">Sangat Berkembang</th>
-                  </tr>
-                  <tr>
-                    <th style="font-size:7.5pt;">MB</th>
-                    <th style="font-size:7.5pt;">SB</th>
-                    <th style="font-size:7.5pt;">BSH</th>
-                    <th style="font-size:7.5pt;">SAB</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td>
-                      <strong>Capaian Perkembangan:</strong> ${escapeHtml(kr.levelLabel)}<br/>
-                      Menunjukkan kemampuan mengenali masalah, mengolah informasi, bekerja sama dalam kelompok, serta menyampaikan hasil kegiatan secara terstruktur.
-                    </td>
-                    <td class="check-mark">${mark('MB')}</td>
-                    <td class="check-mark">${mark('SB')}</td>
-                    <td class="check-mark">${mark('BSH')}</td>
-                    <td class="check-mark">${mark('SAB')}</td>
-                  </tr>
-                </tbody>
-              </table>
-
-              <table class="sub-box-table">
-                <thead>
-                  <tr>
-                    <th style="text-align:left;">Catatan Proses</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr style="height:56px;">
-                    <td>${escapeHtml(kr.catatan)}</td>
-                  </tr>
-                </tbody>
-              </table>
-
-              <p style="font-size:7.6pt; color:#4b5563; margin:4px 0 8px 0;">
-                <strong>Keterangan:</strong> MB = Mulai Berkembang • SB = Sedang Berkembang • BSH = Berkembang Sesuai Harapan • SAB = Sangat Berkembang.
-              </p>
-
-              ${buildThreeColSignatures()}
               ${buildRaportReferenceFooter(stu, 1)}
             </div>
           `;
@@ -2997,7 +2986,7 @@ export default function ERaporDinasPanel({
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-3 border-t border-slate-100">
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    Satuan Pendidikan & NPSN
+                    Satuan Pendidikan &amp; NPSN
                   </label>
                   <div className="grid grid-cols-2 gap-1.5">
                     <input
@@ -3018,7 +3007,7 @@ export default function ERaporDinasPanel({
 
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    Semester, Fase & KKM
+                    Semester, Fase &amp; KKM
                   </label>
                   <div className="grid grid-cols-3 gap-1.5">
                     <input
@@ -3049,7 +3038,7 @@ export default function ERaporDinasPanel({
 
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    Wali Kelas & NIP
+                    Wali Kelas &amp; NIP
                   </label>
                   <div className="grid grid-cols-2 gap-1.5">
                     <input
@@ -3070,7 +3059,7 @@ export default function ERaporDinasPanel({
 
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    Kepala Sekolah & NIP
+                    Kepala Sekolah &amp; NIP
                   </label>
                   <div className="grid grid-cols-2 gap-1.5">
                     <input
@@ -3103,7 +3092,7 @@ export default function ERaporDinasPanel({
 
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    Tempat & Tanggal TTD
+                    Tempat &amp; Tanggal TTD
                   </label>
                   <input
                     type="text"
@@ -3251,7 +3240,7 @@ export default function ERaporDinasPanel({
                           <PenLine className="w-4 h-4 text-indigo-600" />
                           <div>
                             <h3 className="text-xs sm:text-sm font-extrabold text-slate-800">
-                              Input Nilai Non-Akhir & Penyesuaian Nilai Akhir
+                              Input Nilai Non-Akhir &amp; Penyesuaian Nilai Akhir
                             </h3>
                             <p className="text-[11px] text-slate-500">
                               Nilai rapor diambil dari hasil akhir input guru. Kolom Nilai Ujian hanya ditampilkan sebagai referensi pembanding.
@@ -3390,7 +3379,7 @@ export default function ERaporDinasPanel({
                             {blk.no}. {blk.student.name || '-'}
                           </span>
                           <span className="text-xs text-slate-500 ml-2">
-                            • Kelas {blk.student.class_name || '-'} • Fase {faseLabel} • NIS/NISN: {blk.student.username || '-'}
+                            &bull; Kelas {blk.student.class_name || '-'} &bull; Fase {faseLabel} &bull; NIS/NISN: {blk.student.username || '-'}
                           </span>
                         </div>
                         <div className="text-xs font-bold text-indigo-700">

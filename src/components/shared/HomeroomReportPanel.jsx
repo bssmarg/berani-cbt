@@ -229,7 +229,7 @@ export default function HomeroomReportPanel({
                 ex.extracurriculars[1] || { name: '', predicate: '', note: '' },
               ]
             : [
-                { name: 'Pramuka', predicate: 'Baik', note: 'Aktif mengikuti kegiatan kepramukaan sekolah.' },
+                { name: '', predicate: '', note: '' },
                 { name: '', predicate: '', note: '' },
               ];
           hrMap[String(st.id)] = {
@@ -320,8 +320,8 @@ export default function HomeroomReportPanel({
         sakit: rec.sick_days ?? 0,
         izin: rec.permit_days ?? 0,
         alpa: rec.alpha_days ?? 0,
-        ekskul_1: ek1.name || 'Pramuka',
-        predikat_1: ek1.predicate || 'Baik',
+        ekskul_1: ek1.name || '',
+        predikat_1: ek1.predicate || '',
         ekskul_2: ek2.name || '',
         predikat_2: ek2.predicate || '',
         catatan_wali_kelas: rec.homeroom_note || '',
@@ -504,7 +504,20 @@ export default function HomeroomReportPanel({
           sick_days: Number(rec.sick_days) || 0,
           permit_days: Number(rec.permit_days) || 0,
           alpha_days: Number(rec.alpha_days) || 0,
-          extracurriculars: (rec.extracurriculars || []).filter((e) => e.name && e.name.trim()),
+          extracurriculars: (rec.extracurriculars || [])
+            .filter((e) => e.name && e.name.trim())
+            .map((e) => {
+              const cleanName = e.name.trim();
+              const cleanPred = (e.predicate || '').trim();
+              const autoNote = cleanPred
+                ? `Peserta didik mengikuti kegiatan ekstrakurikuler ${cleanName} dengan predikat ${cleanPred}.`
+                : `Aktif mengikuti kegiatan ekstrakurikuler ${cleanName}.`;
+              return {
+                name: cleanName,
+                predicate: cleanPred,
+                note: (e.note && e.note.trim()) ? e.note.trim() : autoNote,
+              };
+            }),
           homeroom_note: rec.homeroom_note || '',
           promotion_status: rec.promotion_status || 'Naik ke Kelas berikutnya',
           updated_at: new Date().toISOString(),

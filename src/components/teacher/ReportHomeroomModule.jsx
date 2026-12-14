@@ -594,7 +594,6 @@ export default function ReportHomeroomModule({
           semester: period.semester,
           class_name: selectedClass,
           student_id: r.studentId,
-          homeroom_teacher_id: currentUser?.id ? String(currentUser.id) : null,
           sick_days: Number(r.sickDays || 0),
           permit_days: Number(r.permitDays || 0),
           alpha_days: Number(r.alphaDays || 0),

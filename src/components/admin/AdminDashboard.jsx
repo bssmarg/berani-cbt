@@ -1375,11 +1375,15 @@ export default function AdminDashboard({
     completionPct: 0,
     lastUpdated: '',
   });
+  const [teacherProgressList, setTeacherProgressList] = useState([]);
+  const [teacherStatusFilter, setTeacherStatusFilter] = useState('ALL');
+
 
   useEffect(() => {
     if (!isReportTop) return;
 
     const studentUsers = (users || []).filter((u) => u.role === 'siswa');
+    const teacherAccounts = (users || []).filter((u) => u.role === 'guru');
     const rombelSet = new Set(
       studentUsers
         .map((u) => String(u.class_name || '').trim().toUpperCase())
@@ -1409,38 +1413,183 @@ export default function AdminDashboard({
           return res;
         };
 
-        const [{ data: tpRows }, { data: gradeRows }, { data: subjRows }] =
-          await Promise.all([
-            buildAdminPeriodQuery(supabase.from('report_tps').select('id')).limit(500),
-            buildAdminPeriodQuery(
-              supabase.from('report_grades').select('id, final_score, sas_score, sts_score, slm_avg')
-            ).limit(2500),
+        const [
+          { data: tpRows },
+          { data: gradeRows },
+          { data: subjRows },
+          { data: assignRows },
+          { data: hrRows },
+        ] = await Promise.all([
+          buildAdminPeriodQuery(supabase.from('report_tps').select('id')).limit(500),
+          buildAdminPeriodQuery(
             supabase
-              .from('report_subjects')
-              .select('id, is_active')
-              .eq('is_active', true)
-              .limit(200),
-          ]);
+              .from('report_grades')
+              .select('id, student_id, class_name, subject_id, teacher_id, final_score, sas_score, sts_score, slm_avg')
+          ).limit(2500),
+          supabase
+            .from('report_subjects')
+            .select('id, name, is_active')
+            .eq('is_active', true)
+            .limit(200),
+          buildAdminPeriodQuery(
+            supabase
+              .from('report_teacher_assignments')
+              .select('teacher_id, class_name, subject_id, assignment_role')
+          ).limit(1000),
+          supabase
+            .from('report_homerooms')
+            .select('class_name, teacher_id, teacher_name')
+            .limit(300),
+        ]);
 
         if (!active) return;
 
-        const filled = (gradeRows || []).filter((g) => {
+        const subjectNameMap = new Map(
+          (subjRows || []).map((s) => [String(s.id), s.name || `Mapel #${s.id}`])
+        );
+
+        const isGradeFilled = (g) => {
           const val = g.final_score ?? g.sas_score ?? g.sts_score ?? g.slm_avg;
           return val !== null && val !== undefined && String(val).trim() !== '';
-        }).length;
+        };
 
-        const activeSubjCount = Math.max((subjRows || []).length, 1);
-        const expected = Math.max(studentUsers.length * activeSubjCount, filled, 1);
-        const pct = Math.min(
-          100,
-          Math.max(0, Math.round((filled / expected) * 100))
+        // Bangun daftar guru unik dari akun role='guru' dan/atau data plotting
+        const candidateMap = new Map();
+        teacherAccounts.forEach((t) => {
+          candidateMap.set(String(t.id), {
+            id: String(t.id),
+            name: t.name || t.username || 'Guru',
+            username: t.username || '',
+          });
+        });
+
+        const computedTeachers = Array.from(candidateMap.values()).map((t) => {
+          const uid = String(t.id || '').trim();
+          const uname = String(t.name || '').trim().toLowerCase();
+
+          const matchesTeacher = (val) => {
+            const s = String(val || '').trim();
+            if (!s) return false;
+            return (uid && s === uid) || (uname && s.toLowerCase() === uname);
+          };
+
+          const myAssigns = (assignRows || []).filter((a) => matchesTeacher(a.teacher_id));
+
+          const hrFromAssign = myAssigns
+            .filter((a) => a.assignment_role === 'homeroom' && a.class_name)
+            .map((a) => String(a.class_name).trim().toUpperCase());
+
+          const hrFromTable = (hrRows || [])
+            .filter(
+              (h) =>
+                matchesTeacher(h.teacher_id) ||
+                (uname && String(h.teacher_name || '').trim().toLowerCase() === uname)
+            )
+            .map((h) => String(h.class_name || '').trim().toUpperCase());
+
+          const homeroomCls = [...new Set([...hrFromAssign, ...hrFromTable])].sort();
+          const isHomeroom = homeroomCls.length > 0;
+
+          const subjAssigns = myAssigns.filter(
+            (a) => a.assignment_role === 'subject_teacher' && a.subject_id
+          );
+          const assignedSubjIds = [...new Set(subjAssigns.map((a) => String(a.subject_id)))];
+          const assignedCls = [
+            ...new Set(
+              subjAssigns
+                .map((a) => String(a.class_name || '').trim().toUpperCase())
+                .filter(Boolean)
+            ),
+          ].sort();
+
+          const classSet = new Set([...homeroomCls, ...assignedCls]);
+          if (classSet.size === 0) {
+            studentUsers.forEach((u) => {
+              if (u.class_name) classSet.add(String(u.class_name).trim().toUpperCase());
+            });
+          }
+
+          const scopedStudents =
+            classSet.size > 0
+              ? studentUsers.filter((u) =>
+                  classSet.has(String(u.class_name || '').trim().toUpperCase())
+                )
+              : studentUsers;
+
+          const myGrades = (gradeRows || []).filter((g) => {
+            const isMineByTeacher = matchesTeacher(g.teacher_id);
+            const isMineBySubj =
+              assignedSubjIds.length > 0 &&
+              assignedSubjIds.includes(String(g.subject_id || ''));
+            return isMineByTeacher || isMineBySubj;
+          });
+
+          const filledCount = myGrades.filter(isGradeFilled).length;
+          const mapelCount = Math.max(assignedSubjIds.length, 1);
+          const expectedCount = isHomeroom
+            ? Math.max(scopedStudents.length * mapelCount, filledCount, 1)
+            : Math.max(scopedStudents.length * Math.max(assignedSubjIds.length, 1), filledCount, 1);
+
+          const hasPlottingOrGrades =
+            assignedSubjIds.length > 0 || homeroomCls.length > 0 || filledCount > 0;
+
+          const pct = hasPlottingOrGrades
+            ? Math.min(100, Math.max(0, Math.round((filledCount / expectedCount) * 100)))
+            : 0;
+
+          const isDone =
+            hasPlottingOrGrades &&
+            expectedCount > 0 &&
+            (filledCount >= expectedCount || pct >= 100);
+
+          const subjectNames = assignedSubjIds
+            .map((sid) => subjectNameMap.get(sid))
+            .filter(Boolean);
+
+          return {
+            id: t.id,
+            name: t.name,
+            isHomeroom,
+            homeroomClasses: homeroomCls,
+            assignedClasses: assignedCls,
+            subjectNames,
+            scopedStudentsCount: scopedStudents.length,
+            filledCount,
+            expectedCount,
+            completionPct: pct,
+            isDone,
+            hasPlottingOrGrades,
+          };
+        });
+
+        // Urutkan: Belum Beres dulu agar mudah dipantau admin, lalu nama guru
+        computedTeachers.sort((a, b) => {
+          if (a.isDone !== b.isDone) return a.isDone ? 1 : -1;
+          return String(a.name).localeCompare(String(b.name));
+        });
+
+        const activeTeachers = computedTeachers.filter((t) => t.hasPlottingOrGrades);
+        const basisTeachers = activeTeachers.length > 0 ? activeTeachers : computedTeachers;
+        const doneTeachersCount = basisTeachers.filter((t) => t.isDone).length;
+        const totalTeachersCount = basisTeachers.length;
+
+        const filled = basisTeachers.reduce((acc, t) => acc + t.filledCount, 0);
+        const expected = Math.max(
+          basisTeachers.reduce((acc, t) => acc + t.expectedCount, 0),
+          filled,
+          1
         );
+        const pct =
+          totalTeachersCount > 0
+            ? Math.min(100, Math.max(0, Math.round((filled / expected) * 100)))
+            : 0;
 
         const nowStr = new Date().toLocaleTimeString('id-ID', {
           hour: '2-digit',
           minute: '2-digit',
         });
 
+        setTeacherProgressList(computedTeachers);
         setAdminReportSummary({
           loading: false,
           academicYear: ay,
@@ -1451,6 +1600,8 @@ export default function AdminDashboard({
           filledGrades: filled,
           expectedGrades: expected,
           completionPct: pct,
+          doneTeachersCount,
+          totalTeachersCount,
           lastUpdated: `${nowStr} WIB`,
         });
       } catch {
@@ -1497,7 +1648,7 @@ export default function AdminDashboard({
       {/* Kontainer Card Utama di Dalam Switcher */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-6 space-y-5">
         {isReportTop && (
-          <div className="space-y-3">
+          <div className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
               <div className="bg-slate-50/70 p-4 rounded-2xl border border-slate-200/80 flex items-center gap-3.5">
                 <div className="w-11 h-11 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
@@ -1505,13 +1656,13 @@ export default function AdminDashboard({
                 </div>
                 <div>
                   <p className="text-[11px] font-bold text-slate-500 uppercase">
-                    Rombel & Siswa Aktif
+                    Guru Beres Input Nilai
                   </p>
                   <p className="text-xl font-extrabold text-slate-800">
-                    {adminReportSummary.totalRombel} Rombel
+                    {adminReportSummary.doneTeachersCount ?? 0} / {adminReportSummary.totalTeachersCount ?? 0} Guru
                   </p>
                   <p className="text-[11px] text-slate-400">
-                    {adminReportSummary.totalStudents} Siswa Terdaftar
+                    {adminReportSummary.totalRombel} Rombel • {adminReportSummary.totalStudents} Siswa
                   </p>
                 </div>
               </div>
@@ -1592,8 +1743,123 @@ export default function AdminDashboard({
                 </span>
               </div>
             </div>
+
+            {/* Kontrol Indikator Beres / Belum Beres Input Nilai Rapor per Guru */}
+            <div className="bg-white rounded-2xl border border-slate-200/90 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-xs sm:text-sm font-bold text-slate-800">
+                    Kontrol Status Input Nilai Rapor per Guru
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Mengikuti perhitungan progres nilai rapor guru pada periode aktif.
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setTeacherStatusFilter('ALL')}
+                    className={`px-3 py-1 rounded-lg font-bold transition ${
+                      teacherStatusFilter === 'ALL'
+                        ? 'bg-slate-800 text-white'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    Semua ({teacherProgressList.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTeacherStatusFilter('BELUM_BERES')}
+                    className={`px-3 py-1 rounded-lg font-bold transition ${
+                      teacherStatusFilter === 'BELUM_BERES'
+                        ? 'bg-amber-600 text-white'
+                        : 'bg-amber-50 text-amber-800 hover:bg-amber-100'
+                    }`}
+                  >
+                    Belum Beres ({teacherProgressList.filter((t) => !t.isDone).length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTeacherStatusFilter('BERES')}
+                    className={`px-3 py-1 rounded-lg font-bold transition ${
+                      teacherStatusFilter === 'BERES'
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                    }`}
+                  >
+                    Beres ({teacherProgressList.filter((t) => t.isDone).length})
+                  </button>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
+                    <tr>
+                      <th className="px-3.5 py-2">Nama Guru</th>
+                      <th className="px-3.5 py-2">Mapel / Perwalian</th>
+                      <th className="px-3.5 py-2 text-center">Entry Terisi</th>
+                      <th className="px-3.5 py-2 text-center">Progres</th>
+                      <th className="px-3.5 py-2 text-center">Indikator</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {teacherProgressList
+                      .filter((t) => {
+                        if (teacherStatusFilter === 'BERES') return t.isDone;
+                        if (teacherStatusFilter === 'BELUM_BERES') return !t.isDone;
+                        return true;
+                      })
+                      .map((t) => (
+                        <tr key={t.id} className="hover:bg-slate-50/80">
+                          <td className="px-3.5 py-2.5 font-bold text-slate-800">
+                            {t.name}
+                          </td>
+                          <td className="px-3.5 py-2.5 text-slate-600">
+                            {t.subjectNames.length > 0 ? t.subjectNames.join(', ') : '-'}
+                            {t.isHomeroom && (
+                              <span className="ml-1.5 px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 font-bold text-[10px]">
+                                Wali Kelas {t.homeroomClasses.join(', ')}
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-3.5 py-2.5 text-center font-semibold text-slate-700">
+                            {t.filledCount} / {t.expectedCount}
+                          </td>
+                          <td className="px-3.5 py-2.5 text-center font-extrabold text-slate-800">
+                            {t.completionPct}%
+                          </td>
+                          <td className="px-3.5 py-2.5 text-center">
+                            {t.isDone ? (
+                              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700">
+                                Beres
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">
+                                Belum Beres
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    {teacherProgressList.filter((t) => {
+                      if (teacherStatusFilter === 'BERES') return t.isDone;
+                      if (teacherStatusFilter === 'BELUM_BERES') return !t.isDone;
+                      return true;
+                    }).length === 0 && (
+                      <tr>
+                        <td colSpan="5" className="text-center py-5 text-slate-400">
+                          Tidak ada data guru pada filter status ini.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           </div>
         )}
+
         {!isReportTop && (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
             <div className="bg-slate-50/70 p-4 rounded-2xl border border-slate-200/80 flex items-center gap-3.5">

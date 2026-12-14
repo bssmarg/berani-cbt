@@ -413,6 +413,7 @@ export default function ERaporDinasPanel({
   const [reportSubjectsById, setReportSubjectsById] = useState(new Map());
   const [reportSubjectsAliasMap, setReportSubjectsAliasMap] = useState(new Map());
   const [reportGradesList, setReportGradesList] = useState([]);
+  const [reportHomeroomRecordsList, setReportHomeroomRecordsList] = useState([]);
 
   const [schoolName, setSchoolName] = useState('SMA IT RIJALUL GOD');
   const [npsn, setNpsn] = useState('-');
@@ -566,7 +567,30 @@ export default function ERaporDinasPanel({
         return collected;
       };
 
-      const [{ data: setRow }, { data: subjRows, error: sErr }, gradeRows] =
+      const fetchAllHomeroomRecords = async () => {
+        const pageSize = 1000;
+        let from = 0;
+        const collected = [];
+        while (true) {
+          const { data: batch, error: batchErr } = await supabase
+            .from('report_homeroom_records')
+            .select('*')
+            .order('updated_at', { ascending: false })
+            .range(from, from + pageSize - 1);
+          if (batchErr) {
+            // Jika tabel/kolom belum ada atau bermasalah, jangan gagalkan seluruh muatan nilai
+            break;
+          }
+          const rows = Array.isArray(batch) ? batch : [];
+          collected.push(...rows);
+          if (rows.length < pageSize) break;
+          from += pageSize;
+          if (from > 50000) break;
+        }
+        return collected;
+      };
+
+      const [{ data: setRow }, { data: subjRows, error: sErr }, gradeRows, homeroomRecRows] =
         await Promise.all([
           supabase
             .from('report_settings')
@@ -579,6 +603,7 @@ export default function ERaporDinasPanel({
             .select('*')
             .range(0, 1999),
           fetchAllReportGrades(),
+          fetchAllHomeroomRecords(),
         ]);
 
       if (sErr) throw sErr;
@@ -720,9 +745,15 @@ export default function ERaporDinasPanel({
           });
       });
 
+      const allHomeroomRecs = Array.isArray(homeroomRecRows) ? homeroomRecRows : [];
+      const periodMatchedHomeroomRecs = allHomeroomRecs.filter(isPeriodMatched);
+      const finalHomeroomRecsToUse =
+        periodMatchedHomeroomRecs.length > 0 ? periodMatchedHomeroomRecs : allHomeroomRecs;
+
       setReportSubjectsById(idMap);
       setReportSubjectsAliasMap(aliasMap);
       setReportGradesList(finalGradesToUse);
+      setReportHomeroomRecordsList(finalHomeroomRecsToUse);
     } catch {
       // Biarkan state kosong bila tabel belum tersedia
     }
@@ -1190,9 +1221,35 @@ export default function ERaporDinasPanel({
             )
           : null;
 
+      const matchedHomeroomRec = (
+        Array.isArray(reportHomeroomRecordsList) ? reportHomeroomRecordsList : []
+      ).find((hr) => {
+        const rawHrStu = String(hr?.student_id ?? '').trim();
+        if (!rawHrStu) return false;
+        return (
+          stuIdCandidates.has(rawHrStu) ||
+          stuIdCandidates.has(resolveCanonicalStudentId(rawHrStu))
+        );
+      });
+
+      const toDayCount = (val) => {
+        const num = Number(val);
+        return Number.isFinite(num) && num >= 0 ? Math.trunc(num) : 0;
+      };
+
+      const attendance = {
+        sick: toDayCount(matchedHomeroomRec?.sick_days),
+        permit: toDayCount(matchedHomeroomRec?.permit_days),
+        alpha: toDayCount(matchedHomeroomRec?.alpha_days),
+      };
+
+      const dbHomeroomNote = String(matchedHomeroomRec?.homeroom_note || '').trim();
       const catatanWali =
         kokurikulerNotesMap[`wali_${stu.id}`] ??
-        'Pertahankan semangat belajar, kedisiplinan, dan keaktifan di kelas; terus tingkatkan capaian pada semester berikutnya.';
+        (dbHomeroomNote ||
+          'Pertahankan semangat belajar, kedisiplinan, dan keaktifan di kelas; terus tingkatkan capaian pada semester berikutnya.');
+
+      const promotionStatus = String(matchedHomeroomRec?.promotion_status || '').trim();
 
       return {
         no: idx + 1,
@@ -1202,7 +1259,9 @@ export default function ERaporDinasPanel({
         avgScore: avgScore !== null ? avgScore.toFixed(2) : '-',
         avgPredicate:
           avgScore !== null ? getPredicateShort(avgScore, kktpNum) : '-',
+        attendance,
         catatanWali,
+        promotionStatus,
       };
     });
   }, [
@@ -1215,6 +1274,7 @@ export default function ERaporDinasPanel({
     subjectGroupOverrides,
     gradeAdjustmentsMap,
     reportGradesList,
+    reportHomeroomRecordsList,
     officialSubjectsByCanonicalKey,
     resolveCanonicalStudentId,
     resolveSubjectMeta,
@@ -2050,15 +2110,15 @@ export default function ERaporDinasPanel({
                     <tbody>
                       <tr>
                         <td>Sakit</td>
-                        <td style="width:65px; text-align:center;">0 hari</td>
+                        <td style="width:65px; text-align:center;">${escapeHtml(String(blk.attendance?.sick ?? 0))} hari</td>
                       </tr>
                       <tr>
                         <td>Izin</td>
-                        <td style="text-align:center;">0 hari</td>
+                        <td style="text-align:center;">${escapeHtml(String(blk.attendance?.permit ?? 0))} hari</td>
                       </tr>
                       <tr>
                         <td>Tanpa Keterangan</td>
-                        <td style="text-align:center;">0 hari</td>
+                        <td style="text-align:center;">${escapeHtml(String(blk.attendance?.alpha ?? 0))} hari</td>
                       </tr>
                     </tbody>
                   </table>
@@ -2083,7 +2143,7 @@ export default function ERaporDinasPanel({
                 <tbody>
                   <tr>
                     <td style="text-align:center; font-weight:700;">
-                      Keterangan Kenaikan Kelas : ${escapeHtml(ketKenaikan)}
+                      Keterangan Kenaikan Kelas : ${escapeHtml(blk.promotionStatus || ketKenaikan)}
                     </td>
                   </tr>
                 </tbody>
@@ -2990,6 +3050,43 @@ export default function ERaporDinasPanel({
                             )}
                           </tbody>
                         </table>
+                      </div>
+
+                      <div className="px-5 py-3.5 bg-slate-50/70 border-t border-slate-200 grid grid-cols-1 md:grid-cols-12 gap-3">
+                        <div className="md:col-span-4 rounded-xl border border-slate-200 bg-white p-3">
+                          <div className="text-[11px] font-extrabold uppercase tracking-wide text-slate-600 mb-2">
+                            Ketidakhadiran (Wali Kelas)
+                          </div>
+                          <div className="grid grid-cols-3 gap-2 text-center">
+                            <div className="rounded-lg bg-slate-50 border border-slate-200/80 py-1.5 px-2">
+                              <div className="text-[11px] text-slate-500">Sakit</div>
+                              <div className="text-xs font-extrabold text-slate-800 mt-0.5">
+                                {blk.attendance?.sick ?? 0} hari
+                              </div>
+                            </div>
+                            <div className="rounded-lg bg-slate-50 border border-slate-200/80 py-1.5 px-2">
+                              <div className="text-[11px] text-slate-500">Izin</div>
+                              <div className="text-xs font-extrabold text-slate-800 mt-0.5">
+                                {blk.attendance?.permit ?? 0} hari
+                              </div>
+                            </div>
+                            <div className="rounded-lg bg-slate-50 border border-slate-200/80 py-1.5 px-2">
+                              <div className="text-[11px] text-slate-500">Alpha</div>
+                              <div className="text-xs font-extrabold text-rose-700 mt-0.5">
+                                {blk.attendance?.alpha ?? 0} hari
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="md:col-span-8 rounded-xl border border-slate-200 bg-white p-3">
+                          <div className="text-[11px] font-extrabold uppercase tracking-wide text-slate-600 mb-1">
+                            Catatan Wali Kelas
+                          </div>
+                          <p className="text-xs text-slate-700 leading-relaxed">
+                            {blk.catatanWali}
+                          </p>
+                        </div>
                       </div>
                     </div>
                   ))}

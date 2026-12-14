@@ -1688,14 +1688,15 @@ export default function ERaporDinasPanel({
     .grid-table {
       width: 100%;
       border-collapse: collapse;
-      margin-bottom: 10px;
-      font-size: 8pt;
+      margin-bottom: 7px;
+      font-size: 7.8pt;
+      line-height: 1.32;
     }
     .grid-table th,
     .grid-table td {
-      border: 1px solid #9ca3af;
-      padding: 4.5px 6.5px;
-      vertical-align: top;
+      border: 1px solid #64748b;
+      padding: 3.5px 6px;
+      vertical-align: middle;
     }
     .grid-table th {
       background-color: #f1f5f9;
@@ -1707,24 +1708,26 @@ export default function ERaporDinasPanel({
       background-color: #f8fafc !important;
       color: #0f172a;
       font-weight: 700;
-      font-size: 8pt;
+      font-size: 7.8pt;
+      padding: 3.5px 6px;
     }
     .score-pill {
       font-weight: 700;
-      color: #111827;
+      color: #0f172a;
     }
 
     .sub-box-table {
       width: 100%;
       border-collapse: collapse;
-      margin-bottom: 8px;
-      font-size: 8pt;
+      margin-bottom: 7px;
+      font-size: 7.8pt;
+      line-height: 1.32;
     }
     .sub-box-table th,
     .sub-box-table td {
-      border: 1px solid #9ca3af;
-      padding: 4.5px 6.5px;
-      vertical-align: top;
+      border: 1px solid #64748b;
+      padding: 3.5px 6px;
+      vertical-align: middle;
     }
     .sub-box-table th {
       background-color: #f1f5f9;
@@ -1732,30 +1735,47 @@ export default function ERaporDinasPanel({
       text-align: center;
       font-weight: 700;
     }
-    .two-col-wrap {
-      display: flex;
-      gap: 10px;
-      margin-bottom: 8px;
+    .two-col-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 7px;
+      page-break-inside: avoid;
     }
-    .two-col-left { width: 34%; }
-    .two-col-right { width: 66%; }
+    .two-col-table > tbody > tr > td {
+      vertical-align: top;
+      padding: 0;
+    }
+    .two-col-left { width: 32%; padding-right: 5px !important; }
+    .two-col-right { width: 68%; padding-left: 5px !important; }
 
     .ttd-table {
       width: 100%;
       border-collapse: collapse;
-      margin-top: 12px;
-      font-size: 8.2pt;
+      margin-top: 8px;
+      font-size: 8pt;
+      line-height: 1.35;
       page-break-inside: avoid;
     }
     .ttd-table td {
       width: 33.33%;
       text-align: center;
       vertical-align: top;
-      padding: 4px 6px;
+      padding: 2px 6px;
     }
-    .ttd-gap { height: 44px; }
-    .ttd-name { font-weight: 700; text-decoration: underline; color: #111827; }
-    .ttd-nip { font-size: 7.6pt; color: #4b5563; }
+    .ttd-gap { height: 34px; }
+    .ttd-name { font-weight: 700; text-decoration: underline; color: #0f172a; display: inline-block; }
+    .ttd-nip { font-size: 7.4pt; color: #475569; display: inline-block; }
+    .doc-bottom-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 8px;
+      padding-top: 4px;
+      border-top: 0.5px solid #cbd5e1;
+      font-size: 7.6pt;
+      color: #475569;
+      page-break-inside: avoid;
+    }
     .check-mark {
       font-weight: 700;
       font-size: 10pt;
@@ -1778,9 +1798,16 @@ export default function ERaporDinasPanel({
 
     @media print {
       body { padding: 0; margin: 0; }
-      .sheet-page { padding: 12mm; }
-      .cover-box { min-height: 255mm; }
-      @page { size: A4 portrait; margin: 0; }
+      .sheet-page {
+        padding: 14mm 12mm 12mm 12mm;
+        box-decoration-break: clone;
+        -webkit-box-decoration-break: clone;
+      }
+      .sheet-page + .sheet-page {
+        padding-top: 16mm;
+      }
+      .cover-box { min-height: 250mm; }
+      @page { size: A4 portrait; margin: 10mm 0 10mm 0; }
     }
   `;
 
@@ -2257,45 +2284,49 @@ export default function ERaporDinasPanel({
                 </tbody>
               </table>
 
-              <div class="two-col-wrap">
-                <div class="two-col-left">
-                  <table class="sub-box-table" style="margin-bottom:0;">
-                    <thead>
-                      <tr>
-                        <th colspan="2">Ketidakhadiran</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr>
-                        <td>Sakit</td>
-                        <td style="width:65px; text-align:center;">${escapeHtml(String(blk.attendance?.sick ?? 0))} hari</td>
-                      </tr>
-                      <tr>
-                        <td>Izin</td>
-                        <td style="text-align:center;">${escapeHtml(String(blk.attendance?.permit ?? 0))} hari</td>
-                      </tr>
-                      <tr>
-                        <td>Tanpa Keterangan</td>
-                        <td style="text-align:center;">${escapeHtml(String(blk.attendance?.alpha ?? 0))} hari</td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-                <div class="two-col-right">
-                  <table class="sub-box-table" style="margin-bottom:0;">
-                    <thead>
-                      <tr>
-                        <th>Catatan Wali Kelas</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr style="height:64px;">
-                        <td>${escapeHtml(blk.catatanWali)}</td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+              <table class="two-col-table">
+                <tbody>
+                  <tr>
+                    <td class="two-col-left">
+                      <table class="sub-box-table" style="margin-bottom:0;">
+                        <thead>
+                          <tr>
+                            <th colspan="2">Ketidakhadiran</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr>
+                            <td>Sakit</td>
+                            <td style="width:62px; text-align:center;">${escapeHtml(String(blk.attendance?.sick ?? 0))} hari</td>
+                          </tr>
+                          <tr>
+                            <td>Izin</td>
+                            <td style="text-align:center;">${escapeHtml(String(blk.attendance?.permit ?? 0))} hari</td>
+                          </tr>
+                          <tr>
+                            <td>Tanpa Keterangan</td>
+                            <td style="text-align:center;">${escapeHtml(String(blk.attendance?.alpha ?? 0))} hari</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </td>
+                    <td class="two-col-right">
+                      <table class="sub-box-table" style="margin-bottom:0;">
+                        <thead>
+                          <tr>
+                            <th style="text-align:left;">Catatan Wali Kelas</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr style="height:56px;">
+                            <td style="vertical-align:top;">${escapeHtml(blk.catatanWali)}</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
 
               <table class="sub-box-table">
                 <tbody>
@@ -2310,19 +2341,19 @@ export default function ERaporDinasPanel({
               <table class="sub-box-table">
                 <thead>
                   <tr>
-                    <th>Tanggapan Orang Tua / Wali Murid</th>
+                    <th style="text-align:left;">Tanggapan Orang Tua / Wali Murid</th>
                   </tr>
                 </thead>
                 <tbody>
-                  <tr style="height:36px;">
+                  <tr style="height:32px;">
                     <td></td>
                   </tr>
                 </tbody>
               </table>
 
               ${buildThreeColSignatures()}
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px; font-size:7.8pt; color:#475569;">
-                <span style="font-style:normal; font-weight:600;">${escapeHtml(schoolName)}</span>
+              <div class="doc-bottom-footer">
+                <span style="font-weight:600;">${escapeHtml(schoolName)}</span>
                 <span style="font-style:italic;">Hal - 1 / 1</span>
               </div>
             </div>
@@ -2392,8 +2423,8 @@ export default function ERaporDinasPanel({
               </p>
 
               ${buildThreeColSignatures()}
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px; font-size:7.8pt; color:#475569;">
-                <span style="font-style:normal; font-weight:600;">${escapeHtml(schoolName)}</span>
+              <div class="doc-bottom-footer">
+                <span style="font-weight:600;">${escapeHtml(schoolName)}</span>
                 <span style="font-style:italic;">Hal - 1 / 1</span>
               </div>
             </div>

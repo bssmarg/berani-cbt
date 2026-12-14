@@ -67,10 +67,14 @@ const INITIAL_STUDENT_FORM = {
   photo_url: '',
 };
 
+function normalizeClassKey(raw) {
+  return String(raw ?? '').trim().toUpperCase();
+}
+
 function normalizeClassList(raw) {
   if (!raw) return [];
   if (Array.isArray(raw)) {
-    return [...new Set(raw.map((c) => String(c ?? '').trim().toUpperCase()).filter(Boolean))];
+    return [...new Set(raw.map((c) => normalizeClassKey(c)).filter(Boolean))];
   }
   if (typeof raw === 'string') {
     const trimmed = raw.trim();
@@ -79,13 +83,13 @@ function normalizeClassList(raw) {
       try {
         const parsed = JSON.parse(trimmed);
         if (Array.isArray(parsed)) {
-          return [...new Set(parsed.map((c) => String(c ?? '').trim().toUpperCase()).filter(Boolean))];
+          return [...new Set(parsed.map((c) => normalizeClassKey(c)).filter(Boolean))];
         }
       } catch {
         // lanjut ke split koma
       }
     }
-    return [...new Set(trimmed.split(/[,;\n]+/).map((c) => c.trim().toUpperCase()).filter(Boolean))];
+    return [...new Set(trimmed.split(/[,;\n]+/).map((c) => normalizeClassKey(c)).filter(Boolean))];
   }
   return [];
 }
@@ -143,6 +147,13 @@ function parseChildOrderInt(raw) {
   if (!digits) return null;
   const num = parseInt(digits, 10);
   return Number.isFinite(num) && num > 0 ? num : null;
+}
+
+function hasValidScore(val) {
+  if (val === null || val === undefined) return false;
+  if (typeof val === 'string' && val.trim() === '') return false;
+  const num = Number(val);
+  return Number.isFinite(num);
 }
 
 export default function ReportAdminModule() {
@@ -514,7 +525,7 @@ export default function ReportAdminModule() {
             if (!name || !username) return null;
 
             const password = pickCell(r, ['password', 'sandi']) || '123';
-            const className = pickCell(r, ['kelas', 'class_name', 'rombel']).toUpperCase();
+            const className = normalizeClassKey(pickCell(r, ['kelas', 'class_name', 'rombel']));
             const examNumber = pickCell(r, ['no_peserta', 'exam_number']);
             const nis = pickCell(r, ['nis', 'student_nis']);
             const nisn = pickCell(r, ['nisn', 'student_nisn']);
@@ -549,12 +560,14 @@ export default function ReportAdminModule() {
               'asal_sekolah',
             ]);
             const acceptedGrade =
-              pickCell(r, [
-                'diterima_di_kelas',
-                'accepted_grade',
-                'accepted_class',
-                'kelas_diterima',
-              ]).toUpperCase() || className;
+              normalizeClassKey(
+                pickCell(r, [
+                  'diterima_di_kelas',
+                  'accepted_grade',
+                  'accepted_class',
+                  'kelas_diterima',
+                ])
+              ) || className;
             const acceptedDate = normalizeDateCell(
               pickCell(r, ['tanggal_diterima', 'accepted_date', 'tgl_diterima'])
             );
@@ -712,7 +725,7 @@ export default function ReportAdminModule() {
     const cleanName = String(studentForm.name ?? '').trim();
     const cleanUsername = String(studentForm.username ?? '').trim();
     const cleanPassword = String(studentForm.password ?? '').trim();
-    const cleanClass = String(studentForm.class_name ?? '').trim().toUpperCase();
+    const cleanClass = normalizeClassKey(studentForm.class_name);
     const cleanExamNumber = String(studentForm.exam_number ?? '').trim() || null;
 
     if (!cleanName || !cleanUsername) {
@@ -767,7 +780,7 @@ export default function ReportAdminModule() {
       const cleanParentAddr =
         String(studentForm.parent_address ?? '').trim() || cleanStudentAddr || null;
       const cleanAcceptedGrade =
-        String(studentForm.accepted_grade ?? '').trim().toUpperCase() || cleanClass || null;
+        normalizeClassKey(studentForm.accepted_grade) || cleanClass || null;
 
       const { error: pErr } = await supabase
         .from('report_student_profiles')
@@ -852,7 +865,7 @@ export default function ReportAdminModule() {
   // Simpan Wali Kelas (report_homerooms + sinkronkan ke report_teacher_assignments)
   const handleSaveHomeroom = async (e) => {
     e.preventDefault();
-    const cleanClass = String(homeroomForm.class_name ?? '').trim().toUpperCase();
+    const cleanClass = normalizeClassKey(homeroomForm.class_name);
     const cleanTeacherName = String(homeroomForm.teacher_name ?? '').trim();
     const cleanPhase = String(homeroomForm.phase ?? '').trim();
     const cleanNip = String(homeroomForm.teacher_nip ?? '').trim();
@@ -1047,32 +1060,30 @@ export default function ReportAdminModule() {
   const classOptions = useMemo(() => {
     const setCls = new Map();
     (students || []).forEach((s) => {
-      if (s.class_name) {
-        const val = String(s.class_name ?? '').trim().toUpperCase();
-        if (val && !setCls.has(val)) setCls.set(val, val);
-      }
+      const val = normalizeClassKey(s.class_name);
+      if (val && !setCls.has(val)) setCls.set(val, val);
     });
     (homerooms || []).forEach((h) => {
-      if (h.class_name) {
-        const val = String(h.class_name ?? '').trim().toUpperCase();
-        if (val && !setCls.has(val)) setCls.set(val, val);
-      }
+      const val = normalizeClassKey(h.class_name);
+      if (val && !setCls.has(val)) setCls.set(val, val);
     });
     (assignments || []).forEach((a) => {
-      if (a.class_name) {
-        const val = String(a.class_name ?? '').trim().toUpperCase();
-        if (val && !setCls.has(val)) setCls.set(val, val);
-      }
+      const val = normalizeClassKey(a.class_name);
+      if (val && !setCls.has(val)) setCls.set(val, val);
+    });
+    (gradeSummaryRows || []).forEach((g) => {
+      const val = normalizeClassKey(g.class_name);
+      if (val && !setCls.has(val)) setCls.set(val, val);
     });
     return [...setCls.values()].sort((a, b) =>
       a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
     );
-  }, [students, homerooms, assignments]);
+  }, [students, homerooms, assignments, gradeSummaryRows]);
 
   const filteredStudents = useMemo(() => {
     const q = studentSearch.trim().toLowerCase();
     return (students || []).filter((s) => {
-      const cls = String(s.class_name ?? '').trim().toUpperCase();
+      const cls = normalizeClassKey(s.class_name);
       if (studentFilterClass && cls !== studentFilterClass) return false;
       if (!q) return true;
       const p = s.profile || {};
@@ -1113,7 +1124,7 @@ export default function ReportAdminModule() {
   }, [classOptions]);
 
   const toggleSubjectTargetClass = (cls) => {
-    const clean = String(cls ?? '').trim().toUpperCase();
+    const clean = normalizeClassKey(cls);
     if (!clean) return;
     setSubjectForm((prev) => {
       const current = normalizeClassList(prev.target_classes);
@@ -1126,7 +1137,7 @@ export default function ReportAdminModule() {
 
   const handleToggleSubjectPrefix = (prefix) => {
     const matches = classOptions.filter((cls) =>
-      String(cls ?? '').trim().toUpperCase().startsWith(prefix.toUpperCase())
+      normalizeClassKey(cls).startsWith(prefix.toUpperCase())
     );
     const current = normalizeClassList(subjectForm.target_classes);
     const allSelected = matches.length > 0 && matches.every((m) => current.includes(m));
@@ -1183,7 +1194,7 @@ export default function ReportAdminModule() {
   };
 
   const toggleAssignClass = (cls) => {
-    const clean = String(cls ?? '').trim().toUpperCase();
+    const clean = normalizeClassKey(cls);
     if (!clean) return;
     setSelectedAssignClasses((prev) =>
       prev.includes(clean) ? prev.filter((c) => c !== clean) : [...prev, clean]
@@ -1192,7 +1203,7 @@ export default function ReportAdminModule() {
 
   const handleToggleAssignPrefix = (prefix) => {
     const matches = assignableClassOptions.filter((cls) =>
-      String(cls ?? '').trim().toUpperCase().startsWith(prefix.toUpperCase())
+      normalizeClassKey(cls).startsWith(prefix.toUpperCase())
     );
     const allSelected =
       matches.length > 0 && matches.every((m) => selectedAssignClasses.includes(m));
@@ -1232,7 +1243,7 @@ export default function ReportAdminModule() {
     const allowed = getSubjectAllowedClasses(selectedAssignSubject);
     const invalidClasses =
       allowed.length > 0
-        ? selectedAssignClasses.filter((c) => !allowed.includes(String(c).trim().toUpperCase()))
+        ? selectedAssignClasses.filter((c) => !allowed.includes(normalizeClassKey(c)))
         : [];
     if (invalidClasses.length > 0) {
       showNotice(
@@ -1251,16 +1262,14 @@ export default function ReportAdminModule() {
           .filter((a) => a.assignment_role === 'subject_teacher')
           .map(
             (a) =>
-              `${String(a.teacher_id).trim()}::${String(a.subject_id).trim()}::${String(
-                a.class_name ?? ''
-              )
-                .trim()
-                .toUpperCase()}`
+              `${String(a.teacher_id).trim()}::${String(a.subject_id).trim()}::${normalizeClassKey(
+                a.class_name
+              )}`
           )
       );
 
       const rowsToInsert = selectedAssignClasses
-        .map((cls) => String(cls ?? '').trim().toUpperCase())
+        .map((cls) => normalizeClassKey(cls))
         .filter(Boolean)
         .filter(
           (cleanClass) =>
@@ -1321,55 +1330,74 @@ export default function ReportAdminModule() {
   );
 
   const monitoringRows = useMemo(() => {
-    const studentsCountByClass = new Map();
+    const studentIdsByClass = new Map();
+    const allKnownStudentIds = new Set();
+
     (students || []).forEach((s) => {
-      const cls = String(s.class_name ?? '').trim().toUpperCase();
+      const sid = String(s.id ?? '').trim();
+      if (!sid) return;
+      allKnownStudentIds.add(sid);
+      const cls = normalizeClassKey(s.class_name);
       if (!cls) return;
-      studentsCountByClass.set(cls, (studentsCountByClass.get(cls) || 0) + 1);
+      if (!studentIdsByClass.has(cls)) studentIdsByClass.set(cls, new Set());
+      studentIdsByClass.get(cls).add(sid);
     });
 
     const homeroomByClass = new Map();
     (homerooms || []).forEach((h) => {
-      const cls = String(h.class_name ?? '').trim().toUpperCase();
+      const cls = normalizeClassKey(h.class_name);
       if (cls) homeroomByClass.set(cls, h.teacher_name);
     });
 
     const teachersByClassSubj = new Map();
     (assignments || []).forEach((a) => {
       if (a.assignment_role !== 'subject_teacher' || !a.subject_id) return;
-      const cls = String(a.class_name ?? '').trim().toUpperCase();
+      const cls = normalizeClassKey(a.class_name);
       const key = `${cls}__${String(a.subject_id)}`;
       const tName = teacherById.get(String(a.teacher_id))?.name || `Guru (${a.teacher_id})`;
-      if (!teachersByClassSubj.has(key)) teachersByClassSubj.set(key, []);
-      teachersByClassSubj.get(key).push(tName);
+      if (!teachersByClassSubj.has(key)) teachersByClassSubj.set(key, new Set());
+      teachersByClassSubj.get(key).add(tName);
     });
 
     const filledStudentsByClassSubj = new Map();
     (gradeSummaryRows || []).forEach((g) => {
-      const hasScore = g.final_score !== null && g.final_score !== undefined && g.final_score !== '';
-      if (!hasScore) return;
-      const cls = String(g.class_name ?? '').trim().toUpperCase();
-      const subjId = String(g.subject_id || '');
-      if (!cls || !subjId) return;
+      if (!hasValidScore(g.final_score)) return;
+      const sid = String(g.student_id ?? '').trim();
+      const subjId = String(g.subject_id ?? '').trim();
+      if (!sid || !subjId) return;
+
+      // Prioritaskan kelas dari baris nilai; jika kosong, ambil dari kelas siswa di master users
+      const cls =
+        normalizeClassKey(g.class_name) ||
+        normalizeClassKey((students || []).find((st) => String(st.id) === sid)?.class_name);
+      if (!cls) return;
+
       const key = `${cls}__${subjId}`;
       if (!filledStudentsByClassSubj.has(key)) filledStudentsByClassSubj.set(key, new Set());
-      filledStudentsByClassSubj.get(key).add(String(g.student_id));
+      filledStudentsByClassSubj.get(key).add(sid);
     });
 
     const rows = [];
     classOptions.forEach((cls) => {
-      const totalStudents = studentsCountByClass.get(cls) || 0;
+      const classStudentSet = studentIdsByClass.get(cls) || new Set();
       const waliName = homeroomByClass.get(cls) || '-';
 
       activeSubjects.forEach((subj) => {
         const allowedClasses = getSubjectAllowedClasses(subj);
         const key = `${cls}__${String(subj.id)}`;
-        const guruList = teachersByClassSubj.get(key) || [];
+        const guruList = [...(teachersByClassSubj.get(key) || [])];
 
         if (allowedClasses.length > 0 && !allowedClasses.includes(cls) && guruList.length === 0) {
           return;
         }
-        const filledCount = filledStudentsByClassSubj.get(key)?.size || 0;
+
+        const filledSet = filledStudentsByClassSubj.get(key) || new Set();
+        // Jika ada siswa yang punya nilai di kelas ini tapi belum tercatat di classStudentSet,
+        // gabungkan ke total siswa efektif agar pembagi konsisten dan tidak menghasilkan 19/18.
+        const unionStudentSet = new Set([...classStudentSet, ...filledSet]);
+        const totalStudents = unionStudentSet.size;
+        const filledCount = filledSet.size;
+
         const isComplete = totalStudents > 0 && filledCount >= totalStudents;
         const status = isComplete
           ? 'COMPLETE'
@@ -2917,7 +2945,7 @@ export default function ReportAdminModule() {
                         )}
                       </td>
                       <td className="px-4 py-3 text-center font-bold">{subj.kktp ?? 75}</td>
-                      <td className="px-4 py-3 text-right">
+                      <td className="px-4 py-3 text-right space-x-1.5 whitespace-nowrap">
                         <button
                           type="button"
                           onClick={() => {
@@ -2936,20 +2964,20 @@ export default function ReportAdminModule() {
                               is_active: subj.is_active !== false,
                             });
                             setCustomSubjectClassInput('');
-                            }}
-                            className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-600 hover:text-white font-bold transition"
-                          >
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            disabled={saving}
-                            onClick={() => handleDeleteSubject(subj)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white font-bold transition disabled:opacity-50"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                            <span>Hapus</span>
-                          </button>
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-600 hover:text-white font-bold transition"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => handleDeleteSubject(subj)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white font-bold transition disabled:opacity-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>Hapus</span>
+                        </button>
                       </td>
                     </tr>
                   );

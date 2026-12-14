@@ -1665,7 +1665,7 @@ export default function ERaporDinasPanel({
     .rapor-main-table th,
     .rapor-main-table td {
       border: 1px solid #000000;
-      padding: 2.5px 6px;
+      padding: 2px 5px;
       vertical-align: middle;
       color: #000000;
     }
@@ -1751,13 +1751,30 @@ export default function ERaporDinasPanel({
       color: #000000;
     }
 
-    /* Kotak Ketidakhadiran di Kiri (lebar ~35%) */
+    /* Pembungkus Bawah agar Ketidakhadiran & TTD tidak pernah terpisah halaman */
+    .rapor-bottom-block {
+      width: 100%;
+      page-break-inside: avoid;
+      break-inside: avoid;
+      margin-top: 4px;
+    }
+    .rapor-bottom-grid {
+      width: 100%;
+      border-collapse: collapse;
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
+    .rapor-bottom-grid > tbody > tr > td {
+      vertical-align: top;
+      padding: 0;
+    }
+
+    /* Kotak Ketidakhadiran di Kiri */
     .absensi-table {
-      width: 35%;
+      width: 100%;
       border-collapse: collapse;
       border: 1.2px solid #000000;
-      margin-bottom: 14px;
-      font-size: 8pt;
+      font-size: 7.8pt;
       page-break-inside: avoid;
     }
     .absensi-table th {
@@ -1765,33 +1782,32 @@ export default function ERaporDinasPanel({
       color: #000000;
       font-weight: 700;
       text-align: left;
-      font-size: 8.2pt;
-      padding: 3.5px 6px;
+      font-size: 8pt;
+      padding: 3px 6px;
       border: 1px solid #000000;
       border-bottom: 3px double #000000;
     }
     .absensi-table td {
       border: 1px solid #000000;
-      padding: 2.5px 6px;
+      padding: 2px 6px;
       color: #000000;
     }
 
-    /* Tanda Tangan 2 Kolom sesuai gambar referensi (Orang Tua/Wali kiri, Wali Kelas kanan) */
-    .ttd-two-col {
-      width: 100%;
-      border-collapse: collapse;
-      margin-top: 8px;
-      font-size: 8.2pt;
-      line-height: 1.35;
-      page-break-inside: avoid;
+    /* Tanda Tangan Rapi & Terikat dengan Blok Bawah */
+    .ttd-ortu-box {
+      margin-top: 10px;
+      padding-left: 16px;
+      font-size: 8pt;
+      line-height: 1.3;
     }
-    .ttd-two-col td {
-      vertical-align: top;
-      color: #000000;
-      padding: 2px 6px;
+    .ttd-wali-box {
+      padding-left: 36px;
+      padding-top: 2px;
+      font-size: 8pt;
+      line-height: 1.35;
     }
     .ttd-gap {
-      height: 54px;
+      height: 46px;
     }
     .ttd-name-plain {
       font-weight: 700;
@@ -1988,14 +2004,14 @@ export default function ERaporDinasPanel({
     @media print {
       @page {
         size: A4 portrait;
-        margin: 8mm 10mm 8mm 10mm;
+        margin: 6mm 9mm 6mm 9mm;
       }
       body {
         padding: 0;
         margin: 0;
       }
       .sheet-page {
-        min-height: 278mm;
+        min-height: 280mm;
         padding: 0;
       }
       .cover-box {
@@ -2527,31 +2543,52 @@ export default function ERaporDinasPanel({
                   </tbody>
                 </table>
 
-                <!-- Kotak Ketidakhadiran di Kiri -->
-                <table class="absensi-table">
-                  <thead>
-                    <tr>
-                      <th colspan="2">Ketidakhadiran</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td style="width:65%;">Sakit</td>
-                      <td style="text-align:center;">${escapeHtml(String(blk.attendance?.sick ?? 0))} Hari</td>
-                    </tr>
-                    <tr>
-                      <td>Izin</td>
-                      <td style="text-align:center;">${escapeHtml(String(blk.attendance?.permit ?? 0))} Hari</td>
-                    </tr>
-                    <tr>
-                      <td>Tanpa Keterangan</td>
-                      <td style="text-align:center;">${escapeHtml(String(blk.attendance?.alpha ?? 0))} Hari</td>
-                    </tr>
-                  </tbody>
-                </table>
-
-                <!-- Tanda Tangan Orang Tua/Wali & Wali Kelas -->
-                ${buildTwoColRaporSignatures()}
+                <!-- Blok Bawah Terpadu: Ketidakhadiran & Tanda Tangan Sejajar (Anti-Menggantung) -->
+                <div class="rapor-bottom-block">
+                  <table class="rapor-bottom-grid">
+                    <tbody>
+                      <tr>
+                        <td style="width:38%;">
+                          <table class="absensi-table">
+                            <thead>
+                              <tr>
+                                <th colspan="2">Ketidakhadiran</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              <tr>
+                                <td style="width:64%;">Sakit</td>
+                                <td style="text-align:center;">${escapeHtml(String(blk.attendance?.sick ?? 0))} Hari</td>
+                              </tr>
+                              <tr>
+                                <td>Izin</td>
+                                <td style="text-align:center;">${escapeHtml(String(blk.attendance?.permit ?? 0))} Hari</td>
+                              </tr>
+                              <tr>
+                                <td>Tanpa Keterangan</td>
+                                <td style="text-align:center;">${escapeHtml(String(blk.attendance?.alpha ?? 0))} Hari</td>
+                              </tr>
+                            </tbody>
+                          </table>
+                          <div class="ttd-ortu-box">
+                            Mengetahui,<br/>
+                            Orang Tua/Wali,
+                            <div class="ttd-gap"></div>
+                            ( ........................................ )
+                          </div>
+                        </td>
+                        <td style="width:62%;">
+                          <div class="ttd-wali-box">
+                            ${escapeHtml(titimangsa)}<br/>
+                            Wali Kelas,
+                            <div class="ttd-gap"></div>
+                            <span class="ttd-name-plain">${escapeHtml(homeroomName)}</span>${homeroomNip && homeroomNip !== '-' ? `<br/><span>NIP. ${escapeHtml(homeroomNip)}</span>` : ''}
+                          </div>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </div>
           `;

@@ -1440,6 +1440,17 @@ export default function AdminDashboard({
           return val !== null && val !== undefined && String(val).trim() !== '';
         };
 
+        const studentById = new Map(
+          studentUsers.map((u) => [String(u.id).trim(), u])
+        );
+
+        const getGradeClass = (g) => {
+          const direct = String(g.class_name || '').trim().toUpperCase();
+          if (direct) return direct;
+          const stu = studentById.get(String(g.student_id || '').trim());
+          return String(stu?.class_name || '').trim().toUpperCase();
+        };
+
         // Hitung per guru menggunakan aturan yang sama dengan sisi guru agar tidak terjadi selisih
         const perTeacherMetrics = teacherUsers.map((t) => {
           const uid = String(t.id || '').trim();
@@ -1494,15 +1505,32 @@ export default function AdminDashboard({
                 )
               : studentUsers;
 
+          const scopedStudentIds = new Set(
+            scopedStudents.map((u) => String(u.id).trim())
+          );
+
           const myGrades = (gradeRows || []).filter((g) => {
+            const gCls = getGradeClass(g);
+            const inClassScope = classSet.size === 0 || classSet.has(gCls);
+            const inStudentScope =
+              scopedStudents.length === 0 ||
+              scopedStudentIds.has(String(g.student_id || '').trim());
             const isMineByTeacher = matchesTeacher(g.teacher_id);
             const isMineBySubj =
               assignedSubjIds.length > 0 &&
               assignedSubjIds.includes(String(g.subject_id || ''));
-            return isMineByTeacher || isMineBySubj;
+            return (isMineByTeacher || isMineBySubj) && inClassScope && inStudentScope;
           });
 
-          const filledCount = myGrades.filter(isFilled).length;
+          const uniqueFilledKeys = new Set();
+          myGrades.forEach((g) => {
+            if (!isFilled(g)) return;
+            const sid = String(g.student_id || '').trim();
+            const subjid = String(g.subject_id || '').trim();
+            uniqueFilledKeys.add(`${sid}::${subjid}`);
+          });
+
+          const filledCount = uniqueFilledKeys.size;
           const mapelCount = Math.max(assignedSubjIds.length, 1);
           const expectedCount = isHomeroom
             ? Math.max(scopedStudents.length * mapelCount, filledCount, 1)

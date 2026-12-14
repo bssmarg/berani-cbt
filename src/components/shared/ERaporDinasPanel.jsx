@@ -449,24 +449,49 @@ function formatGenderLabel(stu) {
   return raw;
 }
 
-function extractStudentBiodata(rawStu, fallbackSchoolYear = '2026/2027', prof = null) {
-  const stu = {
-    ...(prof && typeof prof === 'object' ? prof : {}),
-    ...(rawStu && typeof rawStu === 'object' ? rawStu : {}),
-  };
-  if (prof && typeof prof === 'object') {
-    Object.keys(prof).forEach((k) => {
-      const pVal = prof[k];
-      const sVal = rawStu?.[k];
-      const sEmpty = sVal === null || sVal === undefined || String(sVal).trim() === '';
-      const pHas = pVal !== null && pVal !== undefined && String(pVal).trim() !== '';
-      if (sEmpty && pHas) {
-        stu[k] = pVal;
+function mergeNonEmptyObjects(...sources) {
+  const result = {};
+  sources.forEach((src) => {
+    if (!src || typeof src !== 'object') return;
+    Object.keys(src).forEach((k) => {
+      const val = src[k];
+      if (val !== null && val !== undefined && String(val).trim() !== '') {
+        result[k] = val;
       }
     });
-  }
-  const fullName = pickFirstNonEmpty(stu, ['name', 'full_name', 'nama_lengkap']);
-  const nis = pickFirstNonEmpty(stu, ['nis', 'student_nis']);
+  });
+  return result;
+}
+
+function formatBirthPlaceDateFlexible(stu) {
+  const ttlRaw = pickFirstNonEmpty(stu, [
+    'birth_place_date',
+    'ttl',
+    'tempat_tanggal_lahir',
+    'place_and_date_of_birth',
+  ]);
+  if (ttlRaw) return ttlRaw;
+
+  const place = pickFirstNonEmpty(stu, ['birth_place', 'tempat_lahir', 'pob', 'tmp_lahir']);
+  const dateVal = pickFirstNonEmpty(stu, ['birth_date', 'tanggal_lahir', 'dob', 'tgl_lahir']);
+
+  if (place && dateVal) return `${place}, ${dateVal}`;
+  if (place) return place;
+  if (dateVal) return dateVal;
+  return '';
+}
+
+function extractStudentBiodata(rawStu, fallbackSchoolYear = '2026/2027', prof = null, masterUser = null) {
+  const nestedMeta =
+    (masterUser?.biodata && typeof masterUser.biodata === 'object' ? masterUser.biodata : null) ||
+    (masterUser?.profile && typeof masterUser.profile === 'object' ? masterUser.profile : null) ||
+    (rawStu?.biodata && typeof rawStu.biodata === 'object' ? rawStu.biodata : null) ||
+    null;
+
+  const stu = mergeNonEmptyObjects(nestedMeta, prof, masterUser, rawStu);
+
+  const fullName = pickFirstNonEmpty(stu, ['name', 'full_name', 'nama_lengkap', 'nama']);
+  const nis = pickFirstNonEmpty(stu, ['nis', 'student_nis', 'no_induk']);
   const nisn = pickFirstNonEmpty(stu, ['nisn', 'student_nisn']);
   const username = pickFirstNonEmpty(stu, ['username']);
   const combinedNisNisn =
@@ -474,18 +499,19 @@ function extractStudentBiodata(rawStu, fallbackSchoolYear = '2026/2027', prof = 
       ? `${nis} / ${nisn}`
       : nisn || nis || username || '-';
 
-  const birthPlaceDate = formatBirthPlaceDate(stu);
+  const birthPlaceDate = formatBirthPlaceDateFlexible(stu);
   const gender = formatGenderLabel(stu);
   const religion = pickFirstNonEmpty(stu, ['religion', 'agama']);
   const familyStatus = pickFirstNonEmpty(stu, ['family_status', 'status_dalam_keluarga', 'status_keluarga']);
   const childOrder = pickFirstNonEmpty(stu, ['child_order', 'anak_ke', 'birth_order']);
   const studentAddress = pickFirstNonEmpty(stu, ['address', 'alamat', 'alamat_siswa', 'alamat_peserta_didik']);
-  const homePhone = pickFirstNonEmpty(stu, ['phone', 'home_phone', 'no_hp', 'telepon', 'nomor_telepon_rumah']);
+  const homePhone = pickFirstNonEmpty(stu, ['phone', 'home_phone', 'no_hp', 'telepon', 'nomor_telepon_rumah', 'no_telp']);
   const previousSchool = pickFirstNonEmpty(stu, [
     'previous_school',
     'sekolah_asal',
     'asal_sekolah',
     'smp_asal',
+    'prev_school',
   ]);
   const acceptedClass = pickFirstNonEmpty(stu, [
     'accepted_class',
@@ -499,8 +525,8 @@ function extractStudentBiodata(rawStu, fallbackSchoolYear = '2026/2027', prof = 
     'entry_date',
     'tanggal_diterima',
   ]);
-  const fatherName = pickFirstNonEmpty(stu, ['father_name', 'nama_ayah', 'ayah_nama']);
-  const motherName = pickFirstNonEmpty(stu, ['mother_name', 'nama_ibu', 'ibu_nama']);
+  const fatherName = pickFirstNonEmpty(stu, ['father_name', 'nama_ayah', 'ayah_nama', 'ayah']);
+  const motherName = pickFirstNonEmpty(stu, ['mother_name', 'nama_ibu', 'ibu_nama', 'ibu']);
   const parentAddress = pickFirstNonEmpty(stu, [
     'parent_address',
     'alamat_orang_tua',
@@ -511,15 +537,16 @@ function extractStudentBiodata(rawStu, fallbackSchoolYear = '2026/2027', prof = 
     'no_hp_ortu',
     'telepon_orang_tua',
     'nomor_telepon_orang_tua',
+    'hp_ortu',
   ]);
   const fatherJob = pickFirstNonEmpty(stu, ['father_job', 'pekerjaan_ayah', 'ayah_pekerjaan']);
   const motherJob = pickFirstNonEmpty(stu, ['mother_job', 'pekerjaan_ibu', 'ibu_pekerjaan']);
-  const guardianName = pickFirstNonEmpty(stu, ['guardian_name', 'nama_wali', 'wali_nama']);
+  const guardianName = pickFirstNonEmpty(stu, ['guardian_name', 'nama_wali', 'wali_nama', 'wali']);
   const guardianAddress = pickFirstNonEmpty(stu, ['guardian_address', 'alamat_wali']);
-  const guardianPhone = pickFirstNonEmpty(stu, ['guardian_phone', 'telepon_wali', 'no_hp_wali']);
+  const guardianPhone = pickFirstNonEmpty(stu, ['guardian_phone', 'telepon_wali', 'no_hp_wali', 'hp_wali']);
   const guardianJob = pickFirstNonEmpty(stu, ['guardian_job', 'pekerjaan_wali']);
-  const photoUrl = pickFirstNonEmpty(stu, ['photo_url', 'avatar_url', 'foto_url']);
-  const examNumber = pickFirstNonEmpty(stu, ['exam_number', 'no_peserta']);
+  const photoUrl = pickFirstNonEmpty(stu, ['photo_url', 'avatar_url', 'foto_url', 'photo', 'foto']);
+  const examNumber = pickFirstNonEmpty(stu, ['exam_number', 'no_peserta', 'nomor_peserta']);
 
   return {
     fullName,
@@ -578,6 +605,7 @@ export default function ERaporDinasPanel({
   const [reportGradesList, setReportGradesList] = useState([]);
   const [reportHomeroomRecordsList, setReportHomeroomRecordsList] = useState([]);
   const [studentProfilesList, setStudentProfilesList] = useState([]);
+  const [masterStudentsList, setMasterStudentsList] = useState([]);
 
   const [schoolName, setSchoolName] = useState('SMA IT RIJALUL GOD');
   const [npsn, setNpsn] = useState('-');
@@ -753,13 +781,13 @@ export default function ERaporDinasPanel({
         return collected;
       };
 
-      const fetchAllStudentProfiles = async () => {
+      const fetchTableAll = async (tableName) => {
         const pageSize = 1000;
         let from = 0;
         const collected = [];
         while (true) {
           const { data: batch, error: batchErr } = await supabase
-            .from('report_student_profiles')
+            .from(tableName)
             .select('*')
             .range(from, from + pageSize - 1);
           if (batchErr) {
@@ -774,22 +802,31 @@ export default function ERaporDinasPanel({
         return collected;
       };
 
-      const [{ data: setRow }, { data: subjRows, error: sErr }, gradeRows, homeroomRecRows, profileRows] =
-        await Promise.all([
-          supabase
-            .from('report_settings')
-            .select('academic_year, semester')
-            .order('id', { ascending: true })
-            .limit(1)
-            .maybeSingle(),
-          supabase
-            .from('report_subjects')
-            .select('*')
-            .range(0, 1999),
-          fetchAllReportGrades(),
-          fetchAllHomeroomRecords(),
-          fetchAllStudentProfiles(),
-        ]);
+      const [
+        { data: setRow },
+        { data: subjRows, error: sErr },
+        gradeRows,
+        homeroomRecRows,
+        profileRows,
+        usersMasterRows,
+        studentsMasterRows,
+      ] = await Promise.all([
+        supabase
+          .from('report_settings')
+          .select('academic_year, semester')
+          .order('id', { ascending: true })
+          .limit(1)
+          .maybeSingle(),
+        supabase
+          .from('report_subjects')
+          .select('*')
+          .range(0, 1999),
+        fetchAllReportGrades(),
+        fetchAllHomeroomRecords(),
+        fetchTableAll('report_student_profiles'),
+        fetchTableAll('users'),
+        fetchTableAll('students'),
+      ]);
 
       if (sErr) throw sErr;
 
@@ -940,6 +977,10 @@ export default function ERaporDinasPanel({
       setReportGradesList(finalGradesToUse);
       setReportHomeroomRecordsList(finalHomeroomRecsToUse);
       setStudentProfilesList(Array.isArray(profileRows) ? profileRows : []);
+      setMasterStudentsList([
+        ...(Array.isArray(studentsMasterRows) ? studentsMasterRows : []),
+        ...(Array.isArray(usersMasterRows) ? usersMasterRows : []),
+      ]);
     } catch {
       // Biarkan state kosong bila tabel belum tersedia
     }
@@ -1177,26 +1218,45 @@ export default function ERaporDinasPanel({
     };
   };
 
-  const findStudentProfile = useCallback(
-    (stu) => {
+  const findRecordForStudent = useCallback(
+    (list, stu) => {
       const stuKeys = new Set([String(stu?.id ?? '').trim(), ...getStudentIdentityKeys(stu)]);
-      return (Array.isArray(studentProfilesList) ? studentProfilesList : []).find((pr) => {
+      const stuNameNorm = String(stu?.name || '').trim().toLowerCase();
+      const matched = (Array.isArray(list) ? list : []).filter((item) => {
         const candidates = [
-          pr?.student_id,
-          pr?.user_id,
-          pr?.id,
-          pr?.nisn,
-          pr?.nis,
-          pr?.username,
+          item?.student_id,
+          item?.user_id,
+          item?.id,
+          item?.nisn,
+          item?.nis,
+          item?.username,
         ]
           .map((v) => String(v ?? '').trim())
           .filter(Boolean);
-        return candidates.some(
-          (c) => stuKeys.has(c) || stuKeys.has(resolveCanonicalStudentId(c))
-        );
-      }) || null;
+        if (
+          candidates.some(
+            (c) => stuKeys.has(c) || stuKeys.has(resolveCanonicalStudentId(c))
+          )
+        ) {
+          return true;
+        }
+        const itemNameNorm = String(item?.name || item?.full_name || '').trim().toLowerCase();
+        return Boolean(stuNameNorm && itemNameNorm && stuNameNorm === itemNameNorm);
+      });
+      if (matched.length === 0) return null;
+      return mergeNonEmptyObjects(...matched);
     },
-    [studentProfilesList, resolveCanonicalStudentId]
+    [resolveCanonicalStudentId]
+  );
+
+  const findStudentProfile = useCallback(
+    (stu) => findRecordForStudent(studentProfilesList, stu),
+    [findRecordForStudent, studentProfilesList]
+  );
+
+  const findMasterStudent = useCallback(
+    (stu) => findRecordForStudent(masterStudentsList, stu),
+    [findRecordForStudent, masterStudentsList]
   );
 
   const docPelengkapRows = useMemo(() => {
@@ -1209,7 +1269,7 @@ export default function ERaporDinasPanel({
           isValidNumber(gr.final_score)
       );
       const prof = findStudentProfile(stu);
-      const bio = extractStudentBiodata(stu, schoolYear, prof);
+      const bio = extractStudentBiodata(stu, schoolYear, prof, findMasterStudent(stu));
       const hasPhoto = Boolean(bio.photoUrl);
       const hasExamNum = Boolean(stu.exam_number);
       const hasFinalGrades = stuGrades.length > 0;
@@ -1233,7 +1293,7 @@ export default function ERaporDinasPanel({
         isComplete,
       };
     });
-  }, [targetStudents, reportGradesList, schoolYear, resolveCanonicalStudentId, findStudentProfile]);
+  }, [targetStudents, reportGradesList, schoolYear, resolveCanonicalStudentId, findStudentProfile, findMasterStudent]);
 
   const nilaiRaporStudentBlocks = useMemo(() => {
     const kktpNum = Number(kktpValue) || 65;
@@ -2034,7 +2094,7 @@ export default function ERaporDinasPanel({
 
   const buildStudentMiniHeader = (stu) => {
     const prof = findStudentProfile(stu);
-    const bio = extractStudentBiodata(stu, schoolYear, prof);
+    const bio = extractStudentBiodata(stu, schoolYear, prof, findMasterStudent(stu));
     return `
       <div class="rapor-main-title">LAPORAN HASIL BELAJAR (RAPOR)</div>
       <div class="student-ident-wrap">
@@ -2335,7 +2395,7 @@ export default function ERaporDinasPanel({
           const pel = docPelengkapRows.find(
             (r) => String(r.student.id) === String(stu.id)
           );
-          const bio = pel?.bio || extractStudentBiodata(stu, schoolYear, findStudentProfile(stu));
+          const bio = pel?.bio || extractStudentBiodata(stu, schoolYear, findStudentProfile(stu), findMasterStudent(stu));
           const ketDiriHtml = buildKeteranganDiriPage(bio).replace(
             /<\/div>\s*<\/div>\s*$/,
             `${buildStudentPageFooter(2, 3)}</div></div>`

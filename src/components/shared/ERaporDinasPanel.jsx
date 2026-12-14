@@ -300,7 +300,22 @@ function formatGenderLabel(stu) {
   return raw;
 }
 
-function extractStudentBiodata(stu, fallbackSchoolYear = '2026/2027') {
+function extractStudentBiodata(rawStu, fallbackSchoolYear = '2026/2027', prof = null) {
+  const stu = {
+    ...(prof && typeof prof === 'object' ? prof : {}),
+    ...(rawStu && typeof rawStu === 'object' ? rawStu : {}),
+  };
+  if (prof && typeof prof === 'object') {
+    Object.keys(prof).forEach((k) => {
+      const pVal = prof[k];
+      const sVal = rawStu?.[k];
+      const sEmpty = sVal === null || sVal === undefined || String(sVal).trim() === '';
+      const pHas = pVal !== null && pVal !== undefined && String(pVal).trim() !== '';
+      if (sEmpty && pHas) {
+        stu[k] = pVal;
+      }
+    });
+  }
   const fullName = pickFirstNonEmpty(stu, ['name', 'full_name', 'nama_lengkap']);
   const nis = pickFirstNonEmpty(stu, ['nis', 'student_nis']);
   const nisn = pickFirstNonEmpty(stu, ['nisn', 'student_nisn']);
@@ -414,6 +429,7 @@ export default function ERaporDinasPanel({
   const [reportSubjectsAliasMap, setReportSubjectsAliasMap] = useState(new Map());
   const [reportGradesList, setReportGradesList] = useState([]);
   const [reportHomeroomRecordsList, setReportHomeroomRecordsList] = useState([]);
+  const [studentProfilesList, setStudentProfilesList] = useState([]);
 
   const [schoolName, setSchoolName] = useState('SMA IT RIJALUL GOD');
   const [npsn, setNpsn] = useState('-');
@@ -590,7 +606,28 @@ export default function ERaporDinasPanel({
         return collected;
       };
 
-      const [{ data: setRow }, { data: subjRows, error: sErr }, gradeRows, homeroomRecRows] =
+      const fetchAllStudentProfiles = async () => {
+        const pageSize = 1000;
+        let from = 0;
+        const collected = [];
+        while (true) {
+          const { data: batch, error: batchErr } = await supabase
+            .from('report_student_profiles')
+            .select('*')
+            .range(from, from + pageSize - 1);
+          if (batchErr) {
+            break;
+          }
+          const rows = Array.isArray(batch) ? batch : [];
+          collected.push(...rows);
+          if (rows.length < pageSize) break;
+          from += pageSize;
+          if (from > 50000) break;
+        }
+        return collected;
+      };
+
+      const [{ data: setRow }, { data: subjRows, error: sErr }, gradeRows, homeroomRecRows, profileRows] =
         await Promise.all([
           supabase
             .from('report_settings')
@@ -604,6 +641,7 @@ export default function ERaporDinasPanel({
             .range(0, 1999),
           fetchAllReportGrades(),
           fetchAllHomeroomRecords(),
+          fetchAllStudentProfiles(),
         ]);
 
       if (sErr) throw sErr;
@@ -754,6 +792,7 @@ export default function ERaporDinasPanel({
       setReportSubjectsAliasMap(aliasMap);
       setReportGradesList(finalGradesToUse);
       setReportHomeroomRecordsList(finalHomeroomRecsToUse);
+      setStudentProfilesList(Array.isArray(profileRows) ? profileRows : []);
     } catch {
       // Biarkan state kosong bila tabel belum tersedia
     }
@@ -983,6 +1022,28 @@ export default function ERaporDinasPanel({
     };
   };
 
+  const findStudentProfile = useCallback(
+    (stu) => {
+      const stuKeys = new Set([String(stu?.id ?? '').trim(), ...getStudentIdentityKeys(stu)]);
+      return (Array.isArray(studentProfilesList) ? studentProfilesList : []).find((pr) => {
+        const candidates = [
+          pr?.student_id,
+          pr?.user_id,
+          pr?.id,
+          pr?.nisn,
+          pr?.nis,
+          pr?.username,
+        ]
+          .map((v) => String(v ?? '').trim())
+          .filter(Boolean);
+        return candidates.some(
+          (c) => stuKeys.has(c) || stuKeys.has(resolveCanonicalStudentId(c))
+        );
+      }) || null;
+    },
+    [studentProfilesList, resolveCanonicalStudentId]
+  );
+
   const docPelengkapRows = useMemo(() => {
     return targetStudents.map((stu, idx) => {
       const stuKeys = new Set([String(stu.id ?? '').trim(), ...getStudentIdentityKeys(stu)]);
@@ -992,7 +1053,8 @@ export default function ERaporDinasPanel({
             stuKeys.has(resolveCanonicalStudentId(gr.student_id))) &&
           isValidNumber(gr.final_score)
       );
-      const bio = extractStudentBiodata(stu, schoolYear);
+      const prof = findStudentProfile(stu);
+      const bio = extractStudentBiodata(stu, schoolYear, prof);
       const hasPhoto = Boolean(bio.photoUrl);
       const hasExamNum = Boolean(stu.exam_number);
       const hasFinalGrades = stuGrades.length > 0;
@@ -1016,7 +1078,7 @@ export default function ERaporDinasPanel({
         isComplete,
       };
     });
-  }, [targetStudents, reportGradesList, schoolYear, resolveCanonicalStudentId]);
+  }, [targetStudents, reportGradesList, schoolYear, resolveCanonicalStudentId, findStudentProfile]);
 
   const nilaiRaporStudentBlocks = useMemo(() => {
     const kktpNum = Number(kktpValue) || 75;
@@ -1912,7 +1974,7 @@ export default function ERaporDinasPanel({
           const pel = docPelengkapRows.find(
             (r) => String(r.student.id) === String(stu.id)
           );
-          const bio = pel?.bio || extractStudentBiodata(stu, schoolYear);
+          const bio = pel?.bio || extractStudentBiodata(stu, schoolYear, findStudentProfile(stu));
 
           return `
             <div class="sheet-page">

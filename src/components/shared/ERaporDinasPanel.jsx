@@ -1658,14 +1658,14 @@ export default function ERaporDinasPanel({
       width: 100%;
       border-collapse: collapse;
       border: 1.2px solid #000000;
-      margin-bottom: 6px;
-      font-size: 7.8pt;
-      line-height: 1.18;
+      margin-bottom: 8px;
+      font-size: 8pt;
+      line-height: 1.25;
     }
     .rapor-main-table th,
     .rapor-main-table td {
       border: 1px solid #000000;
-      padding: 1.8px 5px;
+      padding: 2.6px 6px;
       vertical-align: middle;
       color: #000000;
     }
@@ -1674,21 +1674,21 @@ export default function ERaporDinasPanel({
       color: #000000;
       font-weight: 700;
       text-align: center;
-      font-size: 8pt;
-      padding: 3px 6px;
+      font-size: 8.2pt;
+      padding: 4px 6px;
       border-bottom: 3px double #000000;
     }
     .rapor-group-row td {
       background-color: #ffffff !important;
       color: #000000;
       font-weight: 700;
-      font-size: 8pt;
-      padding: 2.5px 6px;
+      font-size: 8.2pt;
+      padding: 3.5px 6px;
       text-align: left;
     }
     .desc-cell {
-      font-size: 7.5pt;
-      line-height: 1.18;
+      font-size: 7.8pt;
+      line-height: 1.25;
       text-align: left;
     }
     .arabic-text {
@@ -1724,70 +1724,82 @@ export default function ERaporDinasPanel({
       border-bottom: 3px double #000000;
     }
 
-    /* Pembungkus Bawah Terpadu: Ketidakhadiran + Catatan Wali + TTD Sejajar */
+    /* Pembungkus Bawah Terpadu: Ketidakhadiran + Catatan Wali Tinggi Sama Persis */
     .rapor-bottom-block {
       width: 100%;
       page-break-inside: avoid;
       break-inside: avoid;
+      margin-top: 10px;
     }
-    .rapor-mid-grid {
-      width: 100%;
-      border-collapse: collapse;
-      margin-bottom: 8px;
+    .rapor-mid-flex {
+      display: flex;
+      align-items: stretch;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 16px;
       page-break-inside: avoid;
       break-inside: avoid;
     }
-    .rapor-mid-grid > tbody > tr > td {
-      vertical-align: stretch;
-      padding: 0;
+    .rapor-mid-left {
+      width: 35%;
+      display: flex;
+      flex-direction: column;
+    }
+    .rapor-mid-right {
+      width: 65%;
+      display: flex;
+      flex-direction: column;
     }
 
-    /* Kotak Ketidakhadiran di Kiri */
+    /* Kotak Ketidakhadiran di Kiri (tinggi menyatu 100%) */
     .absensi-table {
       width: 100%;
+      height: 100%;
       border-collapse: collapse;
       border: 1.2px solid #000000;
-      font-size: 7.8pt;
+      font-size: 8pt;
     }
     .absensi-table th {
       background-color: #dbeafe !important;
       color: #000000;
       font-weight: 700;
       text-align: left;
-      font-size: 8pt;
-      padding: 3px 6px;
+      font-size: 8.2pt;
+      padding: 4px 7px;
       border: 1px solid #000000;
       border-bottom: 3px double #000000;
+      height: 26px;
     }
     .absensi-table td {
       border: 1px solid #000000;
-      padding: 2.5px 6px;
+      padding: 4px 7px;
       color: #000000;
     }
 
-    /* Kotak Catatan Wali Kelas di Kanan sejajar Ketidakhadiran */
+    /* Kotak Catatan Wali Kelas di Kanan (tinggi sama persis dengan Ketidakhadiran) */
     .catatan-table {
       width: 100%;
       height: 100%;
       border-collapse: collapse;
       border: 1.2px solid #000000;
-      font-size: 7.8pt;
+      font-size: 8pt;
     }
     .catatan-table th {
       background-color: #dbeafe !important;
       color: #000000;
       font-weight: 700;
       text-align: left;
-      font-size: 8pt;
-      padding: 3px 6px;
+      font-size: 8.2pt;
+      padding: 4px 7px;
       border: 1px solid #000000;
       border-bottom: 3px double #000000;
+      height: 26px;
     }
     .catatan-table td {
       border: 1px solid #000000;
-      padding: 4px 6px;
+      padding: 6px 8px;
       vertical-align: top;
-      line-height: 1.28;
+      line-height: 1.35;
       color: #000000;
     }
 
@@ -2471,11 +2483,11 @@ export default function ERaporDinasPanel({
             `;
 
           return `
+            <!-- HALAMAN 1: FOKUS CAPAIAN NILAI AKADEMIK -->
             <div class="sheet-page">
               <div class="sheet-body">
                 ${buildStudentMiniHeader(stu)}
 
-                <!-- Tabel Utama 4 Kolom sesuai Gambar Referensi -->
                 <table class="rapor-main-table">
                   <thead>
                     <tr>
@@ -2489,9 +2501,17 @@ export default function ERaporDinasPanel({
                     ${tableBodyHtml}
                   </tbody>
                 </table>
+              </div>
+              ${buildStudentPageFooter(1, 2)}
+            </div>
+
+            <!-- HALAMAN 2: EKSTRAKURIKULER, KETIDAKHADIRAN, CATATAN WALI & TANDA TANGAN -->
+            <div class="sheet-page">
+              <div class="sheet-body">
+                ${buildStudentMiniHeader(stu)}
 
                 <!-- Tabel Ekstrakurikuler -->
-                <table class="ekskul-table">
+                <table class="ekskul-table" style="margin-bottom: 12px;">
                   <thead>
                     <tr>
                       <th style="width:30px;">No</th>
@@ -2529,65 +2549,62 @@ export default function ERaporDinasPanel({
                   </tbody>
                 </table>
 
-                <!-- Blok Bawah Terpadu: Ketidakhadiran & Catatan Wali Sejajar + TTD Sejajar Simetris -->
+                <!-- Blok Bawah: Ketidakhadiran & Catatan Wali Tinggi Sama Persis + TTD Sejajar -->
                 <div class="rapor-bottom-block">
-                  <table class="rapor-mid-grid">
-                    <tbody>
-                      <tr>
-                        <td style="width:34%; padding-right:8px;">
-                          <table class="absensi-table">
-                            <thead>
-                              <tr>
-                                <th colspan="2">Ketidakhadiran</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              <tr>
-                                <td style="width:64%;">Sakit</td>
-                                <td style="text-align:center;">${escapeHtml(String(blk.attendance?.sick ?? 0))} Hari</td>
-                              </tr>
-                              <tr>
-                                <td>Izin</td>
-                                <td style="text-align:center;">${escapeHtml(String(blk.attendance?.permit ?? 0))} Hari</td>
-                              </tr>
-                              <tr>
-                                <td>Tanpa Keterangan</td>
-                                <td style="text-align:center;">${escapeHtml(String(blk.attendance?.alpha ?? 0))} Hari</td>
-                              </tr>
-                            </tbody>
-                          </table>
-                        </td>
-                        <td style="width:66%;">
-                          <table class="catatan-table">
-                            <thead>
-                              <tr>
-                                <th>Catatan Wali Kelas</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              <tr>
-                                <td>${escapeHtml(blk.catatanWali)}</td>
-                              </tr>
-                            </tbody>
-                          </table>
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
+                  <div class="rapor-mid-flex">
+                    <div class="rapor-mid-left">
+                      <table class="absensi-table">
+                        <thead>
+                          <tr>
+                            <th colspan="2">Ketidakhadiran</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr>
+                            <td style="width:64%;">Sakit</td>
+                            <td style="text-align:center;">${escapeHtml(String(blk.attendance?.sick ?? 0))} Hari</td>
+                          </tr>
+                          <tr>
+                            <td>Izin</td>
+                            <td style="text-align:center;">${escapeHtml(String(blk.attendance?.permit ?? 0))} Hari</td>
+                          </tr>
+                          <tr>
+                            <td>Tanpa Keterangan</td>
+                            <td style="text-align:center;">${escapeHtml(String(blk.attendance?.alpha ?? 0))} Hari</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
 
-                  <table class="ttd-aligned-table">
+                    <div class="rapor-mid-right">
+                      <table class="catatan-table">
+                        <thead>
+                          <tr>
+                            <th>Catatan Wali Kelas</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr>
+                            <td>${escapeHtml(blk.catatanWali)}</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  <table class="ttd-aligned-table" style="margin-top: 14px;">
                     <tbody>
                       <tr>
                         <td style="width:58%; padding-left:24px;">
                           Mengetahui,<br/>
                           Orang Tua/Wali,
-                          <div class="ttd-gap"></div>
+                          <div class="ttd-gap" style="height:52px;"></div>
                           ( ........................................ )
                         </td>
                         <td style="width:42%; padding-left:16px;">
                           ${escapeHtml(titimangsa)}<br/>
                           Wali Kelas,
-                          <div class="ttd-gap"></div>
+                          <div class="ttd-gap" style="height:52px;"></div>
                           <span class="ttd-name-plain">${escapeHtml(homeroomName)}</span>${homeroomNip && homeroomNip !== '-' ? `<br/><span>NIP. ${escapeHtml(homeroomNip)}</span>` : ''}
                         </td>
                       </tr>
@@ -2595,6 +2612,7 @@ export default function ERaporDinasPanel({
                   </table>
                 </div>
               </div>
+              ${buildStudentPageFooter(2, 2)}
             </div>
           `;
         })

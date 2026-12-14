@@ -2361,7 +2361,6 @@ export default function ERaporDinasPanel({
             </tr>
           </table>
 
-          <div class="page-roman-footer">Hal - iii</div>
         </div>
       </div>
     `;
@@ -2398,23 +2397,25 @@ export default function ERaporDinasPanel({
           const bio = pel?.bio || extractStudentBiodata(stu, schoolYear, findStudentProfile(stu), findMasterStudent(stu));
           const ketDiriHtml = buildKeteranganDiriPage(bio).replace(
             /<\/div>\s*<\/div>\s*$/,
-            `${buildStudentPageFooter(2, 3)}</div></div>`
+            `</div>${buildStudentPageFooter(2, 3)}</div>`
           );
 
           return `
             <div class="sheet-page">
-              <div class="cover-box">
-                <div>
-                  <div class="cover-title">RAPOR PESERTA DIDIK</div>
-                  <div class="cover-sub">SEKOLAH MENENGAH ATAS (SMA)</div>
-                  <img src="${logoUrl}" alt="Logo" class="cover-logo" onerror="this.style.display='none'" />
-                  <div style="font-size:8.5pt; color:#475569; margin-top:8px;">Nama Peserta Didik</div>
-                  <div class="cover-field-box">${escapeHtml(bio.fullName || '-')}</div>
-                  <div style="font-size:8.5pt; color:#475569; margin-top:8px;">NIS / NISN</div>
-                  <div class="cover-field-box">${escapeHtml(bio.combinedNisNisn)}</div>
-                </div>
-                <div class="cover-footer">
-                  ${escapeHtml(schoolName)} &bull; TAHUN AJARAN ${escapeHtml(schoolYear)}
+              <div class="sheet-body">
+                <div class="cover-box">
+                  <div>
+                    <div class="cover-title">RAPOR PESERTA DIDIK</div>
+                    <div class="cover-sub">SEKOLAH MENENGAH ATAS (SMA)</div>
+                    <img src="${logoUrl}" alt="Logo" class="cover-logo" onerror="this.style.display='none'" />
+                    <div style="font-size:8.5pt; color:#475569; margin-top:8px;">Nama Peserta Didik</div>
+                    <div class="cover-field-box">${escapeHtml(bio.fullName || '-')}</div>
+                    <div style="font-size:8.5pt; color:#475569; margin-top:8px;">NIS / NISN</div>
+                    <div class="cover-field-box">${escapeHtml(bio.combinedNisNisn)}</div>
+                  </div>
+                  <div class="cover-footer">
+                    ${escapeHtml(schoolName)} &bull; TAHUN AJARAN ${escapeHtml(schoolYear)}
+                  </div>
                 </div>
               </div>
               ${buildStudentPageFooter(1, 3)}
@@ -2423,80 +2424,82 @@ export default function ERaporDinasPanel({
             ${ketDiriHtml}
 
             <div class="sheet-page">
-              <div class="section-banner">IDENTITAS SATUAN PENDIDIKAN &amp; PESERTA DIDIK</div>
-              <table class="grid-table">
-                <thead>
-                  <tr>
-                    <th style="width:36px;">No</th>
-                    <th style="width:210px;">Uraian Data</th>
-                    <th>Keterangan</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td style="text-align:center;">1</td>
-                    <td><strong>Nama Satuan Pendidikan</strong></td>
-                    <td>${escapeHtml(schoolName)}</td>
-                  </tr>
-                  <tr>
-                    <td style="text-align:center;">2</td>
-                    <td><strong>NPSN</strong></td>
-                    <td>${escapeHtml(npsn)}</td>
-                  </tr>
-                  <tr>
-                    <td style="text-align:center;">3</td>
-                    <td><strong>Alamat Satuan Pendidikan</strong></td>
-                    <td>${escapeHtml(schoolAddress)}</td>
-                  </tr>
-                  <tr>
-                    <td style="text-align:center;">4</td>
-                    <td><strong>Nama Peserta Didik</strong></td>
-                    <td><strong>${escapeHtml(bio.fullName || '-')}</strong></td>
-                  </tr>
-                  <tr>
-                    <td style="text-align:center;">5</td>
-                    <td><strong>NIS / NISN</strong></td>
-                    <td>${escapeHtml(bio.combinedNisNisn)}</td>
-                  </tr>
-                  <tr>
-                    <td style="text-align:center;">6</td>
-                    <td><strong>Kelas / Fase</strong></td>
-                    <td>${escapeHtml(stu.class_name || '-')} / Fase ${escapeHtml(faseLabel)}</td>
-                  </tr>
-                  <tr>
-                    <td style="text-align:center;">7</td>
-                    <td><strong>Nomor Peserta Ujian</strong></td>
-                    <td>${escapeHtml(bio.examNumber)}</td>
-                  </tr>
-                  <tr>
-                    <td style="text-align:center;">8</td>
-                    <td><strong>Kelengkapan Berkas &amp; Nilai</strong></td>
-                    <td>${escapeHtml(pel?.itemsText || '-')} (${escapeHtml(pel?.statusLabel || '-')})</td>
-                  </tr>
-                </tbody>
-              </table>
+              <div class="sheet-body">
+                <div class="section-banner">IDENTITAS SATUAN PENDIDIKAN &amp; PESERTA DIDIK</div>
+                <table class="grid-table">
+                  <thead>
+                    <tr>
+                      <th style="width:36px;">No</th>
+                      <th style="width:210px;">Uraian Data</th>
+                      <th>Keterangan</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td style="text-align:center;">1</td>
+                      <td><strong>Nama Satuan Pendidikan</strong></td>
+                      <td>${escapeHtml(schoolName)}</td>
+                    </tr>
+                    <tr>
+                      <td style="text-align:center;">2</td>
+                      <td><strong>NPSN</strong></td>
+                      <td>${escapeHtml(npsn)}</td>
+                    </tr>
+                    <tr>
+                      <td style="text-align:center;">3</td>
+                      <td><strong>Alamat Satuan Pendidikan</strong></td>
+                      <td>${escapeHtml(schoolAddress)}</td>
+                    </tr>
+                    <tr>
+                      <td style="text-align:center;">4</td>
+                      <td><strong>Nama Peserta Didik</strong></td>
+                      <td><strong>${escapeHtml(bio.fullName || '-')}</strong></td>
+                    </tr>
+                    <tr>
+                      <td style="text-align:center;">5</td>
+                      <td><strong>NIS / NISN</strong></td>
+                      <td>${escapeHtml(bio.combinedNisNisn)}</td>
+                    </tr>
+                    <tr>
+                      <td style="text-align:center;">6</td>
+                      <td><strong>Kelas / Fase</strong></td>
+                      <td>${escapeHtml(stu.class_name || '-')} / Fase ${escapeHtml(faseLabel)}</td>
+                    </tr>
+                    <tr>
+                      <td style="text-align:center;">7</td>
+                      <td><strong>Nomor Peserta Ujian</strong></td>
+                      <td>${escapeHtml(bio.examNumber)}</td>
+                    </tr>
+                    <tr>
+                      <td style="text-align:center;">8</td>
+                      <td><strong>Kelengkapan Berkas &amp; Nilai</strong></td>
+                      <td>${escapeHtml(pel?.itemsText || '-')} (${escapeHtml(pel?.statusLabel || '-')})</td>
+                    </tr>
+                  </tbody>
+                </table>
 
-              <div class="section-banner">KETERANGAN PINDAH SEKOLAH</div>
-              <table class="grid-table">
-                <thead>
-                  <tr>
-                    <th style="width:80px;">Tanggal</th>
-                    <th style="width:90px;">Kelas yang Ditinggalkan</th>
-                    <th>Sebab-sebab Keluar atau Atas Permintaan (Tertulis)</th>
-                    <th style="width:175px;">Tanda Tangan Kepala Sekolah, Stempel Sekolah, dan Tanda Tangan Orang Tua/Wali</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr style="height:64px;">
-                    <td></td>
-                    <td></td>
-                    <td></td>
-                    <td></td>
-                  </tr>
-                </tbody>
-              </table>
+                <div class="section-banner">KETERANGAN PINDAH SEKOLAH</div>
+                <table class="grid-table">
+                  <thead>
+                    <tr>
+                      <th style="width:80px;">Tanggal</th>
+                      <th style="width:90px;">Kelas yang Ditinggalkan</th>
+                      <th>Sebab-sebab Keluar atau Atas Permintaan (Tertulis)</th>
+                      <th style="width:175px;">Tanda Tangan Kepala Sekolah, Stempel Sekolah, dan Tanda Tangan Orang Tua/Wali</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr style="height:64px;">
+                      <td></td>
+                      <td></td>
+                      <td></td>
+                      <td></td>
+                    </tr>
+                  </tbody>
+                </table>
 
-              ${buildThreeColSignatures()}
+                ${buildThreeColSignatures()}
+              </div>
               ${buildStudentPageFooter(3, 3)}
             </div>
           `;

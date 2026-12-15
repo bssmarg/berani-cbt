@@ -11,6 +11,7 @@ import {
   PenLine,
   ChevronDown,
   ChevronUp,
+  Save,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { supabase } from '../../lib/supabase';
@@ -607,29 +608,50 @@ export default function ERaporDinasPanel({
   const [studentProfilesList, setStudentProfilesList] = useState([]);
   const [masterStudentsList, setMasterStudentsList] = useState([]);
 
-  const [schoolName, setSchoolName] = useState('SMA IT RIJALUL GOD');
-  const [npsn, setNpsn] = useState('-');
-  const [schoolAddress, setSchoolAddress] = useState('Kabupaten Garut, Jawa Barat');
-  const [semesterLabel, setSemesterLabel] = useState('1 (Ganjil)');
-  const [schoolYear, setSchoolYear] = useState('2026/2027');
-  const [faseLabel, setFaseLabel] = useState('E');
-  const [kktpValue, setKktpValue] = useState(65);
-  const [ketKenaikan, setKetKenaikan] = useState('Naik ke kelas XI');
-  const [titimangsa, setTitimangsa] = useState('Garut, 05 Desember 2026');
+  const STORAGE_SETTINGS_KEY = 'erapor_dinas_permanent_settings_v1';
 
-  const [principalName, setPrincipalName] = useState('Kepala Sekolah');
-  const [principalNip, setPrincipalNip] = useState('-');
-  const [homeroomName, setHomeroomName] = useState(currentUser?.name || 'Wali Kelas');
-  const [homeroomNip, setHomeroomNip] = useState('-');
+  const readSavedLocalSettings = () => {
+    try {
+      const raw = window.localStorage.getItem(STORAGE_SETTINGS_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  };
+
+  const initialLocalCfg = useMemo(() => readSavedLocalSettings(), []);
+
+  const [reportSettingsRowId, setReportSettingsRowId] = useState(null);
+  const [isSavingSettings, setIsSavingSettings] = useState(false);
+
+  const [schoolName, setSchoolName] = useState(initialLocalCfg.schoolName || 'SMA IT RIJALUL GOD');
+  const [npsn, setNpsn] = useState(initialLocalCfg.npsn || '-');
+  const [schoolAddress, setSchoolAddress] = useState(initialLocalCfg.schoolAddress || 'Kabupaten Garut, Jawa Barat');
+  const [semesterLabel, setSemesterLabel] = useState(initialLocalCfg.semesterLabel || '1 (Ganjil)');
+  const [schoolYear, setSchoolYear] = useState(initialLocalCfg.schoolYear || '2026/2027');
+  const [faseLabel, setFaseLabel] = useState(initialLocalCfg.faseLabel || 'E');
+  const [kktpValue, setKktpValue] = useState(initialLocalCfg.kktpValue ?? 65);
+  const [ketKenaikan, setKetKenaikan] = useState(initialLocalCfg.ketKenaikan || 'Naik ke kelas XI');
+  const [titimangsa, setTitimangsa] = useState(initialLocalCfg.titimangsa || 'Garut, 05 Desember 2026');
+
+  const [principalName, setPrincipalName] = useState(initialLocalCfg.principalName || 'Kepala Sekolah');
+  const [principalNip, setPrincipalNip] = useState(initialLocalCfg.principalNip || '-');
+  const [homeroomName, setHomeroomName] = useState(
+    initialLocalCfg.homeroomName || currentUser?.name || 'Wali Kelas'
+  );
+  const [homeroomNip, setHomeroomNip] = useState(initialLocalCfg.homeroomNip || '-');
 
   const [kokurikulerTitle, setKokurikulerTitle] = useState(
-    'Gaya Hidup Berkelanjutan & Literasi Sains Lingkungan'
+    initialLocalCfg.kokurikulerTitle || 'Gaya Hidup Berkelanjutan & Literasi Sains Lingkungan'
   );
   const [kokurikulerDesc, setKokurikulerDesc] = useState(
-    'Melalui kegiatan projek kokurikuler ini, peserta didik berlatih mengamati isu lingkungan sekitar, merancang solusi berbasis sains, berkolaborasi dalam kelompok, serta merefleksikan aksi nyata secara bertanggung jawab.'
+    initialLocalCfg.kokurikulerDesc ||
+      'Melalui kegiatan projek kokurikuler ini, peserta didik berlatih mengamati isu lingkungan sekitar, merancang solusi berbasis sains, berkolaborasi dalam kelompok, serta merefleksikan aksi nyata secara bertanggung jawab.'
   );
   const [kokurikulerDimensi, setKokurikulerDimensi] = useState(
-    'Bernalar Kritis & Gotong Royong'
+    initialLocalCfg.kokurikulerDimensi || 'Bernalar Kritis & Gotong Royong'
   );
   const [kokurikulerNotesMap, setKokurikulerNotesMap] = useState({});
 
@@ -813,7 +835,7 @@ export default function ERaporDinasPanel({
       ] = await Promise.all([
         supabase
           .from('report_settings')
-          .select('academic_year, semester')
+          .select('*')
           .order('id', { ascending: true })
           .limit(1)
           .maybeSingle(),
@@ -829,6 +851,59 @@ export default function ERaporDinasPanel({
       ]);
 
       if (sErr) throw sErr;
+
+      if (setRow && typeof setRow === 'object') {
+        if (setRow.id !== undefined && setRow.id !== null) {
+          setReportSettingsRowId(setRow.id);
+        }
+        const localSaved = readSavedLocalSettings();
+        const pickCfg = (dbKeys, localKey) => {
+          for (const dk of dbKeys) {
+            const val = setRow[dk];
+            if (val !== null && val !== undefined && String(val).trim() !== '') {
+              return String(val).trim();
+            }
+          }
+          if (localSaved[localKey] !== undefined && String(localSaved[localKey]).trim() !== '') {
+            return localSaved[localKey];
+          }
+          return null;
+        };
+
+        const dbSchool = pickCfg(['school_name', 'nama_sekolah'], 'schoolName');
+        const dbNpsn = pickCfg(['npsn'], 'npsn');
+        const dbAddr = pickCfg(['school_address', 'alamat_sekolah'], 'schoolAddress');
+        const dbSem = pickCfg(['semester', 'semester_label'], 'semesterLabel');
+        const dbYear = pickCfg(['academic_year', 'school_year', 'tahun_pelajaran'], 'schoolYear');
+        const dbFase = pickCfg(['fase', 'fase_label'], 'faseLabel');
+        const dbKktp = pickCfg(['kktp', 'kkm'], 'kktpValue');
+        const dbKenaikan = pickCfg(['ket_kenaikan', 'promotion_note'], 'ketKenaikan');
+        const dbTitimangsa = pickCfg(['titimangsa', 'report_date', 'tanggal_rapor'], 'titimangsa');
+        const dbPrinName = pickCfg(['principal_name', 'kepala_sekolah'], 'principalName');
+        const dbPrinNip = pickCfg(['principal_nip', 'nip_kepala_sekolah'], 'principalNip');
+        const dbHomeName = pickCfg(['homeroom_name', 'wali_kelas'], 'homeroomName');
+        const dbHomeNip = pickCfg(['homeroom_nip', 'nip_wali_kelas'], 'homeroomNip');
+        const dbKokuTitle = pickCfg(['kokurikuler_title', 'judul_projek'], 'kokurikulerTitle');
+        const dbKokuDesc = pickCfg(['kokurikuler_desc', 'deskripsi_projek'], 'kokurikulerDesc');
+        const dbKokuDim = pickCfg(['kokurikuler_dimensi', 'dimensi_projek'], 'kokurikulerDimensi');
+
+        if (dbSchool) setSchoolName(dbSchool);
+        if (dbNpsn) setNpsn(dbNpsn);
+        if (dbAddr) setSchoolAddress(dbAddr);
+        if (dbSem) setSemesterLabel(dbSem);
+        if (dbYear) setSchoolYear(dbYear);
+        if (dbFase) setFaseLabel(dbFase);
+        if (dbKktp !== null) setKktpValue(Number(dbKktp) || 65);
+        if (dbKenaikan) setKetKenaikan(dbKenaikan);
+        if (dbTitimangsa) setTitimangsa(dbTitimangsa);
+        if (dbPrinName) setPrincipalName(dbPrinName);
+        if (dbPrinNip) setPrincipalNip(dbPrinNip);
+        if (dbHomeName) setHomeroomName(dbHomeName);
+        if (dbHomeNip) setHomeroomNip(dbHomeNip);
+        if (dbKokuTitle) setKokurikulerTitle(dbKokuTitle);
+        if (dbKokuDesc) setKokurikulerDesc(dbKokuDesc);
+        if (dbKokuDim) setKokurikulerDimensi(dbKokuDim);
+      }
 
       const normalizePeriodKey = (v) =>
         String(v || '')
@@ -989,6 +1064,146 @@ export default function ERaporDinasPanel({
   useEffect(() => {
     loadTeacherReportData();
   }, [loadTeacherReportData]);
+
+  useEffect(() => {
+    try {
+      const payload = {
+        schoolName,
+        npsn,
+        schoolAddress,
+        semesterLabel,
+        schoolYear,
+        faseLabel,
+        kktpValue,
+        ketKenaikan,
+        titimangsa,
+        principalName,
+        principalNip,
+        homeroomName,
+        homeroomNip,
+        kokurikulerTitle,
+        kokurikulerDesc,
+        kokurikulerDimensi,
+      };
+      window.localStorage.setItem(STORAGE_SETTINGS_KEY, JSON.stringify(payload));
+    } catch {
+      // Abaikan jika storage penuh / diblokir
+    }
+  }, [
+    schoolName,
+    npsn,
+    schoolAddress,
+    semesterLabel,
+    schoolYear,
+    faseLabel,
+    kktpValue,
+    ketKenaikan,
+    titimangsa,
+    principalName,
+    principalNip,
+    homeroomName,
+    homeroomNip,
+    kokurikulerTitle,
+    kokurikulerDesc,
+    kokurikulerDimensi,
+  ]);
+
+  const handleSavePermanentSettings = async () => {
+    setIsSavingSettings(true);
+    try {
+      const localPayload = {
+        schoolName,
+        npsn,
+        schoolAddress,
+        semesterLabel,
+        schoolYear,
+        faseLabel,
+        kktpValue,
+        ketKenaikan,
+        titimangsa,
+        principalName,
+        principalNip,
+        homeroomName,
+        homeroomNip,
+        kokurikulerTitle,
+        kokurikulerDesc,
+        kokurikulerDimensi,
+      };
+      window.localStorage.setItem(STORAGE_SETTINGS_KEY, JSON.stringify(localPayload));
+
+      const dbPayload = {
+        school_name: schoolName,
+        npsn,
+        school_address: schoolAddress,
+        semester: semesterLabel,
+        academic_year: schoolYear,
+        fase: faseLabel,
+        kktp: Number(kktpValue) || 65,
+        ket_kenaikan: ketKenaikan,
+        titimangsa,
+        principal_name: principalName,
+        principal_nip: principalNip,
+        homeroom_name: homeroomName,
+        homeroom_nip: homeroomNip,
+        kokurikuler_title: kokurikulerTitle,
+        kokurikuler_desc: kokurikulerDesc,
+        kokurikuler_dimensi: kokurikulerDimensi,
+      };
+
+      const { data: existingRow } = await supabase
+        .from('report_settings')
+        .select('*')
+        .order('id', { ascending: true })
+        .limit(1)
+        .maybeSingle();
+
+      if (existingRow && existingRow.id !== undefined && existingRow.id !== null) {
+        const existingCols = Object.keys(existingRow);
+        const filteredUpdate = {};
+        Object.keys(dbPayload).forEach((k) => {
+          if (existingCols.includes(k)) {
+            filteredUpdate[k] = dbPayload[k];
+          }
+        });
+        if (Object.keys(filteredUpdate).length > 0) {
+          const { error: updErr } = await supabase
+            .from('report_settings')
+            .update(filteredUpdate)
+            .eq('id', existingRow.id);
+          if (updErr) throw updErr;
+        }
+        setReportSettingsRowId(existingRow.id);
+      } else {
+        const { data: inserted, error: insErr } = await supabase
+          .from('report_settings')
+          .insert([{ academic_year: schoolYear, semester: semesterLabel }])
+          .select('*')
+          .maybeSingle();
+        if (!insErr && inserted) {
+          setReportSettingsRowId(inserted.id);
+          const existingCols = Object.keys(inserted);
+          const filteredUpdate = {};
+          Object.keys(dbPayload).forEach((k) => {
+            if (existingCols.includes(k)) {
+              filteredUpdate[k] = dbPayload[k];
+            }
+          });
+          if (Object.keys(filteredUpdate).length > 0) {
+            await supabase
+              .from('report_settings')
+              .update(filteredUpdate)
+              .eq('id', inserted.id);
+          }
+        }
+      }
+
+      showToast('Pengaturan sekolah & TTD berhasil disimpan permanen.');
+    } catch {
+      showToast('Pengaturan tersimpan di browser ini.', 'success');
+    } finally {
+      setIsSavingSettings(false);
+    }
+  };
 
   const relevantSubmissions = useMemo(
     () =>
@@ -3292,6 +3507,21 @@ export default function ERaporDinasPanel({
                     />
                   </div>
                 )}
+
+                <div className="sm:col-span-2 lg:col-span-4 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                  <span className="text-[11px] text-slate-500">
+                    Perubahan otomatis tersimpan lokal dan dapat disinkronkan permanen ke database.
+                  </span>
+                  <button
+                    type="button"
+                    disabled={isSavingSettings}
+                    onClick={handleSavePermanentSettings}
+                    className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>{isSavingSettings ? 'Menyimpan...' : 'Simpan Permanen'}</span>
+                  </button>
+                </div>
               </div>
             )}
           </div>

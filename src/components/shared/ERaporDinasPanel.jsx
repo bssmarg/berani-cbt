@@ -369,6 +369,66 @@ function generateCatatanWaliKelas({
   return `${bagianNilai}. ${bagianAbsen}`;
 }
 
+const INDO_MONTHS = [
+  'Januari',
+  'Februari',
+  'Maret',
+  'April',
+  'Mei',
+  'Juni',
+  'Juli',
+  'Agustus',
+  'September',
+  'Oktober',
+  'November',
+  'Desember',
+];
+
+function extractCityName(schoolAddress = '', fallbackCity = 'Garut') {
+  const addr = String(schoolAddress || '').trim();
+  if (!addr) return fallbackCity;
+  const kabMatch = addr.match(/kabupaten\s+([a-zA-Z\s]+?)(?:,|$)/i);
+  if (kabMatch && kabMatch[1]) return kabMatch[1].trim();
+  const kotaMatch = addr.match(/kota\s+([a-zA-Z\s]+?)(?:,|$)/i);
+  if (kotaMatch && kotaMatch[1]) return kotaMatch[1].trim();
+  const firstPart = addr.split(',')[0].trim();
+  return firstPart || fallbackCity;
+}
+
+function formatTitimangsaIndonesia(rawVal, schoolAddress = '') {
+  const clean = String(rawVal || '').trim();
+  if (!clean) return 'Garut, 23 Desember 2026';
+
+  const city = extractCityName(schoolAddress, 'Garut');
+
+  // Format YYYY-MM-DD (atau dengan timestamp T...)
+  const isoMatch = clean.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s].*)?$/);
+  if (isoMatch) {
+    const year = isoMatch[1];
+    const monthIdx = Number(isoMatch[2]) - 1;
+    const day = String(Number(isoMatch[3])).padStart(2, '0');
+    const monthName = INDO_MONTHS[monthIdx] || isoMatch[2];
+    return `${city}, ${day} ${monthName} ${year}`;
+  }
+
+  // Format DD-MM-YYYY atau DD/MM/YYYY
+  const dmyMatch = clean.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+  if (dmyMatch) {
+    const day = String(Number(dmyMatch[1])).padStart(2, '0');
+    const monthIdx = Number(dmyMatch[2]) - 1;
+    const year = dmyMatch[3];
+    const monthName = INDO_MONTHS[monthIdx] || dmyMatch[2];
+    return `${city}, ${day} ${monthName} ${year}`;
+  }
+
+  // Jika sudah teks seperti "23 Desember 2026" namun belum ada "Kota, "
+  if (!clean.includes(',') && /^\d{1,2}\s+[A-Za-z]+\s+\d{4}$/.test(clean)) {
+    return `${city}, ${clean}`;
+  }
+
+  return clean;
+}
+
 function escapeHtml(str) {
   return String(str ?? '')
     .replace(/&/g, '&amp;')
@@ -634,7 +694,11 @@ export default function ERaporDinasPanel({
   const [faseLabel, setFaseLabel] = useState(initialLocalCfg.faseLabel || 'E');
   const [kktpValue, setKktpValue] = useState(initialLocalCfg.kktpValue ?? 65);
   const [ketKenaikan, setKetKenaikan] = useState(initialLocalCfg.ketKenaikan || 'Naik ke kelas XI');
-  const [titimangsa, setTitimangsa] = useState(initialLocalCfg.titimangsa || 'Garut, 05 Desember 2026');
+  const [titimangsa, setTitimangsa] = useState(
+    initialLocalCfg.titimangsa
+      ? formatTitimangsaIndonesia(initialLocalCfg.titimangsa, initialLocalCfg.schoolAddress || 'Kabupaten Garut, Jawa Barat')
+      : 'Garut, 23 Desember 2026'
+  );
 
   const [principalName, setPrincipalName] = useState(initialLocalCfg.principalName || 'Kepala Sekolah');
   const [principalNip, setPrincipalNip] = useState(initialLocalCfg.principalNip || '-');
@@ -895,7 +959,7 @@ export default function ERaporDinasPanel({
         if (dbFase) setFaseLabel(dbFase);
         if (dbKktp !== null) setKktpValue(Number(dbKktp) || 65);
         if (dbKenaikan) setKetKenaikan(dbKenaikan);
-        if (dbTitimangsa) setTitimangsa(dbTitimangsa);
+        if (dbTitimangsa) setTitimangsa(formatTitimangsaIndonesia(dbTitimangsa, dbAddr || schoolAddress));
         if (dbPrinName) setPrincipalName(dbPrinName);
         if (dbPrinNip) setPrincipalNip(dbPrinNip);
         if (dbHomeName) setHomeroomName(dbHomeName);
@@ -2366,7 +2430,7 @@ export default function ERaporDinasPanel({
           <span class="ttd-nip">NIP. ${escapeHtml(principalNip)}</span>
         </td>
         <td>
-          ${escapeHtml(titimangsa)}<br/>
+          ${escapeHtml(formatTitimangsaIndonesia(titimangsa, schoolAddress))}<br/>
           Wali Kelas
           <div class="ttd-gap"></div>
           <span class="ttd-name">${escapeHtml(homeroomName)}</span><br/>
@@ -2385,7 +2449,7 @@ export default function ERaporDinasPanel({
           <div class="ttd-gap"></div>
         </td>
         <td style="width:45%; text-align:left; padding-left:24px;">
-          ${escapeHtml(titimangsa)}<br/>
+          ${escapeHtml(formatTitimangsaIndonesia(titimangsa, schoolAddress))}<br/>
           Wali Kelas,
           <div class="ttd-gap"></div>
           <span class="ttd-name-plain">${escapeHtml(homeroomName)}</span>
@@ -2566,7 +2630,7 @@ export default function ERaporDinasPanel({
               </td>
               <td style="width: 66%;">
                 <div class="principal-sign-block">
-                  ${escapeHtml(titimangsa)}<br/>
+                  ${escapeHtml(formatTitimangsaIndonesia(titimangsa, schoolAddress))}<br/>
                   Kepala Sekolah,<br/>
                   <div class="principal-sign-gap"></div>
                   <span class="principal-sign-name">${escapeHtml(principalName)}</span><br/>
@@ -2598,6 +2662,7 @@ export default function ERaporDinasPanel({
     }
 
     const logoUrl = `${window.location.origin}/logo.png`;
+    const formattedTitimangsa = formatTitimangsaIndonesia(titimangsa, schoolAddress);
     const buildStudentPageFooter = (pageNo, totalPages) =>
       `<div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px; font-size:7.8pt; color:#475569;"><span style="font-style:normal; font-weight:600;">${escapeHtml(schoolName)}</span><span style="font-style:italic;">Hal - ${pageNo} / ${totalPages}</span></div>`;
 
@@ -2880,7 +2945,7 @@ export default function ERaporDinasPanel({
                           ( ........................................ )
                         </td>
                         <td style="width:42%; padding-left:16px;">
-                          ${escapeHtml(titimangsa)}<br/>
+                          ${escapeHtml(formatTitimangsaIndonesia(titimangsa, schoolAddress))}<br/>
                           Wali Kelas,
                           <div class="ttd-gap" style="height:52px;"></div>
                           <span class="ttd-name-plain">${escapeHtml(homeroomName)}</span>${homeroomNip && homeroomNip !== '-' ? `<br/><span>NIP. ${escapeHtml(homeroomNip)}</span>` : ''}

@@ -134,6 +134,39 @@ function formatIndoNumber(val, decimals = 0) {
 const JUARA_LABELS = ['PERTAMA', 'KEDUA', 'KETIGA'];
 const STORAGE_REKAP_SK_KEY = 'erapor_rekap_juara_sk_settings_v1';
 
+const CLASS_ROW_PALETTES = [
+  {
+    screenClass: 'bg-sky-50/75 hover:bg-sky-100/70',
+    badgeClass: 'bg-sky-100 text-sky-800 border border-sky-200',
+    printHex: '#f0f9ff',
+  },
+  {
+    screenClass: 'bg-emerald-50/75 hover:bg-emerald-100/70',
+    badgeClass: 'bg-emerald-100 text-emerald-800 border border-emerald-200',
+    printHex: '#ecfdf5',
+  },
+  {
+    screenClass: 'bg-violet-50/75 hover:bg-violet-100/70',
+    badgeClass: 'bg-violet-100 text-violet-800 border border-violet-200',
+    printHex: '#f5f3ff',
+  },
+  {
+    screenClass: 'bg-rose-50/75 hover:bg-rose-100/70',
+    badgeClass: 'bg-rose-100 text-rose-800 border border-rose-200',
+    printHex: '#fff1f2',
+  },
+  {
+    screenClass: 'bg-cyan-50/75 hover:bg-cyan-100/70',
+    badgeClass: 'bg-cyan-100 text-cyan-800 border border-cyan-200',
+    printHex: '#ecfeff',
+  },
+  {
+    screenClass: 'bg-lime-50/75 hover:bg-lime-100/70',
+    badgeClass: 'bg-lime-100 text-lime-800 border border-lime-200',
+    printHex: '#f7fee7',
+  },
+];
+
 export default function ReportLedgerPrintPanel({
   users = [],
   assignedClasses = [],
@@ -624,7 +657,8 @@ export default function ReportLedgerPrintPanel({
     const championRows = [];
     const topN = Math.max(1, Math.min(5, Number(topPerClassCount) || 3));
 
-    sortedClassNames.forEach((clsName) => {
+    sortedClassNames.forEach((clsName, clsIdx) => {
+      const palette = CLASS_ROW_PALETTES[clsIdx % CLASS_ROW_PALETTES.length];
       const members = (byClass.get(clsName) || [])
         .filter((m) => m.subjectCount > 0)
         .sort((a, b) => b.avgScore - a.avgScore || b.totalScore - a.totalScore);
@@ -635,6 +669,7 @@ export default function ReportLedgerPrintPanel({
           no: championRows.length + 1,
           juaraLabel: JUARA_LABELS[idx] || `KE-${idx + 1}`,
           isUmum: false,
+          rowTheme: palette,
         });
       });
     });
@@ -744,8 +779,9 @@ export default function ReportLedgerPrintPanel({
     const rowsHtml = rekapJuaraData.championRows
       .map((r) => {
         const trClass = r.isUmum ? 'row-umum' : '';
+        const bgStyle = !r.isUmum && r.rowTheme?.printHex ? `style="background-color:${r.rowTheme.printHex} !important;"` : '';
         return `
-          <tr class="${trClass}">
+          <tr class="${trClass}" ${bgStyle}>
             <td style="text-align:center;">${r.no}</td>
             <td>${escapeHtml(r.name)}</td>
             <td style="text-align:center;">${escapeHtml(r.jk)}</td>
@@ -1142,9 +1178,9 @@ export default function ReportLedgerPrintPanel({
             Menghitung peringkat seluruh kelas dan menyusun Rekapitulasi Juara...
           </div>
         ) : (
-          <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-4">
-            <div className="border-b border-slate-200 pb-3">
-              <div className="text-[11px] font-bold text-slate-500 uppercase">
+          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-4">
+            <div className="pb-1">
+              <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">
                 LAMPIRAN SK NOMOR : {skNumber}
               </div>
               <div className="text-sm sm:text-base font-extrabold text-slate-900 uppercase mt-0.5">
@@ -1152,48 +1188,48 @@ export default function ReportLedgerPrintPanel({
               </div>
             </div>
 
-            <div className="overflow-x-auto rounded-xl border border-slate-300">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead className="bg-slate-100 text-slate-800 uppercase border-b-2 border-slate-400">
+            <div className="overflow-x-auto overflow-hidden rounded-xl border border-slate-200 bg-white">
+              <table className="w-full text-left text-xs border-separate border-spacing-0">
+                <thead className="bg-slate-100 text-slate-800 uppercase">
                   <tr>
-                    <th rowSpan={2} className="px-2.5 py-2 text-center border-r border-slate-300 w-10">
+                    <th rowSpan={2} className="px-2.5 py-2.5 text-center border-r border-b-2 border-slate-300 w-10">
                       NO
                     </th>
-                    <th rowSpan={2} className="px-3 py-2 border-r border-slate-300 min-w-[170px]">
+                    <th rowSpan={2} className="px-3 py-2.5 border-r border-b-2 border-slate-300 min-w-[170px]">
                       NAMA
                     </th>
-                    <th rowSpan={2} className="px-2 py-2 text-center border-r border-slate-300 w-10">
+                    <th rowSpan={2} className="px-2 py-2.5 text-center border-r border-b-2 border-slate-300 w-10">
                       JK
                     </th>
-                    <th rowSpan={2} className="px-2.5 py-2 text-center border-r border-slate-300 w-20">
+                    <th rowSpan={2} className="px-2.5 py-2.5 text-center border-r border-b-2 border-slate-300 w-20">
                       KELAS
                     </th>
-                    <th rowSpan={2} className="px-3 py-2 border-r border-slate-300 min-w-[130px]">
+                    <th rowSpan={2} className="px-3 py-2.5 border-r border-b-2 border-slate-300 min-w-[130px]">
                       AYAH
                     </th>
-                    <th rowSpan={2} className="px-3 py-2 border-r border-slate-300 min-w-[210px]">
+                    <th rowSpan={2} className="px-3 py-2.5 border-r border-b-2 border-slate-300 min-w-[210px]">
                       ALAMAT
                     </th>
-                    <th rowSpan={2} className="px-2.5 py-2 text-center border-r border-slate-300 w-24">
+                    <th rowSpan={2} className="px-2.5 py-2.5 text-center border-r border-b-2 border-slate-300 w-24">
                       JUARA
                     </th>
                     <th colSpan={2} className="px-2.5 py-1.5 text-center border-r border-b border-slate-300">
                       NILAI
                     </th>
-                    <th rowSpan={2} className="px-2.5 py-2 text-center w-20">
+                    <th rowSpan={2} className="px-2.5 py-2.5 text-center border-b-2 border-slate-300 w-20">
                       RANKING
                     </th>
                   </tr>
                   <tr>
-                    <th className="px-2.5 py-1.5 text-center border-r border-slate-300 w-20">
+                    <th className="px-2.5 py-1.5 text-center border-r border-b-2 border-slate-300 w-20">
                       JML TOTAL
                     </th>
-                    <th className="px-2.5 py-1.5 text-center border-r border-slate-300 w-20">
+                    <th className="px-2.5 py-1.5 text-center border-r border-b-2 border-slate-300 w-20">
                       RATA-RATA
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200">
+                <tbody>
                   {rekapJuaraData.championRows.length === 0 ? (
                     <tr>
                       <td colSpan={10} className="px-4 py-8 text-center text-xs text-slate-400">
@@ -1201,57 +1237,73 @@ export default function ReportLedgerPrintPanel({
                       </td>
                     </tr>
                   ) : (
-                    rekapJuaraData.championRows.map((r) => (
-                      <tr
-                        key={`${r.isUmum ? 'umum' : r.className}_${r.studentId}`}
-                        className={
-                          r.isUmum
-                            ? 'bg-amber-50/90 font-extrabold text-slate-900 border-t-2 border-slate-400'
-                            : 'hover:bg-slate-50/80 text-slate-800'
-                        }
-                      >
-                        <td className="px-2.5 py-2 text-center border-r border-slate-200">
-                          {r.no}
-                        </td>
-                        <td className="px-3 py-2 border-r border-slate-200 font-bold">
-                          {r.name}
-                        </td>
-                        <td className="px-2 py-2 text-center border-r border-slate-200">
-                          {r.jk}
-                        </td>
-                        <td className="px-2.5 py-2 text-center border-r border-slate-200 font-semibold">
-                          {r.className}
-                        </td>
-                        <td className="px-3 py-2 border-r border-slate-200">
-                          {r.fatherName}
-                        </td>
-                        <td className="px-3 py-2 border-r border-slate-200">
-                          {r.address}
-                        </td>
-                        <td className="px-2.5 py-2 text-center border-r border-slate-200">
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                              r.isUmum
-                                ? 'bg-amber-500 text-white'
-                                : r.juaraLabel === 'PERTAMA'
-                                ? 'bg-indigo-100 text-indigo-800'
-                                : 'bg-slate-100 text-slate-700'
-                            }`}
-                          >
-                            {r.juaraLabel}
-                          </span>
-                        </td>
-                        <td className="px-2.5 py-2 text-center border-r border-slate-200">
-                          {formatIndoNumber(r.totalScore, 0)}
-                        </td>
-                        <td className="px-2.5 py-2 text-center border-r border-slate-200">
-                          {formatIndoNumber(r.avgScore, 2)}
-                        </td>
-                        <td className="px-2.5 py-2 text-center font-bold">
-                          {r.overallRank}
-                        </td>
-                      </tr>
-                    ))
+                    rekapJuaraData.championRows.map((r, rowIdx) => {
+                      const isLast = rowIdx === rekapJuaraData.championRows.length - 1;
+                      const cellBorderB = r.isUmum
+                        ? 'border-t-2 border-t-amber-300'
+                        : !isLast
+                        ? 'border-b border-slate-200/90'
+                        : '';
+                      const rowBgClass = r.isUmum
+                        ? 'bg-amber-100/85 font-extrabold text-slate-900'
+                        : `${r.rowTheme?.screenClass || 'bg-white hover:bg-slate-50/80'} text-slate-800`;
+
+                      return (
+                        <tr
+                          key={`${r.isUmum ? 'umum' : r.className}_${r.studentId}`}
+                          className={`${rowBgClass} transition-colors`}
+                        >
+                          <td className={`px-2.5 py-2 text-center border-r border-slate-200/90 ${cellBorderB}`}>
+                            {r.no}
+                          </td>
+                          <td className={`px-3 py-2 border-r border-slate-200/90 font-bold ${cellBorderB}`}>
+                            {r.name}
+                          </td>
+                          <td className={`px-2 py-2 text-center border-r border-slate-200/90 ${cellBorderB}`}>
+                            {r.jk}
+                          </td>
+                          <td className={`px-2.5 py-2 text-center border-r border-slate-200/90 font-semibold ${cellBorderB}`}>
+                            <span
+                              className={`inline-block px-2 py-0.5 rounded-md text-[11px] font-extrabold ${
+                                r.isUmum
+                                  ? 'bg-amber-200/80 text-amber-950'
+                                  : r.rowTheme?.badgeClass || 'bg-slate-100 text-slate-700'
+                              }`}
+                            >
+                              {r.className}
+                            </span>
+                          </td>
+                          <td className={`px-3 py-2 border-r border-slate-200/90 ${cellBorderB}`}>
+                            {r.fatherName}
+                          </td>
+                          <td className={`px-3 py-2 border-r border-slate-200/90 ${cellBorderB}`}>
+                            {r.address}
+                          </td>
+                          <td className={`px-2.5 py-2 text-center border-r border-slate-200/90 ${cellBorderB}`}>
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                                r.isUmum
+                                  ? 'bg-amber-500 text-white shadow-2xs'
+                                  : r.juaraLabel === 'PERTAMA'
+                                  ? 'bg-indigo-600 text-white'
+                                  : 'bg-white/90 text-slate-700 border border-slate-200'
+                              }`}
+                            >
+                              {r.juaraLabel}
+                            </span>
+                          </td>
+                          <td className={`px-2.5 py-2 text-center border-r border-slate-200/90 ${cellBorderB}`}>
+                            {formatIndoNumber(r.totalScore, 0)}
+                          </td>
+                          <td className={`px-2.5 py-2 text-center border-r border-slate-200/90 ${cellBorderB}`}>
+                            {formatIndoNumber(r.avgScore, 2)}
+                          </td>
+                          <td className={`px-2.5 py-2 text-center font-bold ${cellBorderB}`}>
+                            {r.overallRank}
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
